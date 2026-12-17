@@ -1,0 +1,16 @@
+.vscode/**
+.vscode-test/**
+.kiro/**
+docs/**
+spike/**
+test/**
+src/**
+webview/src/**
+node_modules/**
+**/*.map
+**/*.ts
+!**/*.d.ts
+tsconfig.json
+eslint.config.mjs
+vitest.config.ts
+esbuild.mjs

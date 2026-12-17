@@ -1,0 +1,49 @@
+{
+  "name": "director-cut",
+  "displayName": "Director's Cut",
+  "description": "Turn the software you built into a narrated demo video, inside VS Code.",
+  "version": "0.0.1",
+  "publisher": "pakwai",
+  "license": "MIT",
+  "private": true,
+  "engines": {
+    "vscode": "^1.104.0",
+    "node": ">=18"
+  },
+  "categories": [
+    "Other"
+  ],
+  "main": "./dist/extension.js",
+  "activationEvents": [
+    "workspaceContains:director-cut.yaml"
+  ],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "In an untrusted workspace you can browse existing jobs. Running apps, recording and installing the runtime are disabled."
+    }
+  },
+  "contributes": {},
+  "scripts": {
+    "build": "node esbuild.mjs",
+    "watch": "node esbuild.mjs --watch",
+    "typecheck": "tsc --noEmit",
+    "lint": "eslint .",
+    "test": "vitest run",
+    "test:int": "node test/integration/run.mjs",
+    "check": "npm run typecheck && npm run lint && npm test",
+    "package": "npm run build && vsce package --allow-missing-repository --no-dependencies"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.39.5",
+    "@types/node": "^22.20.8",
+    "@types/vscode": "^1.104.0",
+    "@vscode/test-electron": "^3.1.0",
+    "@vscode/vsce": "^4.1.1",
+    "esbuild": "^0.28.2",
+    "eslint": "^9.39.5",
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.76.0",
+    "vitest": "^5.1.2"
+  }
+}

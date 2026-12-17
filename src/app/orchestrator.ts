@@ -74,6 +74,11 @@ export class Orchestrator {
     return this.runs.has(jobId) || this.finals.has(jobId);
   }
 
+  /** True when any job has a run or a final cut going. */
+  hasLiveRuns(): boolean {
+    return this.runs.size > 0 || this.finals.size > 0;
+  }
+
   /**
    * Starts the build loop. When a run is already registered (it may be about to finish) the run is told to look for
    * work once more before it exits, so a request or a restart that arrives in that window is never lost (B-3).
@@ -86,6 +91,7 @@ export class Orchestrator {
     }
     const run: Run = { jobId, abort: new AbortController(), promise: Promise.resolve(), userPaused: false };
     this.runs.set(jobId, run);
+    this.ctx.freezeConfig(jobId);
     run.promise = this.runJob(run)
       .catch(async (err: Error) => {
         this.ctx.log.error(`Run for ${jobId} stopped: ${err.message}`);
@@ -95,6 +101,7 @@ export class Orchestrator {
       })
       .finally(() => {
         if (this.runs.get(jobId) === run) this.runs.delete(jobId);
+        if (!this.isLive(jobId)) this.ctx.releaseConfig(jobId);
         this.ctx.emit(jobId, 'state');
       });
     this.ctx.emit(jobId, 'progress', 'Building');
@@ -387,7 +394,7 @@ export class Orchestrator {
     if (run?.app) return run.app.baseUrl;
     const { ctx } = this;
     const state = await ctx.store.get(jobId);
-    const cfg = ctx.deps.config.config.run;
+    const cfg = ctx.configOf(jobId).config.run;
     const spec = state.brief.run ?? {
       mode: cfg.mode as 'task' | 'launch' | 'url',
       ...(cfg.task ? { task: cfg.task } : {}),
@@ -428,6 +435,7 @@ export class Orchestrator {
     if (this.finals.has(jobId)) return;
     const fin: FinalRun = { abort: new AbortController(), promise: Promise.resolve() };
     this.finals.set(jobId, fin);
+    this.ctx.freezeConfig(jobId);
     fin.promise = this.runFinal(jobId, fin)
       .catch(async (err: Error) => {
         this.ctx.log.error(`Final cut for ${jobId} stopped: ${err.message}`);
@@ -435,6 +443,7 @@ export class Orchestrator {
       })
       .finally(() => {
         this.finals.delete(jobId);
+        if (!this.isLive(jobId)) this.ctx.releaseConfig(jobId);
         this.ctx.emit(jobId, 'state');
       });
   }
@@ -481,7 +490,7 @@ export class Orchestrator {
       );
       await ctx.store.transition(jobId, 'done', 'orchestrator');
       try {
-        const target = await copyOutputs(ctx.store.outDir(jobId), ctx.deps.workspaceRoot, ctx.deps.config.config.output.copyFinalTo, jobId);
+        const target = await copyOutputs(ctx.store.outDir(jobId), ctx.deps.workspaceRoot, ctx.configOf(jobId).config.output.copyFinalTo, jobId);
         if (target) await ctx.chat.say(jobId, 'note', `Copied the final files to ${target}.`);
       } catch (err) {
         await ctx.chat.say(jobId, 'note', `Could not copy the final files: ${(err as Error).message}`);

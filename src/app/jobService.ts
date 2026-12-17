@@ -4,7 +4,7 @@ import { readdirSync, promises as fsp } from 'node:fs';
 import path from 'node:path';
 import type { ChatModel } from '../agent/modelClient';
 import { classifyUrl, hostOf } from '../core/urlSafety';
-import { authStatePathOf } from '../core/config';
+import { authStatePathOf, type LoadedConfig } from '../core/config';
 import { pathExists, readJsonFile } from '../core/fsAtomic';
 import { mergeFormScenes } from '../core/storyboardOps';
 import { resolveInside } from '../core/paths';
@@ -15,14 +15,20 @@ import type { SignInHandle } from '../core/ports';
 import type { ChatEntryView, JobView } from '../shared/protocol';
 import { createAppContext, describeModelError, runRole, type AppContext, type ServiceOptions } from './appContext';
 import { AI_CHANGE_FILE } from '../agent/tools/storyboardTools';
+import type { SaveStoryboardResult } from '../core/jobStore';
 import { clearPendingUrl, readPendingUrl, runAiRequest, runUnderstanding, setPendingUrl } from './director';
 import { copyOutputs } from './finalCut';
 import { buildJobView, readAiChange } from './jobView';
-import type { ChatTurnOptions, CreateJobInput, JobEvent, JobServiceApi, JobServiceDeps, JobSummary, SceneTypeIssue, UriMapper, Unsubscribe } from './jobServiceApi';
+import type { ChatTurnOptions, CreateJobInput, JobEvent, JobServiceApi, JobServiceDeps, JobSummary, SceneTypeIssue, StoryboardSyncResult, UriMapper, Unsubscribe } from './jobServiceApi';
 import { Orchestrator } from './orchestrator';
 
 /** What the extension gets back. The extra `whenIdle` is for tests and for a clean shutdown. */
 export interface JobService extends JobServiceApi {
+  /** True while a run, a first storyboard, an AI edit or a chat turn is working on any job. */
+  isBusy(): boolean;
+  /** New configuration for work that starts from now on. A running job keeps the copy it started with (D-7). */
+  applyConfig(next: LoadedConfig): void;
+  syncStoryboardFile(id: string): Promise<StoryboardSyncResult>;
   /** Resolves when no run, first storyboard, AI edit or chat turn is working (for one job, or all). */
   whenIdle(id?: string): Promise<void>;
 }
@@ -37,6 +43,30 @@ export class JobUserError extends Error {
     super(message);
     this.name = 'JobUserError';
   }
+}
+
+function shorten(text: string, n = 800): string {
+  const t = text.trim();
+  return t.length <= n ? t : `${t.slice(0, n - 1)}\u2026`;
+}
+
+/** What changed between two briefs, as a request text for the director. Undefined when nothing the crew reads changed. */
+export function describeBriefChange(before: Brief, after: Brief): string | undefined {
+  const lines: string[] = [];
+  const diff = (label: string, a: unknown, b: unknown): void => {
+    if (JSON.stringify(a ?? null) !== JSON.stringify(b ?? null)) lines.push(`- ${label}: ${typeof b === 'string' ? shorten(b) : shorten(JSON.stringify(b ?? null))}`);
+  };
+  diff('what the video should show', before.text, after.text);
+  diff('source', before.source, after.source);
+  diff('look', before.look, after.look);
+  diff('length in seconds', before.lengthSeconds, after.lengthSeconds);
+  diff('audience', before.audience, after.audience);
+  diff('tone', before.tone, after.tone);
+  diff('brand', before.brand, after.brand);
+  diff('how to run the app', before.run, after.run);
+  diff('voice', before.voice, after.voice);
+  if (lines.length === 0) return undefined;
+  return ['The brief changed. Update the storyboard to match, keep the scenes that still fit, and change only what needs it. New values:', ...lines].join('\n');
 }
 
 export function createJobService(deps: JobServiceDeps, options: ServiceOptions = {}): JobService {
@@ -211,7 +241,7 @@ class JobServiceImpl implements JobService {
   /** From draft: wait for a third-party source URL to be allowed, or start the first storyboard. */
   private async leaveDraft(id: string, brief: Brief, model?: ChatModel): Promise<void> {
     const src = brief.source;
-    if (src.type === 'url' && this.needsConfirmation(src.value, brief, [])) {
+    if (src.type === 'url' && this.needsConfirmation(src.value, brief, [], id)) {
       await this.store.transition(id, 'awaiting_confirmation', 'orchestrator');
       await setPendingUrl(this.ctx, id, src.value);
       this.ctx.emit(id, 'needUrlConfirm', src.value);
@@ -221,8 +251,8 @@ class JobServiceImpl implements JobService {
     this.understand(id, model);
   }
 
-  private needsConfirmation(url: string, brief: Brief, allowed: readonly string[]): boolean {
-    const own = [brief.run?.url, this.deps.config.config.run.url].filter((x): x is string => !!x);
+  private needsConfirmation(url: string, brief: Brief, allowed: readonly string[], id = ''): boolean {
+    const own = [brief.run?.url, this.ctx.configOf(id).config.run.url].filter((x): x is string => !!x);
     const c = classifyUrl(url, own);
     return c.needsConfirmation && !allowed.includes(c.host);
   }
@@ -284,6 +314,13 @@ class JobServiceImpl implements JobService {
     if (before.status === 'storyboard_review') {
       await this.store.transition(id, 'understanding', 'ui');
       this.understand(id);
+    } else if (before.storyboardVersion > 0 && (before.status === 'building' || before.status === 'paused' || before.status === 'scenes_review')) {
+      // The storyboard exists: the director edits it as a new version, and changed scenes are built again (R13.2, B-10).
+      const change = describeBriefChange(before.brief, brief);
+      if (change) {
+        await this.store.enqueue(id, { type: 'ai', text: change });
+        await this.kick(id);
+      }
     }
   }
 
@@ -310,15 +347,78 @@ class JobServiceImpl implements JobService {
     this.assertEditable(s.status);
     // The form posts only id, title, kind, seconds, narration and roadmap: keep url, steps and notes of known scenes.
     const stored = s.storyboardVersion > 0 ? ((await this.store.getStoryboard(id))?.scenes ?? []) : [];
-    const merged = parseScenes(mergeFormScenes(parseScenes(scenes), stored));
-    await this.store.saveStoryboard(id, this.ctx.redactor.redactDeep(merged), 'user');
+    await this.saveUserStoryboard(id, parseScenes(mergeFormScenes(parseScenes(scenes), stored)));
+  }
+
+  /** A save by the user: redact, number the version, drop what a build of a changed scene was doing, rebuild. */
+  private async saveUserStoryboard(id: string, scenes: Scene[]): Promise<SaveStoryboardResult> {
+    const result = await this.store.saveStoryboard(id, this.ctx.redactor.redactDeep(scenes), 'user');
+    await this.afterUserStoryboardSave(id, result);
+    return result;
+  }
+
+  private async afterUserStoryboardSave(id: string, result: SaveStoryboardResult): Promise<void> {
+    // The AI marker described a change the user has now moved past: Undo must not restore over their edit (B-8).
+    await fsp.rm(path.join(this.store.jobDir(id), AI_CHANGE_FILE), { force: true });
+    this.ctx.emit(id, 'aiChange');
+    this.orch.supersede(id, [...result.diff.changed, ...result.diff.removed]);
     await this.afterStoryboardChange(id);
   }
 
   async restoreStoryboard(id: string, version: number): Promise<void> {
     this.assertEditable((await this.store.get(id)).status);
-    await this.store.restoreStoryboard(id, version, 'user');
-    await this.afterStoryboardChange(id);
+    await this.afterUserStoryboardSave(id, await this.store.restoreStoryboard(id, version, 'user'));
+  }
+
+  /**
+   * storyboard.json was written by something other than the store (the JSON editor, the custom editor's save, git, a
+   * script). Makes the store agree: a valid edit becomes a new version (assertEditable, redaction and rebuild apply),
+   * a mirror that only lags behind state.json is rewritten from the store (C-11, C-12, B-1, D-2).
+   */
+  async syncStoryboardFile(id: string): Promise<StoryboardSyncResult> {
+    const state = await this.store.get(id);
+    const current = state.storyboardVersion > 0 ? await this.store.getStoryboard(id) : undefined;
+    if (!current) return { result: 'ignored', message: 'The job has no storyboard yet.' };
+    let raw: unknown;
+    try {
+      raw = await readJsonFile(this.store.storyboardPath(id));
+    } catch (err) {
+      // Missing or torn: the store has the truth. A missing file is written again; invalid JSON is left for the user to fix.
+      if ((err as NodeJS.ErrnoException).code === 'ENOENT') {
+        await this.store.writeStoryboardMirror(id);
+        return { result: 'restored' };
+      }
+      return { result: 'invalid', message: (err as Error).message };
+    }
+    let scenes: Scene[];
+    try {
+      scenes = parseScenes((raw as { scenes?: unknown } | null)?.scenes);
+    } catch (err) {
+      return { result: 'invalid', message: (err as Error).message };
+    }
+    const same = (a: readonly Scene[], b: readonly Scene[]): boolean => JSON.stringify(a) === JSON.stringify(b);
+    const fileVersion = (raw as { version?: unknown }).version;
+    if (same(scenes, current.scenes)) {
+      if (fileVersion === current.version) return { result: 'unchanged' };
+      await this.store.writeStoryboardMirror(id);
+      return { result: 'restored' };
+    }
+    if (typeof fileVersion === 'number' && fileVersion < current.version) {
+      // A mirror that was not rewritten after a crash holds exactly an older version: put the current one back.
+      const old = await this.store.getStoryboard(id, fileVersion).catch(() => undefined);
+      if (old && same(old.scenes, scenes)) {
+        await this.store.writeStoryboardMirror(id);
+        return { result: 'restored' };
+      }
+    }
+    try {
+      this.assertEditable(state.status);
+    } catch (err) {
+      await this.store.writeStoryboardMirror(id);
+      return { result: 'refused', message: (err as Error).message };
+    }
+    await this.saveUserStoryboard(id, scenes);
+    return { result: 'saved' };
   }
 
   async askAi(id: string, text: string, sceneId?: string): Promise<void> {
@@ -338,11 +438,15 @@ class JobServiceImpl implements JobService {
   async undoAiChange(id: string): Promise<void> {
     const marker = await readAiChange(this.ctx, id);
     if (!marker) throw new JobUserError('There is no AI change to undo.');
-    this.assertEditable((await this.store.get(id)).status);
-    await this.store.restoreStoryboard(id, marker.fromVersion, 'user');
-    await fsp.rm(path.join(this.store.jobDir(id), AI_CHANGE_FILE), { force: true });
-    this.ctx.emit(id, 'aiChange');
-    await this.afterStoryboardChange(id);
+    const state = await this.store.get(id);
+    this.assertEditable(state.status);
+    // Restoring fromVersion after the user saved newer edits would drop them (B-8).
+    if (marker.toVersion !== state.storyboardVersion) {
+      await fsp.rm(path.join(this.store.jobDir(id), AI_CHANGE_FILE), { force: true });
+      this.ctx.emit(id, 'aiChange');
+      throw new JobUserError('The storyboard changed after the AI edit, so Undo would drop your newer edits. Restore an older version from History instead.');
+    }
+    await this.afterUserStoryboardSave(id, await this.store.restoreStoryboard(id, marker.fromVersion, 'user'));
   }
 
   async feedback(id: string, sceneId: string, text: string): Promise<void> {
@@ -465,13 +569,23 @@ class JobServiceImpl implements JobService {
 
   async cancel(id: string): Promise<void> {
     const s = await this.store.get(id);
+    if (s.status === 'done' || s.status === 'failed' || s.status === 'cancelled') {
+      throw new JobUserError(`A ${s.status} job cannot be cancelled.${s.status === 'failed' ? ' Reopen it instead.' : ''}`);
+    }
     this.understanding.get(id)?.abort.abort();
     this.chats.get(id)?.abort.abort();
-    await this.orch.cancel(id);
+    const stopped = await this.orch.cancel(id);
     await this.understanding.get(id)?.promise;
-    if (s.status === 'rendering') return; // the render goes back to scenes_review by itself
     const now = await this.store.get(id);
-    if (now.status === 'rendering') return;
+    if (s.status === 'rendering' || now.status === 'rendering') {
+      // A live final cut goes back to scenes_review by itself. With none (after a crash) the user gets out here (B-7b).
+      if (now.status === 'rendering' && !this.orch.isLive(id)) await this.store.transition(id, 'scenes_review', 'ui');
+      else if (!stopped) throw new JobUserError('The final cut is still stopping. Try Cancel again in a moment.');
+      return;
+    }
+    // The old run may still write scene state and hold the owner lock: do not move the job under it (B-7a).
+    if (!stopped) throw new JobUserError('The job is still stopping. Try Cancel again in a moment.');
+    if (now.status === 'done' || now.status === 'failed' || now.status === 'cancelled') return; // it ended by itself meanwhile
     await this.store.transition(id, 'cancelled', 'ui');
   }
 
@@ -489,6 +603,7 @@ class JobServiceImpl implements JobService {
     switch (s.status) {
       case 'done':
         await this.store.transition(id, 'scenes_review', 'ui');
+        await this.kick(id); // requests queued while it was done would sit there otherwise (B-12c)
         return;
       case 'cancelled':
         await this.store.transition(id, 'draft', 'ui');
@@ -502,7 +617,12 @@ class JobServiceImpl implements JobService {
           await this.store.transition(id, 'understanding', 'ui');
           this.understand(id);
         } else if (built) {
-          await this.store.transition(id, 'scenes_review', 'ui');
+          // Scenes left pending by the failure are built now, so nothing waits for a click that does not exist (B-15).
+          const waiting = Object.values(s.scenes).some((x) => x.status === 'pending') || s.requests.length > 0;
+          if (waiting) {
+            await this.store.transition(id, 'building', 'ui');
+            this.orch.start(id);
+          } else await this.store.transition(id, 'scenes_review', 'ui');
         } else {
           await this.store.transition(id, 'building', 'ui');
           this.orch.start(id);
@@ -521,11 +641,24 @@ class JobServiceImpl implements JobService {
 
   async signIn(id: string): Promise<void> {
     const s = await this.store.get(id);
-    const site = s.brief.authSite || this.deps.config.config.auth.site;
+    const cfg = this.ctx.configOf(id).config;
+    const site = s.brief.authSite || cfg.auth.site;
     if (!site) throw new JobUserError('Set the login page in the brief or in director-cut.yaml (auth.site).');
-    const handle = this.deps.ports.auth.signIn(site, authStatePathOf(this.deps.config.config, this.deps.workspaceRoot));
+    // A second sign-in must not leave the first browser open and unreachable (B-14).
+    const previous = this.signIns.get(id);
+    if (previous) {
+      this.signIns.delete(id);
+      await previous.cancel().catch(() => undefined);
+    }
+    const handle = this.deps.ports.auth.signIn(site, authStatePathOf(cfg, this.deps.workspaceRoot));
     this.signIns.set(id, handle);
-    await handle.ready;
+    try {
+      await handle.ready;
+    } catch (err) {
+      if (this.signIns.get(id) === handle) this.signIns.delete(id);
+      await handle.cancel().catch(() => undefined);
+      throw err;
+    }
   }
 
   async confirmSignedIn(id: string): Promise<void> {
@@ -538,7 +671,7 @@ class JobServiceImpl implements JobService {
   }
 
   async forgetSession(): Promise<void> {
-    await this.deps.ports.auth.forget(authStatePathOf(this.deps.config.config, this.deps.workspaceRoot));
+    await this.deps.ports.auth.forget(authStatePathOf(this.ctx.configOf('').config, this.deps.workspaceRoot));
   }
 
   // ------------------------------------------------------------------ chat
@@ -547,9 +680,11 @@ class JobServiceImpl implements JobService {
     const clean = text.trim();
     if (!clean) return;
     if (this.chats.has(id)) throw new JobUserError('The assistant is still answering. Stop it or wait.');
-    const abort = new AbortController();
     const outer = opts.signal;
-    if (outer) outer.addEventListener('abort', () => abort.abort(), { once: true });
+    if (outer?.aborted) return; // cancelled before the turn began (B-13)
+    const abort = new AbortController();
+    const onOuterAbort = (): void => abort.abort();
+    outer?.addEventListener('abort', onOuterAbort, { once: true });
     const work: Work = { abort, promise: Promise.resolve() };
     this.chats.set(id, work);
     const turn = (async () => {
@@ -584,7 +719,10 @@ class JobServiceImpl implements JobService {
       await this.kick(id);
     })()
       .catch((err: Error) => this.ctx.log.error(`Chat turn for ${id} stopped: ${err.message}`))
-      .finally(() => this.chats.delete(id));
+      .finally(() => {
+        outer?.removeEventListener('abort', onOuterAbort);
+        this.chats.delete(id);
+      });
     work.promise = turn;
     await turn;
   }
@@ -601,7 +739,7 @@ class JobServiceImpl implements JobService {
   }
 
   async copyOutput(id: string): Promise<string | undefined> {
-    return copyOutputs(this.store.outDir(id), this.deps.workspaceRoot, this.deps.config.config.output.copyFinalTo, id);
+    return copyOutputs(this.store.outDir(id), this.deps.workspaceRoot, this.ctx.configOf(id).config.output.copyFinalTo, id);
   }
 
   async deleteJob(id: string, opts: { trash?: (dir: string) => Promise<void> } = {}): Promise<void> {
@@ -631,6 +769,14 @@ class JobServiceImpl implements JobService {
       }
       await Promise.all(work);
     }
+  }
+
+  isBusy(): boolean {
+    return this.orch.hasLiveRuns() || this.understanding.size > 0 || this.chats.size > 0;
+  }
+
+  applyConfig(next: LoadedConfig): void {
+    this.ctx.setConfig(next);
   }
 
   dispose(): void {

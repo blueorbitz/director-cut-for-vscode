@@ -338,7 +338,7 @@ export class SceneBuilder {
       return new URL(u, base).toString();
     };
     const state = await ctx.store.get(jobId);
-    const own = [base, state.brief.run?.url, ctx.deps.config.config.run.url].filter((x): x is string => !!x);
+    const own = [base, state.brief.run?.url, ctx.configOf(jobId).config.run.url].filter((x): x is string => !!x);
     let steps: Step[];
     let startUrl: string;
     try {
@@ -363,7 +363,7 @@ export class SceneBuilder {
         throw new ToolError(`confirmation required: ${c.host} is a third-party address. The user has been asked. Stop.`);
       }
     }
-    const statePath = authStatePathOf(ctx.deps.config.config, ctx.deps.workspaceRoot);
+    const statePath = authStatePathOf(ctx.configOf(jobId).config, ctx.deps.workspaceRoot);
     const hasAuth = await ctx.deps.ports.auth.exists(statePath);
     try {
       await this.h.recordSem.run(async () => {
@@ -457,7 +457,7 @@ export class SceneBuilder {
     let provider: VoiceProviderName = 'none';
     if (text) {
       const state = await ctx.store.get(jobId);
-      const wanted = state.brief.voice?.provider ?? ctx.deps.config.config.voice.provider;
+      const wanted = state.brief.voice?.provider ?? ctx.configOf(jobId).config.voice.provider;
       provider = (VOICE_PROVIDERS as readonly string[]).includes(wanted) ? (wanted as VoiceProviderName) : 'none';
       const wav = path.join(s.tmpDir, 'voice.wav');
       const voiceName = state.brief.voice?.voice;

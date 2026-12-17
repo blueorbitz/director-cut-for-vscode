@@ -355,6 +355,16 @@ export class JobStore {
     return parseStoryboard(await readJsonFile(file));
   }
 
+  /** Writes the storyboard.json mirror from the version state.json names (after a crash, or a refused outside edit). */
+  async writeStoryboardMirror(id: string): Promise<void> {
+    await this.withJob(id, async () => {
+      const state = await this.readState(id);
+      if (state.storyboardVersion === 0) return;
+      const current = await this.getStoryboard(id, state.storyboardVersion);
+      if (current) await writeJsonAtomic(this.storyboardPath(id), current);
+    });
+  }
+
   async listStoryboards(id: string): Promise<StoryboardMeta[]> {
     let names: string[];
     try {

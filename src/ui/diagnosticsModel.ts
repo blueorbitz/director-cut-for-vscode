@@ -66,6 +66,67 @@ function sceneLine(lines: string[], index: number): number {
   return 0;
 }
 
+/** One scene type-check problem as the service reports it: absolute file, 1-based line and column. */
+export interface TypeIssueInput {
+  file: string;
+  line: number;
+  column: number;
+  message: string;
+}
+
+/** What to change in the Problems panel after one scene's type check: files to set (with spans) and files to clear. */
+export interface TypeDiagnosticsChange {
+  set: Map<string, Span[]>;
+  clear: string[];
+}
+
+/**
+ * Tracks which files carry type errors for each scene of each job, so a newer check (a fix, a new version,
+ * a build folder that moved) replaces what the older one showed. Pure, so it is unit tested.
+ */
+export class TypeIssueTracker {
+  /** `jobId/sceneId` -> files with spans. */
+  private readonly byScene = new Map<string, Map<string, Span[]>>();
+
+  update(jobId: string, sceneId: string, issues: readonly TypeIssueInput[]): TypeDiagnosticsChange {
+    const key = `${jobId}/${sceneId}`;
+    const before = this.byScene.get(key) ?? new Map<string, Span[]>();
+    const next = new Map<string, Span[]>();
+    for (const i of issues) {
+      const line = Math.max(0, i.line - 1);
+      const col = Math.max(0, i.column - 1);
+      const spans = next.get(i.file) ?? [];
+      spans.push({ severity: 'error', message: i.message, startLine: line, startColumn: col, endLine: line, endColumn: col + 1 });
+      next.set(i.file, spans);
+    }
+    if (next.size) this.byScene.set(key, next);
+    else this.byScene.delete(key);
+    return { set: this.merged([...next.keys()]), clear: [...before.keys()].filter((f) => !this.has(f)) };
+  }
+
+  /** Drops every scene of a job (the job was removed). */
+  removeJob(jobId: string): TypeDiagnosticsChange {
+    const files = new Set<string>();
+    for (const [key, m] of [...this.byScene]) {
+      if (!key.startsWith(`${jobId}/`)) continue;
+      for (const f of m.keys()) files.add(f);
+      this.byScene.delete(key);
+    }
+    return { set: new Map(), clear: [...files].filter((f) => !this.has(f)) };
+  }
+
+  private has(file: string): boolean {
+    return [...this.byScene.values()].some((m) => m.has(file));
+  }
+
+  /** Spans of each file from every scene (a file belongs to one scene, but be safe). */
+  private merged(files: string[]): Map<string, Span[]> {
+    const out = new Map<string, Span[]>();
+    for (const f of files) out.set(f, [...this.byScene.values()].flatMap((m) => m.get(f) ?? []));
+    return out;
+  }
+}
+
 /** Problems of a storyboard.json text, as spans. Empty array when valid. */
 export function storyboardSpans(text: string): Span[] {
   const lines = text.split(/\r?\n/);

@@ -9,7 +9,7 @@ import type { Request, Scene } from '../core/schemas';
 import { describeModelError, type AppContext } from './appContext';
 import { runAiRequest } from './director';
 import { copyOutputs, FinalCutError, renderFinalCut } from './finalCut';
-import { HoldSignal, SceneBuilder, SceneFailure, type BuildOptions } from './sceneBuild';
+import { HoldSignal, SceneBuilder, SceneFailure, type BuildOptions, type LastTypecheck } from './sceneBuild';
 import { Semaphore } from './semaphore';
 
 export const CANCEL_WAIT_MS = 5000;
@@ -102,6 +102,11 @@ export class Orchestrator {
     run.userPaused = false;
     delete run.hold;
     run.wake?.();
+  }
+
+  /** The last type check of a scene in this process (see SceneBuilder.lastTypecheck). */
+  lastTypecheck(jobId: string, sceneId: string): LastTypecheck | undefined {
+    return this.builder.lastTypecheck(jobId, sceneId);
   }
 
   hasHold(jobId: string): boolean {

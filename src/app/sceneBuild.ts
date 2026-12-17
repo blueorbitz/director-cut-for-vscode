@@ -22,6 +22,23 @@ export const PADDING_SECONDS = 0.6;
 /** One check after the first write, then up to three fixes (R10.4). */
 export const MAX_TYPE_FIXES = 3;
 
+/** Result of the last type check, written next to Scene.tsx in the build folder (so it lands in v<n>/). */
+export const TYPECHECK_FILE = 'typecheck.json';
+/** Where the Scene.tsx and typecheck.json of a build that failed with type errors are kept: scenes/<id>/failed/. */
+export const FAILED_DIR = 'failed';
+
+export interface TypecheckRecord {
+  checks: number;
+  /** `file` is relative to the folder that holds the record. */
+  issues: TypeIssue[];
+}
+
+/** The last type check of a scene: the folder the issues belong to and the issues (files relative to it). */
+export interface LastTypecheck {
+  dir: string;
+  issues: TypeIssue[];
+}
+
 /** The scene failed. The message is shown to the user and kept in the scene state. */
 export class SceneFailure extends Error {
   constructor(message: string) {
@@ -100,6 +117,8 @@ function formatIssues(issues: TypeIssue[]): string {
 
 export class SceneBuilder {
   private readonly sessions = new Map<string, Session>();
+  /** Last type check per `jobId/sceneId`, kept in memory for the Problems panel (R11.5). */
+  private readonly lastChecks = new Map<string, LastTypecheck>();
   readonly hooks: SceneHooks;
 
   constructor(
@@ -111,6 +130,40 @@ export class SceneBuilder {
       synthesize: (jobId, sceneId, text, signal) => this.synthesizeHook(jobId, sceneId, text, signal),
       writeScene: (jobId, sceneId, code, data, signal) => this.writeSceneHook(jobId, sceneId, code, data, signal)
     };
+  }
+
+  /** The last type check of the scene seen by this process, or undefined when none ran since start-up. */
+  lastTypecheck(jobId: string, sceneId: string): LastTypecheck | undefined {
+    return this.lastChecks.get(`${jobId}/${sceneId}`);
+  }
+
+  private setTypecheck(jobId: string, sceneId: string, value: LastTypecheck | undefined): void {
+    const key = `${jobId}/${sceneId}`;
+    if (value) this.lastChecks.set(key, value);
+    else this.lastChecks.delete(key);
+    this.ctx.bus.emit({ jobId, kind: 'typeIssues', sceneId });
+  }
+
+  /** After a failed build: keeps Scene.tsx and typecheck.json in scenes/<id>/failed/ when type errors caused it. */
+  private async keepFailedTypecheck(jobId: string, sceneId: string, tmpDir: string): Promise<void> {
+    const last = this.lastTypecheck(jobId, sceneId);
+    if (!last || last.dir !== tmpDir) return;
+    if (last.issues.length === 0) {
+      this.setTypecheck(jobId, sceneId, undefined);
+      return;
+    }
+    const failed = path.join(this.ctx.store.sceneRoot(jobId, sceneId), FAILED_DIR);
+    try {
+      await fsp.rm(failed, { recursive: true, force: true });
+      await fsp.mkdir(failed, { recursive: true });
+      for (const f of ['Scene.tsx', TYPECHECK_FILE]) {
+        if (await pathExists(path.join(tmpDir, f))) await fsp.copyFile(path.join(tmpDir, f), path.join(failed, f));
+      }
+      this.setTypecheck(jobId, sceneId, { dir: failed, issues: last.issues });
+    } catch (err) {
+      this.ctx.log.warn(`Could not keep the failed Scene.tsx of ${sceneId}: ${(err as Error).message}`);
+      this.setTypecheck(jobId, sceneId, undefined);
+    }
   }
 
   private session(jobId: string, sceneId: string): Session {
@@ -143,8 +196,11 @@ export class SceneBuilder {
       await this.finishStep(session);
       const version = await store.commitSceneBuild(jobId, scene.id);
       await store.setSceneStatus(jobId, scene.id, 'ready', 'orchestrator');
+      await fsp.rm(path.join(store.sceneRoot(jobId, scene.id), FAILED_DIR), { recursive: true, force: true }).catch(() => undefined);
+      this.setTypecheck(jobId, scene.id, { dir: store.sceneDir(jobId, scene.id, version), issues: [] });
       return version;
     } catch (err) {
+      await this.keepFailedTypecheck(jobId, scene.id, tmpDir);
       await store.discardSceneBuild(jobId, scene.id).catch(() => undefined);
       throw await this.classify(jobId, scene.id, err, signal);
     } finally {
@@ -443,7 +499,9 @@ export class SceneBuilder {
     s.written = false;
     s.typeChecks += 1;
     this.h.onPhase(jobId, sceneId, `Checking ${s.scene.title}`);
-    const issues = await ctx.deps.ports.scene.typecheck(s.tmpDir, signal);
+    const issues = (await ctx.deps.ports.scene.typecheck(s.tmpDir, signal)).map((i) => ({ ...i, message: ctx.redactor.redact(i.message) }));
+    await writeJsonAtomic(path.join(s.tmpDir, TYPECHECK_FILE), { checks: s.typeChecks, issues } satisfies TypecheckRecord);
+    this.setTypecheck(jobId, sceneId, { dir: s.tmpDir, issues });
     if (issues.length === 0) {
       s.written = true;
       return `ok: Scene.tsx passes the type check${s.typeChecks > 1 ? ` after ${s.typeChecks - 1} fix${s.typeChecks > 2 ? 'es' : ''}` : ''}.`;

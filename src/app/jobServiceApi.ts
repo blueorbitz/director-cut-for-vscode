@@ -21,13 +21,26 @@ export type JobEventKind =
   | 'needSignIn'
   | 'needUrlConfirm'
   | 'finished'
-  | 'error';
+  | 'error'
+  /** A scene's type check ran. Read the result with getTypeIssues(jobId, sceneId). */
+  | 'typeIssues';
 
 export interface JobEvent {
   jobId: string;
   kind: JobEventKind;
   /** Short text for the live region or a toast, when there is one. */
   message?: string;
+  /** The scene the event is about, when there is one (always set for 'typeIssues'). */
+  sceneId?: string;
+}
+
+/** One type-check problem of a scene. `file` is the absolute path of the file (normally a Scene.tsx). */
+export interface SceneTypeIssue {
+  file: string;
+  /** 1-based, as tsc prints it. 0 when unknown. */
+  line: number;
+  column: number;
+  message: string;
 }
 
 export type Unsubscribe = () => void;
@@ -71,6 +84,8 @@ export interface JobServiceApi {
   /** Folder of one job on disk. */
   jobDir(id: string): string;
   sceneFile(id: string, sceneId: string, version?: number): string;
+  /** Problems of the scene's last type check. Empty when it was clean or never ran. */
+  getTypeIssues(id: string, sceneId: string): Promise<SceneTypeIssue[]>;
 
   // ---- create and edit (not gates)
   createJob(input: CreateJobInput, opts?: { model?: ChatModel }): Promise<string>;

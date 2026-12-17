@@ -5,7 +5,10 @@ import path from 'node:path';
 import type { ChatModel } from '../agent/modelClient';
 import { classifyUrl, hostOf } from '../core/urlSafety';
 import { authStatePathOf } from '../core/config';
-import { pathExists } from '../core/fsAtomic';
+import { pathExists, readJsonFile } from '../core/fsAtomic';
+import { resolveInside } from '../core/paths';
+import type { TypeIssue } from '../core/ports';
+import { FAILED_DIR, TYPECHECK_FILE, type LastTypecheck, type TypecheckRecord } from './sceneBuild';
 import { parseBrief, parseScenes, type Brief, type Scene } from '../core/schemas';
 import type { SignInHandle } from '../core/ports';
 import type { ChatEntryView, JobView } from '../shared/protocol';
@@ -14,7 +17,7 @@ import { AI_CHANGE_FILE } from '../agent/tools/storyboardTools';
 import { clearPendingUrl, readPendingUrl, runAiRequest, runUnderstanding, setPendingUrl } from './director';
 import { copyOutputs } from './finalCut';
 import { buildJobView, readAiChange } from './jobView';
-import type { ChatTurnOptions, CreateJobInput, JobEvent, JobServiceApi, JobServiceDeps, JobSummary, UriMapper, Unsubscribe } from './jobServiceApi';
+import type { ChatTurnOptions, CreateJobInput, JobEvent, JobServiceApi, JobServiceDeps, JobSummary, SceneTypeIssue, UriMapper, Unsubscribe } from './jobServiceApi';
 import { Orchestrator } from './orchestrator';
 
 /** What the extension gets back. The extra `whenIdle` is for tests and for a clean shutdown. */
@@ -112,6 +115,44 @@ class JobServiceImpl implements JobService {
       }
     }
     return path.join(this.store.sceneDir(id, sceneId, v), 'Scene.tsx');
+  }
+
+  async getTypeIssues(id: string, sceneId: string): Promise<SceneTypeIssue[]> {
+    const last = this.orch.lastTypecheck(id, sceneId) ?? (await this.typecheckOnDisk(id, sceneId));
+    if (!last) return [];
+    return last.issues.map((i) => {
+      let file: string;
+      try {
+        file = resolveInside(last.dir, i.file || 'Scene.tsx');
+      } catch {
+        file = path.join(last.dir, 'Scene.tsx');
+      }
+      return { file, line: i.line, column: i.column, message: i.message };
+    });
+  }
+
+  /** After a restart: the failed build's record for a failed scene, else the record of the latest version. */
+  private async typecheckOnDisk(id: string, sceneId: string): Promise<LastTypecheck | undefined> {
+    const state = await this.store.get(id);
+    const sc = state.scenes[sceneId];
+    if (!sc) return undefined;
+    const dirs = [
+      ...(sc.status === 'failed' ? [path.join(this.store.sceneRoot(id, sceneId), FAILED_DIR)] : []),
+      ...(sc.version > 0 ? [this.store.sceneDir(id, sceneId, sc.version)] : [])
+    ];
+    for (const dir of dirs) {
+      try {
+        const rec = (await readJsonFile(path.join(dir, TYPECHECK_FILE))) as Partial<TypecheckRecord>;
+        if (!Array.isArray(rec.issues)) continue;
+        const issues = rec.issues.filter(
+          (i): i is TypeIssue => typeof i === 'object' && i !== null && typeof i.file === 'string' && typeof i.line === 'number' && typeof i.column === 'number' && typeof i.message === 'string'
+        );
+        return { dir, issues };
+      } catch {
+        continue;
+      }
+    }
+    return undefined;
   }
 
   // ------------------------------------------------------------------ create and edit

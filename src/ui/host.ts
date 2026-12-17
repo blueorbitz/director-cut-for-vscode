@@ -23,6 +23,7 @@ import { STORYBOARD_EDITOR_TYPE, StoryboardEditorProvider } from './storyboardEd
 import { SwitchableService, unavailableService } from './switchableService';
 import { isTrusted } from './trust';
 import { pickWorkspaceFolder, forgetWorkspaceFolder } from './workspaceFolder';
+import { TypeDiagnostics } from './typeDiagnostics';
 
 /** Returned from activate() in Test mode only, so integration tests can drive the UI with a fake service. */
 export interface TestApi {
@@ -74,6 +75,7 @@ export async function activateHost(context: vscode.ExtensionContext, factories: 
   const tree = new JobsTree(switchable);
   const statusBar = new StatusBar(switchable, modelState);
   const editor = new StoryboardEditorProvider(panelDeps);
+  const typeDiagnostics = new TypeDiagnostics(switchable, log);
   const setupView = new SetupView({
     setup: () => stack?.ports.setup,
     runtimeRelative: () => (configHost ? vscode.workspace.asRelativePath(configHost.current.config.runtime.folder || `${configHost.current.config.folder}/runtime`, false) : '.director-cut/runtime'),
@@ -89,6 +91,7 @@ export async function activateHost(context: vscode.ExtensionContext, factories: 
     tree,
     statusBar,
     editor,
+    typeDiagnostics,
     panels,
     setupView,
     vscode.window.registerWebviewPanelSerializer(JOB_PANEL_TYPE, panels),

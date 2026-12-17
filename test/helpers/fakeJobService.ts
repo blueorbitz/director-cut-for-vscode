@@ -6,6 +6,7 @@ import type {
   JobEvent,
   JobServiceApi,
   JobSummary,
+  SceneTypeIssue,
   UriMapper
 } from '../../src/app/jobServiceApi';
 import type { Brief, JobStatus, Scene } from '../../src/core/schemas';
@@ -41,6 +42,8 @@ export class FakeJobService implements JobServiceApi {
   /** Make the next call of this method reject. */
   failNext = new Map<string, Error>();
   disposed = false;
+  /** What getTypeIssues returns, by `jobId/sceneId`. */
+  typeIssues = new Map<string, SceneTypeIssue[]>();
   private readonly listeners = new Set<(e: JobEvent) => void>();
   private nextId = 1;
 
@@ -166,6 +169,11 @@ export class FakeJobService implements JobServiceApi {
 
   sceneFile(id: string, sceneId: string, version?: number): string {
     return `${this.root}/${id}/scenes/${sceneId}/v${version ?? 1}/Scene.tsx`;
+  }
+
+  getTypeIssues(id: string, sceneId: string): Promise<SceneTypeIssue[]> {
+    this.rec('getTypeIssues', id, sceneId);
+    return Promise.resolve([...(this.typeIssues.get(`${id}/${sceneId}`) ?? [])]);
   }
 
   createJob(input: CreateJobInput, opts?: { model?: ChatModel }): Promise<string> {

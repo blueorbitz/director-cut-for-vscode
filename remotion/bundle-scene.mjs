@@ -150,24 +150,56 @@ export async function bundleScene(sceneFile, outFile) {
 }
 
 // --------------------------------------------------------------------- still
+/**
+ * The audio and clip files a scene uses. props.json names them relative to the scene folder ("voice.wav",
+ * "clip.webm"), the way the scene builder writes it; an absolute path that exists works too. Returns the absolute
+ * files and the props without them, ready to be staged like render.mjs does.
+ */
+export function sceneAssets(sceneDir, props) {
+  const assets = {};
+  const rest = { ...props };
+  for (const k of ["audio", "clip"]) {
+    const v = props[k];
+    if (typeof v !== "string" || !v || /^[a-z][a-z0-9+.-]*:/i.test(v)) continue;
+    const file = path.isAbsolute(v) ? v : path.join(sceneDir, v);
+    if (!path.isAbsolute(v) && path.relative(sceneDir, file).startsWith("..")) continue;
+    if (fs.existsSync(file)) {
+      assets[k] = file;
+      rest[k] = "";
+    }
+  }
+  return { assets, props: rest };
+}
+
 /** Temp dirs in flight, so an abort can remove them. */
 const activeWork = new Set();
 let cancelSignal;
 
-export async function renderSceneStill(sceneFile, props, outFile, frame) {
+export async function renderSceneStill(sceneFile, rawProps, outFile, frame) {
   const { bundle } = await import("@remotion/bundler");
   const { renderStill, selectComposition } = await import("@remotion/renderer");
   const work = fs.mkdtempSync(path.join(path.dirname(outFile), ".still-"));
   activeWork.add(work);
   try {
+    // Voice and clip are served from a public dir, as in the final cut (render.mjs); a bare "clip.webm" would 404.
+    const publicDir = path.join(work, "public");
+    fs.mkdirSync(publicDir);
+    const { assets, props } = sceneAssets(path.dirname(sceneFile), rawProps);
+    for (const [k, file] of Object.entries(assets)) {
+      const name = `${k}${path.extname(file)}`;
+      fs.copyFileSync(file, path.join(publicDir, name));
+      props[k] = `__static/${name}`;
+    }
     const entry = path.join(work, "index.tsx");
     fs.writeFileSync(
       entry,
       `import React from "react";
 import { Composition, registerRoot } from "remotion";
+import { resolveAsset } from ${JSON.stringify(slash(path.join(HERE, "src", "Final.tsx")))};
 import Scene from ${JSON.stringify(slash(sceneFile))};
+const Host = (p) => React.createElement(Scene, { ...p, audio: resolveAsset(p.audio), clip: p.clip ? resolveAsset(p.clip) : p.clip });
 const Root = () => React.createElement(Composition, {
-  id: "scene", component: Scene,
+  id: "scene", component: Host,
   durationInFrames: ${Math.max(1, props.durationInFrames | 0)}, fps: ${props.fps | 0},
   width: ${props.width | 0}, height: ${props.height | 0}, defaultProps: ${JSON.stringify(props)},
 });
@@ -176,6 +208,7 @@ registerRoot(Root);
     );
     const serveUrl = await bundle({
       entryPoint: entry,
+      publicDir,
       webpackOverride: (config) => ({
         ...config,
         resolve: {

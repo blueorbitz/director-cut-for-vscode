@@ -5,8 +5,8 @@
 //
 // input.json: { "sceneDir": "/abs/scene", "output": "/abs/preview.mp4", "scale": 0.5, "crf": 36,
 //               "assets": { "audio": "/abs/voice.wav", "clip": "/abs/clip.mp4" } }
-// sceneDir holds Scene.tsx and props.json (same contract as bundle-scene.mjs). When props.json has an absolute
-// path in `audio` or `clip` that exists, it is staged like render.mjs does with `assets`.
+// sceneDir holds Scene.tsx and props.json (same contract as bundle-scene.mjs). When props.json names a file in
+// `audio` or `clip` (relative to sceneDir, or absolute) that exists, it is staged like render.mjs does with `assets`.
 //
 // Same stdout lines and exit codes as render.mjs:
 //   {"type":"progress","percent":42,"stage":"bundling|rendering|done"}
@@ -16,7 +16,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { ALIASES } from "./bundle-scene.mjs";
+import { ALIASES, sceneAssets } from "./bundle-scene.mjs";
 import { buildEntry } from "./render.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -35,13 +35,10 @@ function readInput(file) {
   for (const k of ["fps", "width", "height", "durationInFrames"]) {
     if (!Number.isFinite(props[k]) || props[k] <= 0) throw new Error(`props.json: '${k}' must be a positive number`);
   }
-  const assets = { ...(input.assets || {}) };
-  for (const k of ["audio", "clip"]) {
-    if (!assets[k] && typeof props[k] === "string" && path.isAbsolute(props[k]) && fs.existsSync(props[k])) {
-      assets[k] = props[k];
-      props[k] = "";
-    }
-  }
+  // props.json names voice.wav and clip.webm relative to the scene folder (absolute paths work too).
+  const found = sceneAssets(sceneDir, props);
+  const assets = { ...found.assets, ...(input.assets || {}) };
+  for (const k of Object.keys(found.assets)) props[k] = found.props[k];
   return {
     output: path.resolve(input.output),
     scale: Number.isFinite(input.scale) ? input.scale : 0.5,

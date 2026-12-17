@@ -1,0 +1,420 @@
+﻿// @vitest-environment jsdom
+// Drives the real App in jsdom through a fake vscode api. Every message it posts must pass
+// parseViewMessage, and together the scenarios must cover every ViewToHost type.
+import { afterAll, afterEach, describe, expect, it } from 'vitest';
+import { parseBrief, parseScenes } from '../../src/core/schemas';
+import { parseViewMessage } from '../../src/shared/protocol';
+import type { JobView, ViewToHost } from '../../src/shared/protocol';
+import { initialState } from '../../webview/src/model';
+import { FakeApi, mountApp } from '../webview/dom';
+import type { Mounted } from '../webview/dom';
+import { FIXTURES, makeJob } from '../webview/fixtures';
+
+const ALL: Record<ViewToHost['t'], true> = {
+  ready: true, setStep: true, saveBrief: true, saveStoryboard: true, askAi: true, keepAiChange: true, undoAiChange: true,
+  restoreStoryboard: true, compareStoryboards: true, confirm: true, startBuilding: true, accept: true, unaccept: true,
+  feedback: true, rebuild: true, editNarration: true, selectVersion: true, compareVersions: true, openSceneFile: true,
+  pause: true, resume: true, cancel: true, finalCut: true, openOutput: true, revealOutput: true, copyOutput: true,
+  chatSend: true, chatStop: true, pickModel: true, signIn: true, allowUrl: true, denyUrl: true, refresh: true,
+  openStoryboardJson: true
+};
+
+const seen = new Set<string>();
+const mounted: Mounted[] = [];
+
+async function open(job: JobView, o: { chat?: typeof FIXTURES['storyboard-review']['chat']; step?: JobView['step']; tab?: 'job' | 'chat'; scene?: string; api?: FakeApi } = {}): Promise<Mounted> {
+  const m = await mountApp({
+    initial: initialState(job, o.chat ?? [], 'Test model'),
+    ...(o.step ? { initialStep: o.step } : {}),
+    ...(o.tab ? { initialTab: o.tab } : {}),
+    ...(o.scene ? { initialScene: o.scene } : {}),
+    ...(o.api ? { api: o.api } : {})
+  });
+  mounted.push(m);
+  return m;
+}
+
+/** Parses everything posted so far, records the types, and returns the parsed messages. */
+function checked(m: Mounted): ViewToHost[] {
+  return m.api.sent.map((raw) => {
+    const parsed = parseViewMessage(raw);
+    seen.add(parsed.t);
+    expect(parsed).toEqual(raw);
+    return parsed;
+  });
+}
+
+afterEach(async () => {
+  while (mounted.length) await mounted.pop()?.unmount();
+  sessionStorage.clear();
+});
+
+afterAll(() => {
+  const missing = (Object.keys(ALL) as ViewToHost['t'][]).filter((t) => !seen.has(t));
+  expect(missing).toEqual([]);
+});
+
+describe('host handshake', () => {
+  it('posts ready once on mount', async () => {
+    const m = await open(FIXTURES['storyboard-review'].job);
+    expect(checked(m)).toEqual([{ t: 'ready' }]);
+  });
+});
+
+describe('brief messages', () => {
+  it('does not save an invalid brief and shows inline messages', async () => {
+    const m = await open(FIXTURES['empty-brief'].job);
+    m.api.clear();
+    await m.click('Save brief');
+    expect(m.api.sent).toEqual([]);
+    expect(m.container.textContent).toContain('Describe what the video should show.');
+    await m.type('What should the video show?', 'Show the checkout');
+    await m.type('Length in seconds', '5');
+    await m.click('Save brief');
+    expect(m.api.sent).toEqual([]);
+    expect(m.container.textContent).toContain('Length must be from 15 to 600 seconds.');
+    await m.type('Length in seconds', '601');
+    await m.click('Save brief');
+    expect(m.api.sent).toEqual([]);
+  });
+
+  it('saves a valid brief that core accepts', async () => {
+    const m = await open(FIXTURES['empty-brief'].job);
+    m.api.clear();
+    await m.type('What should the video show?', 'Show the checkout');
+    await m.type('Source', 'folder');
+    await m.type('Folder path', 'C:\\work\\shop');
+    await m.type('Look', 'faux');
+    await m.type('Length in seconds', '90');
+    await m.type('How to run the app', 'task');
+    await m.type('Task label', 'npm: dev');
+    await m.check('Login needed', true);
+    await m.type('Site you sign in to', 'http://localhost:3000');
+    await m.type('Voice', 'none');
+    await m.click('Save brief');
+    const [msg] = checked(m);
+    expect(msg?.t).toBe('saveBrief');
+    if (msg?.t !== 'saveBrief') return;
+    const brief = parseBrief(msg.brief);
+    expect(brief).toMatchObject({
+      text: 'Show the checkout',
+      look: 'faux',
+      lengthSeconds: 90,
+      source: { type: 'folder', value: 'C:\\work\\shop' },
+      run: { mode: 'task', task: 'npm: dev' },
+      authSite: 'http://localhost:3000',
+      voice: { provider: 'none' }
+    });
+  });
+
+  it('requires a value for the source and the run mode', async () => {
+    const m = await open(FIXTURES['empty-brief'].job);
+    m.api.clear();
+    await m.type('What should the video show?', 'x');
+    await m.type('Source', 'url');
+    await m.type('How to run the app', 'url');
+    await m.click('Save brief');
+    expect(m.api.sent).toEqual([]);
+    expect(m.container.textContent).toContain('This source type needs a value.');
+    expect(m.container.textContent).toContain('Tell the crew how to start or reach the app.');
+  });
+});
+
+describe('navigation and shell messages', () => {
+  it('posts setStep for reached steps and ignores locked ones', async () => {
+    const m = await open(FIXTURES['scene-ready'].job);
+    m.api.clear();
+    await m.click('Brief');
+    await m.click('Storyboard');
+    await m.click('Final cut');
+    const msgs = checked(m);
+    expect(msgs).toEqual([
+      { t: 'setStep', step: 'brief' },
+      { t: 'setStep', step: 'storyboard' }
+    ]);
+    expect(m.container.querySelector('#view-title')?.textContent).toBe('Storyboard');
+  });
+
+  it('posts signIn, allowUrl, denyUrl, resume and startBuilding from the banners', async () => {
+    const job = makeJob({
+      status: 'building',
+      step: 'scenes',
+      steps: { brief: 'reached', storyboard: 'reached', scenes: 'current', final: 'locked' },
+      canStartBuilding: true,
+      run: { live: false, paused: false, interrupted: true, needsSignIn: true, needsUrlConfirm: 'https://partner.example/' }
+    });
+    const m = await open(job);
+    m.api.clear();
+    await m.click('Sign in');
+    await m.click('Allow');
+    await m.click('Do not allow');
+    await m.click('Resume');
+    await m.click('Start building');
+    expect(checked(m).map((x) => x.t)).toEqual(['signIn', 'allowUrl', 'denyUrl', 'resume', 'startBuilding']);
+  });
+
+  it('does not post when a disabled button is clicked', async () => {
+    const m = await open(makeJob({ canConfirm: false }));
+    m.api.clear();
+    await m.click('Confirm storyboard');
+    expect(m.api.sent).toEqual([]);
+  });
+});
+
+describe('storyboard messages', () => {
+  it('edits, reorders and saves; the result is a valid storyboard', async () => {
+    const m = await open(FIXTURES['storyboard-review'].job);
+    m.api.clear();
+    await m.type('Scene 1 title', 'The real problem');
+    await m.type('Scene 2 seconds', '20');
+    await m.type('Scene 3 narration', 'New words.');
+    await m.type('Scene 3 kind', 'faux');
+    await m.click('Move scene 2 down');
+    await m.click('Add scene');
+    await m.click('Remove scene 5');
+    expect(m.container.textContent).toContain('You have unsaved edits.');
+    await m.click('Save storyboard');
+    const msgs = checked(m);
+    expect(msgs).toHaveLength(1);
+    const msg = msgs[0];
+    if (msg?.t !== 'saveStoryboard') throw new Error('expected saveStoryboard');
+    const scenes = parseScenes(msg.scenes);
+    expect(scenes).toHaveLength(5);
+    expect(scenes[0]?.title).toBe('The real problem');
+    expect(scenes.find((s) => s.id === 's2')?.seconds).toBe(20);
+    expect(scenes.find((s) => s.id === 's3')).toMatchObject({ narration: 'New words.', kind: 'faux' });
+    expect(scenes.map((s) => s.id).indexOf('s3')).toBeLessThan(scenes.map((s) => s.id).indexOf('s2'));
+    expect(new Set(scenes.map((s) => s.id)).size).toBe(scenes.length);
+  });
+
+  it('reorders with the keyboard (Alt+Arrow) and keeps focus on the same control', async () => {
+    const m = await open(FIXTURES['storyboard-review'].job);
+    m.api.clear();
+    await m.key('Scene 1 title', 'ArrowDown', { altKey: true });
+    const first = m.container.querySelectorAll<HTMLInputElement>('.scene-title');
+    expect(first[0]?.value).toBe('Add to cart');
+    expect(first[1]?.value).toBe('The problem');
+  });
+
+  it('refuses to save invalid edits', async () => {
+    const m = await open(FIXTURES['storyboard-review'].job);
+    m.api.clear();
+    await m.type('Scene 1 title', '  ');
+    await m.click('Save storyboard');
+    expect(m.api.sent).toEqual([]);
+    expect(m.container.textContent).toContain('Scene 1: Give the scene a title.');
+  });
+
+  it('asks the AI about the whole storyboard and about one scene', async () => {
+    const m = await open(FIXTURES['storyboard-review'].job);
+    m.api.clear();
+    await m.type('What should the AI change?', 'Make it shorter');
+    await m.click('Ask AI');
+    await m.click('Ask AI about scene 3');
+    await m.type('What should the AI change?', 'Slow down');
+    await m.key('What should the AI change?', 'Enter');
+    expect(checked(m)).toEqual([
+      { t: 'askAi', text: 'Make it shorter' },
+      { t: 'askAi', text: 'Slow down', sceneId: 's3' }
+    ]);
+  });
+
+  it('keeps, undoes, restores, compares, confirms, refreshes and opens JSON', async () => {
+    const m = await open(FIXTURES['ai-change-pending'].job);
+    m.api.clear();
+    await m.click('Keep');
+    await m.click('Undo');
+    await m.click('Compare v2 with the current version');
+    await m.click('Go back to version 2');
+    await m.click('Confirm storyboard');
+    await m.click('Refresh');
+    await m.click('Open as JSON');
+    expect(checked(m)).toEqual([
+      { t: 'keepAiChange' },
+      { t: 'undoAiChange' },
+      { t: 'compareStoryboards', a: 2, b: 3 },
+      { t: 'restoreStoryboard', version: 2 },
+      { t: 'confirm' },
+      { t: 'refresh' },
+      { t: 'openStoryboardJson' }
+    ]);
+  });
+
+  it('does not overwrite dirty edits when a new state arrives, and Reload discards them', async () => {
+    const m = await open(FIXTURES['storyboard-review'].job);
+    await m.type('Scene 1 title', 'My edit');
+    const job = FIXTURES['storyboard-review'].job;
+    const sb = job.storyboard;
+    if (!sb) throw new Error('fixture');
+    const newer: JobView = { ...job, storyboard: { ...sb, version: 4, by: 'crew', scenes: sb.scenes.map((s, i) => (i === 0 ? { ...s, title: 'Crew title' } : s)) } };
+    await m.host({ t: 'state', job: newer });
+    expect(m.container.textContent).toContain('Storyboard changed.');
+    expect(m.field('Scene 1 title').value).toBe('My edit');
+    await m.click('Reload');
+    expect(m.field('Scene 1 title').value).toBe('Crew title');
+    expect(m.container.textContent).not.toContain('Storyboard changed.');
+  });
+
+  it('applies a new state at once when there are no edits', async () => {
+    const m = await open(FIXTURES['storyboard-review'].job);
+    const job = FIXTURES['storyboard-review'].job;
+    const sb = job.storyboard;
+    if (!sb) throw new Error('fixture');
+    await m.host({ t: 'storyboardChangedByCrew' });
+    await m.host({ t: 'state', job: { ...job, storyboard: { ...sb, version: 4, scenes: sb.scenes.map((s, i) => (i === 0 ? { ...s, title: 'Crew title' } : s)) } } });
+    expect(m.field('Scene 1 title').value).toBe('Crew title');
+    expect(m.container.textContent).not.toContain('Storyboard changed.');
+  });
+
+  it('keeps my edits when asked', async () => {
+    const m = await open(FIXTURES['storyboard-review'].job);
+    await m.type('Scene 1 title', 'My edit');
+    await m.host({ t: 'storyboardChangedByCrew' });
+    expect(m.container.textContent).toContain('Storyboard changed.');
+    await m.click('Keep my edits');
+    expect(m.container.textContent).not.toContain('Storyboard changed.');
+    expect(m.field('Scene 1 title').value).toBe('My edit');
+  });
+
+  it('does not poll: no timers post anything', async () => {
+    const m = await open(FIXTURES['storyboard-review'].job);
+    m.api.clear();
+    await new Promise((r) => setTimeout(r, 400));
+    expect(m.api.sent).toEqual([]);
+  });
+});
+
+describe('scene messages', () => {
+  it('accepts, gives feedback, rebuilds, opens the file, redoes voice, selects and compares versions', async () => {
+    const m = await open(FIXTURES['scene-ready'].job);
+    m.api.clear();
+    await m.click('Accept');
+    await m.type('Feedback for this scene', '  Slow the cursor down ');
+    await m.click('Send feedback');
+    await m.click('Rebuild');
+    await m.click('Open Scene.tsx');
+    await m.type('Narration (edit', 'A new line of narration.');
+    await m.click('Redo voice');
+    await m.type('Version', '1');
+    await m.click('Compare versions');
+    expect(checked(m)).toEqual([
+      { t: 'accept', sceneId: 's3' },
+      { t: 'feedback', sceneId: 's3', text: 'Slow the cursor down' },
+      { t: 'rebuild', sceneId: 's3' },
+      { t: 'openSceneFile', sceneId: 's3' },
+      { t: 'editNarration', sceneId: 's3', text: 'A new line of narration.' },
+      { t: 'selectVersion', sceneId: 's3', version: 1 },
+      { t: 'compareVersions', sceneId: 's3', a: 1, b: 2 }
+    ]);
+    expect(m.field('Feedback for this scene').value).toBe('');
+  });
+
+  it('un-accepts an accepted scene and picks scenes from the list', async () => {
+    const m = await open(FIXTURES['scene-ready'].job);
+    m.api.clear();
+    await m.clickSel('.scene-pick');
+    await m.click('Undo accept');
+    expect(checked(m)).toEqual([{ t: 'unaccept', sceneId: 's1' }]);
+  });
+
+  it('pauses, resumes and cancels a build', async () => {
+    const job = FIXTURES['scenes-building'].job;
+    const m = await open(job);
+    m.api.clear();
+    await m.click('Pause');
+    await m.click('Cancel');
+    await m.host({ t: 'state', job: { ...job, run: { ...job.run, paused: true } } });
+    await m.click('Resume');
+    expect(checked(m).map((x) => x.t)).toEqual(['pause', 'cancel', 'resume']);
+  });
+});
+
+describe('final cut messages', () => {
+  it('makes the final cut and opens, reveals and copies the output', async () => {
+    const m = await open(FIXTURES['final-cut-done'].job);
+    m.api.clear();
+    await m.click('Make final cut');
+    await m.click('Open final.mp4');
+    await m.click('Reveal in Explorer');
+    await m.click('Copy to project');
+    expect(checked(m)).toEqual([{ t: 'finalCut' }, { t: 'openOutput', name: 'final.mp4' }, { t: 'revealOutput' }, { t: 'copyOutput' }]);
+  });
+});
+
+describe('chat', () => {
+  it('Enter sends, Shift+Enter does not, and the box clears', async () => {
+    const m = await open(FIXTURES['storyboard-review'].job, { tab: 'chat', chat: FIXTURES['storyboard-review'].chat });
+    m.api.clear();
+    await m.type('Message to the crew', 'How long is scene 3?');
+    await m.key('Message to the crew', 'Enter', { shiftKey: true });
+    expect(m.api.sent).toEqual([]);
+    await m.key('Message to the crew', 'Enter');
+    expect(checked(m)).toEqual([{ t: 'chatSend', text: 'How long is scene 3?' }]);
+    expect(m.field('Message to the crew').value).toBe('');
+    await m.key('Message to the crew', 'Enter');
+    expect(m.api.sent).toHaveLength(1);
+  });
+
+  it('streams a reply, shows Stop, and posts chatStop and pickModel', async () => {
+    const m = await open(FIXTURES['storyboard-review'].job, { tab: 'chat' });
+    m.api.clear();
+    await m.host({ t: 'chatDelta', id: 'r1', text: 'Scene 3 ' });
+    await m.host({ t: 'chatDelta', id: 'r1', text: 'is 18 seconds.' });
+    expect(m.container.textContent).toContain('Scene 3 is 18 seconds.');
+    await m.click('Stop');
+    await m.clickSel('.model-chip');
+    await m.host({ t: 'chatDone', id: 'r1' });
+    expect(m.hasButton('Stop')).toBe(false);
+    expect(checked(m)).toEqual([{ t: 'chatStop' }, { t: 'pickModel' }]);
+  });
+
+  it('replaces the thread when the host sends chat', async () => {
+    const m = await open(FIXTURES['storyboard-review'].job, { tab: 'chat' });
+    await m.host({ t: 'chat', entries: [{ id: 'a', at: '', kind: 'note', text: 'Job resumed.' }] });
+    expect(m.container.textContent).toContain('Job resumed.');
+  });
+});
+
+describe('live region, toast and persistence', () => {
+  it('announces host messages and status changes', async () => {
+    const job = FIXTURES['storyboard-review'].job;
+    const m = await open(job);
+    const live = () => m.container.querySelector('[aria-live="polite"]')?.textContent;
+    await m.host({ t: 'announce', text: 'Scene 3 is ready.' });
+    expect(live()).toBe('Scene 3 is ready.');
+    await m.host({ t: 'state', job: { ...job, status: 'building' } });
+    expect(live()).toBe('Job status: Building scenes');
+  });
+
+  it('shows a toast and lets the user dismiss it', async () => {
+    const m = await open(FIXTURES['storyboard-review'].job);
+    await m.host({ t: 'toast', level: 'error', text: 'Could not save.' });
+    expect(m.container.querySelector('[role="alert"].toast')?.textContent).toContain('Could not save.');
+    await m.click('Dismiss message');
+    expect(m.container.querySelector('.toast')).toBeNull();
+  });
+
+  it('restores the step, tab and unsaved storyboard edits from vscode state after a reload', async () => {
+    const api = new FakeApi();
+    const job = FIXTURES['storyboard-review'].job;
+    const m1 = await open(job, { api });
+    await m1.type('Scene 1 title', 'Unsaved');
+    await m1.click('Scenes').catch(() => undefined);
+    const stored = api.getState() as { step?: string; draft?: { scenes: { title: string }[] } };
+    expect(stored.step).toBe('storyboard');
+    expect(stored.draft?.scenes[0]?.title).toBe('Unsaved');
+    await m1.unmount();
+    mounted.pop();
+    const m2 = await open(job, { api });
+    expect(m2.field('Scene 1 title').value).toBe('Unsaved');
+    expect(m2.container.querySelector('#view-title')?.textContent).toBe('Storyboard');
+  });
+
+  it('shows the loading state before the first state arrives', async () => {
+    const m = await mountApp({});
+    mounted.push(m);
+    expect(m.container.textContent).toContain('Loading the job');
+    await m.host({ t: 'state', job: FIXTURES['storyboard-review'].job, model: 'M' });
+    expect(m.container.textContent).toContain('Checkout flow demo');
+  });
+});

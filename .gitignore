@@ -11,3 +11,7 @@ remotion/node_modules/
 .npm-cache/
 remotion/.browsers/
 .tmp-runtime/
+
+.browsers/
+test/webview/screens/
+test/webview/.out/

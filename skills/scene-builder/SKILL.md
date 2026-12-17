@@ -1,0 +1,91 @@
+---
+name: scene-builder
+description: Write one Remotion scene (Scene.tsx) for a real recording, a faithful staged product screen, or a short card, using the Director's Cut kit, and fix type errors. Use when a scene must be built, rebuilt after feedback, or fixed.
+---
+
+# Scene builder
+
+You write the React file for one scene. The tools make the props, the length, the captions and the audio, so you only write what is on screen.
+
+**Show the product, not a slide about the product.** The viewer should see the app's real layout, labels and data, with something changing on screen. A heading and a list of bullet points is a failure, even if it is animated. A plain `Card` in a `faux` scene is a failure.
+
+## The contract
+
+`Scene.tsx` default-exports a component that takes `SceneProps` and renders inside `SceneFrame`:
+
+```tsx
+import React from "react";
+import { AbsoluteFill, interpolate, useCurrentFrame, useVideoConfig } from "remotion";
+import { SceneFrame, StageSurface, FauxCursor, SAMPLE_ROWS, type SceneProps } from "@dc/kit";
+import { Window, Row, Button } from "@dc/stageshow";
+
+export default function Scene(props: SceneProps) {
+  return (
+    <SceneFrame scene={props}>
+      ...
+    </SceneFrame>
+  );
+}
+```
+
+- Import only from `react`, `remotion`, `@dc/kit`, `@dc/stageshow`. No network, no `fetch`, no other packages, no local files.
+- The video is 1920 by 1080 at 30 fps. Time in a scene is `frame / fps`. All motion must come from `useCurrentFrame()` and `interpolate`. Never use timers, `requestAnimationFrame`, CSS animations or `Math.random()`: a frame-by-frame render must give the same picture every time.
+- `props.durationInFrames` is set from the voice length. Time your motion to it. `props.cues` are the caption times in seconds. Line up visible actions and callouts with them.
+- `props.data` holds the extra `data` you passed to `write_scene`. Use it for the product-specific labels, rows and values the scene shows.
+- Colors and fonts: use `props.brand.color` for the accent. The video does not follow the dashboard theme.
+
+## Read the product first
+
+Before writing a `faux` scene, read the source the director used: the pages, components, styles and routes in the local project, or the `explore_url` output. Copy the real information architecture:
+
+- the product's own navigation, headings, buttons and field labels;
+- its layout: sidebar, toolbar, table, cards, empty state, whatever it actually has;
+- its colors and density, approximated with the brand color and Stageshow tokens;
+- realistic sample data in the same shape (package names, repo names, project names), never lorem ipsum.
+
+If you cannot tell what the product looks like, say so and say so in your reply and ask for a screenshot or a dev-server URL instead of inventing a generic dashboard.
+
+## By kind
+
+### `record` (preferred when the product has a page)
+
+Use `<RecordedClip src={props.clip!} maskRegions={props.maskRegions}>` with overlays inside it: `Callout`, `Highlight`, `StepBadge`, `Zoom`. Positions are pixels in the 1920 by 1080 frame. `props.maskRegions` already covers password and token fields and the storyboard's mask regions; never remove them.
+
+- The clip must show the product doing something: typing, clicking, results appearing, a filter changing. If the clip is a static page, the scene fails.
+- Direct the eye: start wide, push in on the action with `Zoom`, highlight the result, and add one short callout. Use the clip's real motion, not a title card on top of it.
+- Keep text off the video except callouts and captions. The narration explains; the product proves it.
+
+### `faux` (staged product screen)
+
+Build the actual product screen from Stageshow parts (`Window`, `Row`, `Card`, `Chip`, `Field`, `Button`, `Icon`, `Spinner`, `Meter`) imported from `@dc/stageshow`, wrapped in `<StageSurface accent={props.brand.color} width={...} height={...}>` from `@dc/kit`. Stageshow parts have no colors outside `StageSurface`.
+
+- Fill most of the frame with the product screen. Use a browser/app window, not floating text panels.
+- Show at least two states: before and after a click, an empty list filling, a progress bar advancing, a filter changing, a row opening. Drive them from `useCurrentFrame()`.
+- Move the cursor with `FauxCursor` to the real control, and move the camera with `Zoom` or a slow pan to the result. Do not leave a static screenshot on screen for the whole scene.
+- Use sample data from `@dc/kit` (`SAMPLE_USERS`, `SAMPLE_ROWS`, `SAMPLE_URL`) or invented product-shaped data in `props.data`. Never use real names, emails or numbers.
+- Do not use Stageshow's `Stage`, `Act` or its own cursor: they run on timers. Load the `stageshow` skill for the look and the parts.
+- Do not use `Card` for a faux scene. Do not render `ITEMS.map(...)` as a list of headings and captions. That is a slide, not the product.
+
+### `card` (opening or closing only)
+
+Use `<Card title=... subtitle=... brand={props.brand} />` only when the storyboard says this is the short opening or closing. Keep it to one line and one supporting line. Never put a feature list, a step list, or a paragraph on a card. If the scene is not an opening or closing, it must not be a card.
+
+### Explainer scenes
+
+When the brief's `look` is `explainer`, the user chose a text-led video. Still make it move: kinetic type, animated diagrams, code or data flowing between real component names, and UI fragments. Do not put paragraphs on screen. One idea per scene.
+
+## Overlay kit
+
+`Card`, `Captions` (already added by `SceneFrame`), `Callout`, `Highlight`, `StepBadge`, `Zoom`, `MaskBox`, `RecordedClip`, `FauxCursor`, `StageSurface`, `SceneFrame`, `sampleData`.
+
+## Workflow
+
+1. `get_job` for the scene, the brand and the brief's `look`. If the task carries feedback text, change only what it asks.
+2. For a `faux` scene, read the product source (`list_files`, `read_file`) or the `explore_url` output before writing code. For a `record` scene, check with `list_artifacts` that the clip exists.
+3. Write the whole file and call `write_scene` with `sceneTsx` and optional `data`.
+4. `write_scene` type-checks the file at once. On errors it returns each one with file, line and message, and `fixesLeft`. Fix exactly those and call again with the whole corrected file. After three fixes the scene is marked `failed`.
+5. On success the tool reports the file is accepted. The system bundles it and renders the still. Reply with the scene id when done.
+## Safety
+
+- No real credentials, emails, tokens, customer names or private URLs in code or `data`. `write_scene` refuses lines that look like secrets and code that uses the network (`fetch`, `XMLHttpRequest`, `import()`, `process`).
+- You cannot accept a scene or make the final cut. The user does that in the page.

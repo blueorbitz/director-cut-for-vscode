@@ -3,6 +3,7 @@ import * as vscode from 'vscode';
 import type { JobServiceApi, JobSummary } from '../app/jobServiceApi';
 import { STATUS_TEXT } from './jobsTreeModel';
 import type { ModelState } from './modelState';
+import { affectsJobList, Debounced, REFRESH_DEBOUNCE_MS } from './refreshModel';
 
 const ACTIVE = ['understanding', 'building', 'rendering', 'paused', 'awaiting_confirmation'];
 
@@ -18,6 +19,7 @@ export class StatusBar implements vscode.Disposable {
   private readonly model = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 49);
   private readonly subs: vscode.Disposable[] = [];
   private readonly off: () => void;
+  private readonly later = new Debounced(() => void this.update(), REFRESH_DEBOUNCE_MS);
 
   constructor(
     private readonly api: JobServiceApi,
@@ -26,7 +28,9 @@ export class StatusBar implements vscode.Disposable {
     this.model.command = 'directorsCut.pickModel';
     this.model.name = "Director's Cut model";
     this.job.name = "Director's Cut job";
-    this.off = api.onDidChange(() => void this.update());
+    this.off = api.onDidChange((e) => {
+      if (affectsJobList(e.kind)) this.later.call();
+    });
     this.subs.push(modelState.onDidChange(() => this.updateModel()), this.job, this.model);
     this.updateModel();
     void this.update();
@@ -62,6 +66,7 @@ export class StatusBar implements vscode.Disposable {
 
   dispose(): void {
     this.off();
+    this.later.dispose();
     for (const s of this.subs) s.dispose();
   }
 }

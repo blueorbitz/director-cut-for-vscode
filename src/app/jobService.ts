@@ -79,10 +79,11 @@ class JobServiceImpl implements JobService {
 
   async listJobs(): Promise<{ jobs: JobSummary[]; invalid: Array<{ id: string; error: string }> }> {
     const { jobs, invalid } = await this.store.list();
-    const out: JobSummary[] = [];
-    for (const s of jobs) {
-      const sb = s.storyboardVersion > 0 ? await this.store.getStoryboard(s.id).catch(() => undefined) : undefined;
-      out.push({
+    // One job's reads do not wait for another's (R21.2: 50 jobs in under a second).
+    const out: JobSummary[] = await Promise.all(
+      jobs.map(async (s): Promise<JobSummary> => {
+        const sb = s.storyboardVersion > 0 ? await this.store.getStoryboard(s.id).catch(() => undefined) : undefined;
+        return {
         id: s.id,
         title: s.title,
         status: s.status,
@@ -91,8 +92,9 @@ class JobServiceImpl implements JobService {
         scenes: (sb?.scenes ?? []).map((sc) => ({ id: sc.id, title: sc.title, status: s.scenes[sc.id]?.status ?? 'pending', version: s.scenes[sc.id]?.version ?? 0 })),
         storyboardVersion: s.storyboardVersion,
         hasOutput: await pathExists(path.join(this.store.outDir(s.id), 'final.mp4'))
-      });
-    }
+        };
+      })
+    );
     return { jobs: out, invalid };
   }
 

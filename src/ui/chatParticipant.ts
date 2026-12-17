@@ -95,7 +95,7 @@ export function registerChatParticipant(deps: ChatDeps): vscode.Disposable & { h
       openButton(stream, 'Open job panel', job.id);
       if (job.status === 'storyboard_review') openButton(stream, 'Review storyboard to confirm', job.id, 'storyboard');
       if (job.status === 'scenes_review') openButton(stream, 'Review scenes', job.id, 'scenes');
-      if (job.interrupted) stream.button({ command: 'directorsCut.resume', title: 'Resume job', arguments: [job.id] });
+      if (job.interrupted) openButton(stream, 'Open job to resume', job.id);
       return {};
     }
 

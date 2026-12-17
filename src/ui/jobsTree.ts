@@ -2,16 +2,20 @@
 import * as vscode from 'vscode';
 import type { JobServiceApi, JobSummary } from '../app/jobServiceApi';
 import { childrenOf, type TreeNode } from './jobsTreeModel';
+import { affectsJobList, Debounced, REFRESH_DEBOUNCE_MS } from './refreshModel';
 
 export class JobsTree implements vscode.TreeDataProvider<TreeNode>, vscode.Disposable {
   private readonly emitter = new vscode.EventEmitter<TreeNode | undefined>();
   readonly onDidChangeTreeData = this.emitter.event;
   private data: { jobs: JobSummary[]; invalid: Array<{ id: string; error: string }> } = { jobs: [], invalid: [] };
   private readonly off: () => void;
+  private readonly later = new Debounced(() => this.refresh(), REFRESH_DEBOUNCE_MS);
   view: vscode.TreeView<TreeNode> | undefined;
 
   constructor(private readonly api: JobServiceApi) {
-    this.off = api.onDidChange(() => this.refresh());
+    this.off = api.onDidChange((e) => {
+      if (affectsJobList(e.kind)) this.later.call();
+    });
   }
 
   refresh(): void {
@@ -59,6 +63,7 @@ export class JobsTree implements vscode.TreeDataProvider<TreeNode>, vscode.Dispo
 
   dispose(): void {
     this.off();
+    this.later.dispose();
     this.emitter.dispose();
   }
 }

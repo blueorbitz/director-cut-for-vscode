@@ -1,0 +1,38 @@
+// Pure helpers that keep the jobs tree and the status bar from re-reading every job on every service event (D-14).
+import type { JobEventKind } from '../app/jobServiceApi';
+
+/** Event kinds that cannot change a job's row in the tree or the status bar text. */
+const LIST_NEUTRAL: ReadonlySet<JobEventKind> = new Set<JobEventKind>(['progress', 'chat', 'typeIssues', 'warning', 'aiChange', 'needUrlConfirm']);
+
+export function affectsJobList(kind: JobEventKind): boolean {
+  return !LIST_NEUTRAL.has(kind);
+}
+
+/** Runs `fn` once, `ms` after the last call. Timers are injectable for tests. */
+export class Debounced {
+  private handle: unknown;
+
+  constructor(
+    private readonly fn: () => void,
+    private readonly ms: number,
+    private readonly timers: { set: (cb: () => void, ms: number) => unknown; clear: (h: unknown) => void } = {
+      set: (cb, ms2) => setTimeout(cb, ms2),
+      clear: (h) => clearTimeout(h as ReturnType<typeof setTimeout>)
+    }
+  ) {}
+
+  call(): void {
+    if (this.handle !== undefined) this.timers.clear(this.handle);
+    this.handle = this.timers.set(() => {
+      this.handle = undefined;
+      this.fn();
+    }, this.ms);
+  }
+
+  dispose(): void {
+    if (this.handle !== undefined) this.timers.clear(this.handle);
+    this.handle = undefined;
+  }
+}
+
+export const REFRESH_DEBOUNCE_MS = 150;

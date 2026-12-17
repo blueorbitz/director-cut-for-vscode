@@ -48,7 +48,7 @@ describe('JobService flow', () => {
     expect(view.steps).toEqual({ brief: 'reached', storyboard: 'current', scenes: 'locked', final: 'locked' });
     expect(view.storyboard?.scenes.map((s) => s.id)).toEqual(['s1', 's2', 's3']);
     expect(view.storyboard?.totalSeconds).toBe(24);
-    expect(view.storyboard?.estimate).toEqual({ modelCalls: 7, recordings: 0, voiceClips: 3 });
+    expect(view.storyboard?.estimate).toEqual({ modelCalls: 14, maxModelCalls: 400, recordings: 0, voiceClips: 3 });
     expect(view).toMatchObject({ canConfirm: true, canStartBuilding: false, canMakeFinalCut: false, storyboardLocked: false, requestsPending: 0 });
     expect(view.run).toMatchObject({ live: false, paused: false, interrupted: false });
 

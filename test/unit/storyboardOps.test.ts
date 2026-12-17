@@ -31,7 +31,8 @@ describe('summarize and estimate', () => {
     expect(s.byKind).toEqual({ faux: 1, record: 1, card: 1 });
   });
   it('estimates calls and recordings', () => {
-    expect(estimate(makeScenes(3))).toEqual({ modelCalls: 7, recordings: 1, voiceClips: 3 });
+    // 3 scenes, one 'record': runs = 1 + 3*2 + 1 = 8; at most 8 + 3*3 = 17 runs of 25 steps.
+    expect(estimate(makeScenes(3))).toEqual({ modelCalls: 16, maxModelCalls: 425, recordings: 1, voiceClips: 3 });
   });
 });
 

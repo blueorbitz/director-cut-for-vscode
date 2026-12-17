@@ -174,7 +174,7 @@ describe('storyboard view (T6.1)', () => {
   it('shows version, total length and the estimate', () => {
     expect(html).toContain('Version 3 by you');
     expect(html).toContain('1 min 20 s');
-    expect(html).toContain('Estimate: 5 model calls, 3 recordings, 5 voice clips.');
+    expect(html).toContain('Estimate: 5 to 100 model requests, 3 recordings, 5 voice clips.');
   });
   it('has reorder, remove, add, refresh and Ask AI controls', () => {
     expect(btn(html, 'Move scene 1 up').disabled).toBe(true);

@@ -86,7 +86,7 @@ export interface JobView {
     summary: string;
     scenes: SceneView[];
     totalSeconds: number;
-    estimate: { modelCalls: number; recordings: number; voiceClips: number };
+    estimate: { modelCalls: number; maxModelCalls: number; recordings: number; voiceClips: number };
   };
   versions: StoryboardMetaView[];
   pendingAiChange?: AiChangeView;

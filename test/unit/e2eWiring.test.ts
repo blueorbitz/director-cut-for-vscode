@@ -1,7 +1,11 @@
 // Cross-worker wiring closed by the E2E integrator: appContext fills ToolEnv from config only (A-26, A-19).
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { createAppContext, trustedRunUrls } from '../../src/app/appContext';
+import { MAX_STEPS } from '../../src/agent/runner';
+import { ModelError } from '../../src/agent/modelClient';
+import { createAppContext, describeModelError, trustedRunUrls } from '../../src/app/appContext';
+import { MAX_TYPE_FIXES } from '../../src/app/sceneBuild';
+import { STEP_LIMIT, TYPE_FIX_RUNS } from '../../src/core/storyboardOps';
 import { needsThirdPartyConfirmation } from '../../src/app/director';
 import { createJobService } from '../../src/app/jobService';
 import { fauxScenes, jobBuilding } from '../helpers/appHarness';
@@ -76,5 +80,20 @@ describe('sign-in handles (A-15)', () => {
     svc.dispose();
     await new Promise((r) => setImmediate(r));
     expect(count('auth.cancel')).toBe(2);
+  });
+});
+describe('describeModelError', () => {
+  it('explains contextTooLong and tells the user what to do (C-8)', () => {
+    const text = describeModelError(new ModelError('contextTooLong', 'prompt is too long'));
+    expect(text).toContain('context window');
+    expect(text).toContain('larger window');
+    expect(text).toContain('prompt is too long');
+  });
+});
+
+describe('estimate limits (C-15)', () => {
+  it('core mirrors the agent step limit and the app type-fix limit', () => {
+    expect(STEP_LIMIT).toBe(MAX_STEPS);
+    expect(TYPE_FIX_RUNS).toBe(MAX_TYPE_FIXES);
   });
 });

@@ -108,6 +108,8 @@ export function describeModelError(err: unknown): string {
         return `The model provider had a problem. ${err.message}`;
       case 'policy':
         return `The model refused the request. ${err.message}`;
+      case 'contextTooLong':
+        return `The request is longer than the model's context window. Pick a model with a larger window or shorten the brief, then resume. ${err.message}`;
       case 'noModel':
         return err.message;
       case 'noTools':

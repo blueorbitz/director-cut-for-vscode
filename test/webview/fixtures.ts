@@ -50,7 +50,7 @@ export function makeJob(over: Partial<JobView> = {}): JobView {
       summary: 'Shortened the card scene',
       scenes,
       totalSeconds: scenes.reduce((a, s) => a + s.seconds, 0),
-      estimate: { modelCalls: 5, recordings: 3, voiceClips: 5 }
+      estimate: { modelCalls: 5, maxModelCalls: 100, recordings: 3, voiceClips: 5 }
     },
     versions: [
       { version: 3, by: 'user', at: AT, summary: 'Shortened the card scene' },

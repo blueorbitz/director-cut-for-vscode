@@ -10,3 +10,5 @@ coverage/
 remotion/node_modules/
 .npm-cache/
 remotion/.browsers/
+test/integration/.build/
+test/integration/screens/

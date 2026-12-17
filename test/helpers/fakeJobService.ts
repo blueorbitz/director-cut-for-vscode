@@ -47,7 +47,8 @@ export class FakeJobService implements JobServiceApi {
   // ---- test helpers
 
   addJob(over: Partial<FakeJob> = {}): FakeJob {
-    const id = over.id ?? `job-${this.nextId++}`;
+    let id = over.id;
+    while (!id || (over.id === undefined && this.jobs.has(id))) id = `job-${this.nextId++}`;
     const job: FakeJob = {
       id,
       title: 'Demo job',

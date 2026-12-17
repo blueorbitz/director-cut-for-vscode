@@ -10,3 +10,7 @@ coverage/
 remotion/node_modules/
 .npm-cache/
 remotion/.browsers/
+
+.browsers/
+test/webview/screens/
+test/webview/.out/

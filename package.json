@@ -35,26 +35,36 @@
   "scripts": {
     "build": "node esbuild.mjs",
     "watch": "node esbuild.mjs --watch",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p webview/tsconfig.json",
     "lint": "eslint .",
     "test": "vitest run",
     "test:int": "npm run build && node test/integration/run.mjs",
     "check": "npm run typecheck && npm run lint && npm test",
-    "package": "npm run build && vsce package --allow-missing-repository --no-dependencies"
+    "package": "npm run build && vsce package --allow-missing-repository --no-dependencies",
+    "test:webview": "node scripts/webview-test.mjs",
+    "build:webview": "node esbuild.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",
     "@types/node": "^22.20.8",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
     "@types/vscode": "^1.104.0",
     "@vscode/test-electron": "^3.1.0",
     "@vscode/vsce": "^4.1.1",
     "esbuild": "^0.28.2",
     "eslint": "^9.39.5",
+    "jsdom": "^31.3.0",
+    "playwright": "^1.66.0",
     "typescript": "^5.9.3",
     "typescript-eslint": "^8.76.0",
     "vitest": "^5.1.2"
   },
   "dependencies": {
+    "@vscode-elements/elements": "^2.5.1",
+    "@vscode/codicons": "^0.0.45",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "yaml": "^2.9.1"
   }
 }

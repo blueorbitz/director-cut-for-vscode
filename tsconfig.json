@@ -1,4 +1,4 @@
-{
+﻿{
   "compilerOptions": {
     "target": "ES2022",
     "module": "ESNext",
@@ -17,5 +17,5 @@
     "noEmit": true
   },
   "include": ["src/**/*.ts", "test/**/*.ts", "vitest.config.mts"],
-  "exclude": ["node_modules", "dist", "spike", "webview", "remotion"]
+  "exclude": ["node_modules", "dist", "spike", "webview", "remotion", "test/unit/webview*.test.ts", "test/webview"]
 }

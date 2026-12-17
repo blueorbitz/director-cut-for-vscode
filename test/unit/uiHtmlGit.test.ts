@@ -29,7 +29,7 @@ describe('webview html', () => {
   it('serves a placeholder that prints host messages when the app is not built', () => {
     const html = appHtml({ cspSource: 'S', nonce: 'N', mode: 'storyboard', jobId: 'j1', title: 'x' });
     expect(html).toContain("<script nonce=\"N\">");
-    expect(html).toContain('JSON.stringify(e.data');
+    expect(html).toContain('JSON.stringify(last');
     expect(html).not.toContain('src=');
   });
 

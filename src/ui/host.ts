@@ -35,6 +35,8 @@ export interface TestApi {
   applyScenes(doc: vscode.TextDocument, scenes: Scene[]): Promise<void>;
   chatHandler: vscode.ChatRequestHandler;
   models(): ModelClient | undefined;
+  /** Expands a job in the Jobs view (for screenshots). */
+  revealJob(jobId: string): Promise<void>;
 }
 
 export async function activateHost(context: vscode.ExtensionContext, factories: Factories): Promise<{ test?: TestApi }> {
@@ -222,7 +224,11 @@ export async function activateHost(context: vscode.ExtensionContext, factories: 
       panelMessages: (id) => panels.messagesOf(id),
       applyScenes: (doc, scenes) => editor.applyScenes(doc, scenes),
       chatHandler: chatParticipant.handler,
-      models
+      models,
+      revealJob: async (jobId) => {
+        const node = (await tree.getChildren()).find((n) => n.jobId === jobId && n.kind === 'job');
+        if (node && tree.view) await tree.view.reveal(node, { expand: 2, select: true, focus: true });
+      }
     }
   };
 }

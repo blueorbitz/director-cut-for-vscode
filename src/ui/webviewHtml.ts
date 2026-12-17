@@ -39,9 +39,11 @@ const PLACEHOLDER_SCRIPT = `
 const vscode = acquireVsCodeApi();
 const out = document.getElementById('out');
 vscode.setState({ jobId: document.body.dataset.jobId });
+const last = {};
 window.addEventListener('message', (e) => {
-  out.textContent = JSON.stringify(e.data, null, 2);
-  document.title = 'received ' + (e.data && e.data.t);
+  if (!e.data || typeof e.data.t !== 'string') return;
+  last[e.data.t] = e.data;
+  out.textContent = JSON.stringify(last, null, 2);
 });
 vscode.postMessage({ t: 'ready' });
 `;

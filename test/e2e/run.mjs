@@ -11,15 +11,10 @@ import { ensureSharedRuntime } from '../../scripts/e2e-install-runtime.mjs';
 import { startFixtureApp } from './fixture-app/server.mjs';
 import { cleanup, makeWorkspace, playwrightFrom, root, runSuite } from './lib/launch.mjs';
 
+// Only groups whose test files exist. The variant groups (pause/resume, cancel, kill, feedback, login, third-party URL,
+// untrusted, no tool calling, storyboard editor) are not written yet: see test/e2e/STATUS.md.
 const GROUPS = {
-  // The whole product once, then the variants that start from a finished or running build.
-  main: { files: ['01_main'], theme: 'light' },
-  build: { files: ['02_build_variants'], theme: 'dark' },
-  login: { files: ['03_login'], theme: 'light', auth: true },
-  safety: { files: ['04_safety'], theme: 'light' },
-  editor: { files: ['05_editor'], theme: 'light' },
-  untrusted: { files: ['06_untrusted'], theme: 'light', trusted: false },
-  crash: { files: ['07_kill'], theme: 'light', twoPhase: true }
+  main: { files: ['01_main'], theme: 'light' }
 };
 
 async function bundleExtension() {

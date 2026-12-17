@@ -3,13 +3,13 @@ import { PortError } from '../../core/ports';
 
 export const WORDS_PER_SECOND = 2.5;
 
-/** Estimated speaking time. Port of Kiro Crew voiceover.estimate_duration. */
+/** Estimated speaking time. Estimated from the word count. */
 export function estimateDuration(text: string): number {
   const words = text.match(/\S+/g)?.length ?? 0;
   return Math.round((words / WORDS_PER_SECOND) * 1000) / 1000;
 }
 
-/** Duration in seconds from a WAV header. Port of Kiro Crew voiceover.measure_duration (no ffprobe fallback). */
+/** Duration in seconds from a WAV header. Read from the header only, with no ffprobe fallback. */
 export function wavDuration(buf: Buffer): number {
   if (buf.length < 12 || buf.toString('ascii', 0, 4) !== 'RIFF' || buf.toString('ascii', 8, 12) !== 'WAVE') {
     throw new PortError('VOICE_FAILED', 'The voice engine did not produce a WAV file.');

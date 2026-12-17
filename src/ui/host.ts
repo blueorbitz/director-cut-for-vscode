@@ -10,6 +10,7 @@ import { Actions } from './actions';
 import { registerChatParticipant } from './chatParticipant';
 import { registerCommands } from './commands';
 import { buildStack, type Factories, type Stack } from './composition';
+import { DeferredRestart, hasLiveWork } from './deferredRestart';
 import { ConfigHost } from './configHost';
 import { mementoStore, pickModelUi, secretStore, taskHost } from './hostServices';
 import { JOB_PANEL_TYPE, JobPanels, type WebviewDump } from './jobPanels';
@@ -200,6 +201,14 @@ export async function activateHost(context: vscode.ExtensionContext, factories: 
   /** Serialises start-ups so two config saves in a row cannot build two stacks. */
   const restartStack = (): Promise<void> => (running = running.then(start, start));
 
+  // A config edit or a trust grant must not abort a running build or render (D-7): the restart waits for the work to end.
+  const deferred = new DeferredRestart({
+    isBusy: () => hasLiveWork(switchable),
+    restart: restartStack,
+    onDeferred: () => void vscode.window.showInformationMessage('The new settings apply when the running job stops. It keeps the settings it started with.')
+  });
+  context.subscriptions.push({ dispose: switchable.onDidChange(() => void deferred.recheck()) });
+
   try {
     const folder = await pickWorkspaceFolder(context.workspaceState);
     if (folder) {
@@ -214,10 +223,10 @@ export async function activateHost(context: vscode.ExtensionContext, factories: 
           const now = JSON.stringify(next);
           if (now === applied) return;
           applied = now;
-          // A running job keeps its frozen copy. New jobs use the new config (R2).
-          void restartStack();
+          // A running job keeps its frozen copy and is not stopped. New jobs use the new config once the stack restarts (R2).
+          void deferred.request();
         }),
-        vscode.workspace.onDidGrantWorkspaceTrust(() => void restartStack())
+        vscode.workspace.onDidGrantWorkspaceTrust(() => void deferred.request())
       );
     }
     await restartStack();

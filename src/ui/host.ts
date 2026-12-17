@@ -157,7 +157,12 @@ export async function activateHost(context: vscode.ExtensionContext, factories: 
         secrets: secretStore(context.secrets),
         taskHost: taskHost(),
         isTrusted,
-        pickModelUi,
+        pickModelUi: async (models) => {
+          // A Quick Pick the service opens (nothing remembered yet) updates the status bar like Pick Model does.
+          const picked = await pickModelUi(models);
+          if (picked?.toolCalling) await modelState.set(picked);
+          return picked;
+        },
         roleOverrides,
         resolveRun: (brief) => resolveRunSettings(brief, () => askRunChoice()),
         onBlocked: (b) => {

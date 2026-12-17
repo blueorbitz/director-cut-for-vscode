@@ -52,14 +52,7 @@ export function taskHost(): TaskHost {
   };
 }
 
-const SELECTED = 'ui.selectedModel';
-
-export function saveSelectedModel(store: KeyValueStore, model: ChatModel): Promise<void> {
-  return store.set(SELECTED, model);
-}
-export function loadSelectedModel(store: KeyValueStore): ChatModel | undefined {
-  return store.get<ChatModel>(SELECTED);
-}
+export { loadSelectedModel, saveSelectedModel } from './modelKeys';
 
 /** Quick Pick of models: name, vendor, tool-calling flag. Models without tool calling are listed but marked. */
 export async function pickModelUi(models: ChatModel[]): Promise<ChatModel | undefined> {

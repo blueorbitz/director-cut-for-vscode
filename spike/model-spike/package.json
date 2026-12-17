@@ -1,0 +1,26 @@
+{
+  "name": "dc-model-spike",
+  "displayName": "DC Model Spike (throwaway)",
+  "description": "Throwaway test: does a Copilot or Bedrock/OpenAI-compatible model from the Chat picker work with an extension?",
+  "version": "0.0.1",
+  "publisher": "pakwai-spike",
+  "engines": { "vscode": "^1.104.0" },
+  "categories": ["Other"],
+  "main": "./extension.js",
+  "contributes": {
+    "chatParticipants": [
+      {
+        "id": "dcspike.director",
+        "name": "dcspike",
+        "fullName": "DC Model Spike",
+        "description": "Tests the model you picked in the Chat picker",
+        "isSticky": true
+      }
+    ],
+    "commands": [
+      { "command": "dcSpike.listModels", "title": "DC Spike: List Models" },
+      { "command": "dcSpike.testModel", "title": "DC Spike: Test a Model (pick from list)" },
+      { "command": "dcSpike.showLog", "title": "DC Spike: Show Log" }
+    ]
+  }
+}

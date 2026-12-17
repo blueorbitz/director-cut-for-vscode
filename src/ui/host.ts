@@ -184,12 +184,19 @@ export async function activateHost(context: vscode.ExtensionContext, factories: 
         resolveRun: (brief) => resolveRunSettings(brief, () => askRunChoice()),
         onBlocked: (b) => {
           if (b.kind === 'untrusted') requireTrust(b.feature);
+          else if (b.kind === 'config') void vscode.window.showErrorMessage(b.message, 'Show Problems').then((pick) => (pick ? vscode.commands.executeCommand('workbench.actions.view.problems') : undefined));
           else void vscode.window.showWarningMessage(b.message, 'Check Setup').then((pick) => (pick ? vscode.commands.executeCommand('directorsCut.checkSetup') : undefined));
         }
       });
-      reason = undefined;
-      lastNotified = undefined;
+      reason = stack.configError;
       switchable.set(stack.service);
+      if (stack.configError) {
+        log.error(stack.configError);
+        if (lastNotified !== stack.configError) {
+          lastNotified = stack.configError;
+          void vscode.window.showErrorMessage(`Director's Cut: ${stack.configError}`, 'Show Problems').then((p) => (p ? vscode.commands.executeCommand('workbench.actions.view.problems') : undefined));
+        }
+      } else lastNotified = undefined;
       void announceInterrupted();
     } catch (err) {
       reason = err instanceof Error ? err.message : String(err);

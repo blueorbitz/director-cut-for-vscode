@@ -20,10 +20,12 @@ export class BlockedError extends Error {
   }
 }
 
-export type Blocked = { kind: 'untrusted'; feature: string; message: string } | { kind: 'setup'; message: string; item: SetupItem };
+export type Blocked = { kind: 'untrusted'; feature: string; message: string } | { kind: 'setup'; message: string; item: SetupItem } | { kind: 'config'; message: string };
 
 export interface GuardDeps {
   isTrusted(): boolean;
+  /** The text of the director-cut.yaml problem while the file has errors. Nothing that starts work runs then (R2.5). */
+  configError?(): string | undefined;
   /** Undefined when the stack has no setup port (the check is then skipped). */
   setup(): SetupPort | undefined;
   /** Shows the reason to the user (one toast). When absent the BlockedError carries the text for the caller to show. */
@@ -104,6 +106,8 @@ export function guardService(target: JobServiceApi, deps: GuardDeps): JobService
       const needsSetup = PREFLIGHT_GATED.has(prop);
       if (!feature && !needsSetup) return call;
       return async (...args: unknown[]): Promise<unknown> => {
+        const configError = deps.configError?.();
+        if (configError) block({ kind: 'config', message: configError });
         if (feature && !deps.isTrusted()) block({ kind: 'untrusted', feature, message: untrustedText(feature) });
         if (needsSetup) await preflight(prop, args);
         if (prop === 'startUnderstanding') await chooseRun(typeof args[0] === 'string' ? args[0] : '');

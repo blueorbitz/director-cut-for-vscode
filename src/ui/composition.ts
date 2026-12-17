@@ -4,7 +4,7 @@
 import path from 'node:path';
 import type { ModelClient } from '../agent/modelClient';
 import type { CreateJobService, JobServiceApi } from '../app/jobServiceApi';
-import { authStatePathOf, dataRootOf, runtimeRootOf, type LoadedConfig } from '../core/config';
+import { authStatePathOf, dataRootOf, defaultLoaded, runtimeRootOf, type LoadedConfig } from '../core/config';
 import { writeJsonAtomic } from '../core/fsAtomic';
 import { JobStore } from '../core/jobStore';
 import type { KeyValueStore, Logger, Ports, SecretStore, TaskHost } from '../core/ports';
@@ -51,6 +51,8 @@ export interface Stack {
   store: JobStore;
   modelClient: ModelClient;
   dataRoot: string;
+  /** Set when director-cut.yaml has errors: browsing works, nothing that starts work does (R2.5, D-18). */
+  configError?: string;
   dispose(): void;
 }
 
@@ -59,11 +61,15 @@ export interface Stack {
  * (R1, R2, A-09, A-25). Throws when the config has errors, so the caller can show one clear message.
  */
 export async function buildStack(input: StackInput): Promise<Stack> {
-  const { loaded, workspaceRoot, factories } = input;
-  if (loaded.hasErrors) {
-    const first = loaded.diagnostics.find((d) => d.severity === 'error');
-    throw new Error(`director-cut.yaml has errors (line ${(first?.line ?? 0) + 1}: ${first?.message ?? 'see Problems'}). Fix them and it restarts by itself.`);
+  const { workspaceRoot, factories } = input;
+  // A bad director-cut.yaml does not stop the stack (D-18): the jobs stay visible on the default paths, the guard refuses
+  // everything that starts work, and the caller shows the reason.
+  let configError: string | undefined;
+  if (input.loaded.hasErrors) {
+    const first = input.loaded.diagnostics.find((d) => d.severity === 'error');
+    configError = `director-cut.yaml has errors (line ${(first?.line ?? 0) + 1}: ${first?.message ?? 'see Problems'}). Fix them and it restarts by itself.`;
   }
+  const loaded = configError ? defaultLoaded() : input.loaded;
   const config = loaded.config;
   const dataRoot = dataRootOf(config, workspaceRoot);
   const runtimeRoot = runtimeRootOf(config, workspaceRoot);
@@ -108,6 +114,7 @@ export async function buildStack(input: StackInput): Promise<Stack> {
   // One guard for every entry point (commands, panel, chat): Workspace Trust and the setup preflight (A-06, A-07).
   const service = guardService(rawService, {
     isTrusted: input.isTrusted,
+    configError: () => configError,
     setup: () => ports.setup,
     log: input.log,
     ...(input.onBlocked ? { onBlocked: input.onBlocked } : {}),
@@ -127,6 +134,7 @@ export async function buildStack(input: StackInput): Promise<Stack> {
     store,
     modelClient,
     dataRoot,
+    ...(configError ? { configError } : {}),
     dispose: () => {
       offStore();
       rawService.dispose();

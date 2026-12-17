@@ -14,6 +14,7 @@ import { parseRoleOverrides } from '../../src/ui/roleOverrides';
 import { pickTaskByLabel } from '../../src/ui/taskPick';
 import { isEnvFileName, loadStoredApiKeys, loadWorkspaceSecrets, refreshSecrets } from '../../src/ui/workspaceSecrets';
 import { FakeJobService } from '../helpers/fakeJobService';
+import { makeBrief } from '../helpers/fixtures';
 import { FakeModelClient } from '../helpers/fakeModel';
 import { FakePorts } from '../helpers/fakePorts';
 import { makeTempDir } from '../helpers/tmp';
@@ -208,6 +209,22 @@ describe('secrets loaded at start-up (A-11)', () => {
       delete: async () => undefined
     };
     expect(await loadStoredApiKeys(secrets)).toEqual(['eleven-labs-key-123']);
+  });
+});
+
+describe('a bad director-cut.yaml (D-18, R2.5)', () => {
+  it('does not throw out of buildStack: jobs stay readable, nothing that starts work runs, the reason is returned', async () => {
+    const bad = parseConfigText('folder: .director-cut\ndefaults:\n  lengthSeconds: not-a-number\n', '/ws');
+    expect(bad.hasErrors).toBe(true);
+    const a = await stack({ loaded: bad });
+    expect(a.s.configError).toMatch(/director-cut\.yaml has errors \(line \d+: /);
+    await expect(a.s.service.listJobs()).resolves.toBeDefined();
+    await expect(a.s.service.createJob({ title: 'x', brief: makeBrief() })).rejects.toThrow(/director-cut\.yaml has errors/);
+    expect(a.deps().config.hasErrors).toBe(false);
+    a.s.dispose();
+    const ok = await stack();
+    expect(ok.s.configError).toBeUndefined();
+    ok.s.dispose();
   });
 });
 

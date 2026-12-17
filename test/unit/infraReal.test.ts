@@ -1,4 +1,4 @@
-﻿// Real end-to-end run of the runtime. Skipped unless DC_REAL_RUNTIME=1 (it downloads about 400 MB and renders video).
+// Real end-to-end run of the runtime. Skipped unless DC_REAL_RUNTIME=1 (it downloads about 400 MB and renders video).
 //   DC_REAL_RUNTIME=1 npx vitest run test/unit/infraReal.test.ts
 // The runtime goes to <repo>/.tmp-runtime/rt (git-ignored). A timing report is written next to it.
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';

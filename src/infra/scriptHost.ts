@@ -1,4 +1,4 @@
-﻿import { promises as fsp } from 'node:fs';
+import { promises as fsp } from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { resolveInside } from '../core/paths';

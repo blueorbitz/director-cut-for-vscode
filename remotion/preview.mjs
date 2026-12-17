@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env node
+#!/usr/bin/env node
 // Low-quality preview mp4 of one scene (half size, high CRF), for the review panel.
 //
 //   node preview.mjs <input.json>

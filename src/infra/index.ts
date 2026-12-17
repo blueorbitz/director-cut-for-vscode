@@ -1,4 +1,4 @@
-﻿import type { DirectorCutConfig } from '../core/config';
+import type { DirectorCutConfig } from '../core/config';
 import type { Logger, Ports, SecretStore, TaskHost } from '../core/ports';
 import { AppRunner } from './appRunner';
 import { AuthSession } from './authSession';

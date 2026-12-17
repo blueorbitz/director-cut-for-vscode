@@ -1,4 +1,4 @@
-﻿// Mimics remotion/auth.mjs: node auth.mjs <input.json>; stdin takes {"cmd":"save"} or {"cmd":"cancel"}.
+// Mimics remotion/auth.mjs: node auth.mjs <input.json>; stdin takes {"cmd":"save"} or {"cmd":"cancel"}.
 import fs from "node:fs";
 import path from "node:path";
 import readline from "node:readline";

@@ -20,7 +20,7 @@ const layerRule = (paths, patterns) => ({
 });
 
 export default tseslint.config(
-  { ignores: ['dist/**', 'node_modules/**', 'spike/**', 'remotion/**', '.vscode-test/**', 'coverage/**', 'webview/dist/**'] },
+  { ignores: ['dist/**', 'node_modules/**', 'spike/**', 'remotion/**', '.vscode-test/**', 'coverage/**', 'webview/dist/**', '.tmp-runtime/**', '.npm-cache/**'] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {

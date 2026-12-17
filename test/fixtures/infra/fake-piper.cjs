@@ -1,4 +1,4 @@
-﻿// Fake Piper: reads stdin, writes a 16 kHz mono WAV of one second per 2 words to --output_file.
+// Fake Piper: reads stdin, writes a 16 kHz mono WAV of one second per 2 words to --output_file.
 const fs = require('node:fs');
 const i = process.argv.indexOf('--output_file');
 const out = process.argv[i + 1];

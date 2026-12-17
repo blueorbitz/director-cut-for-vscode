@@ -1,4 +1,4 @@
-﻿import { spawn, type ChildProcess } from 'node:child_process';
+import { spawn, type ChildProcess } from 'node:child_process';
 import { redact } from '../core/redact';
 import type { Logger } from '../core/ports';
 

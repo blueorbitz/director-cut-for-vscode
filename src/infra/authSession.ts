@@ -1,4 +1,4 @@
-﻿import { promises as fsp } from 'node:fs';
+import { promises as fsp } from 'node:fs';
 import { PortError, type AuthPort, type SignInHandle } from '../core/ports';
 import { redact } from '../core/redact';
 import type { ProcessRunner, RunningProcess } from './processRunner';

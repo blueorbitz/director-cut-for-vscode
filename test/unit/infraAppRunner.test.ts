@@ -1,4 +1,4 @@
-﻿import http from 'node:http';
+import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { TaskHandle, TaskHost } from '../../src/core/ports';

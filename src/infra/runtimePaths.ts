@@ -1,4 +1,4 @@
-﻿import { existsSync, statSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
 import path from 'node:path';
 
 const isWin = process.platform === 'win32';

@@ -1,4 +1,4 @@
-﻿import { PortError, type AppRunnerPort, type Logger, type RunningApp, type TaskHandle, type TaskHost } from '../core/ports';
+import { PortError, type AppRunnerPort, type Logger, type RunningApp, type TaskHandle, type TaskHost } from '../core/ports';
 
 export const POLL_MS = 500;
 export const DEFAULT_TIMEOUT_SECONDS = 60;

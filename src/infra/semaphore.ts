@@ -1,4 +1,4 @@
-﻿import { PortError } from '../core/ports';
+import { PortError } from '../core/ports';
 
 export class Semaphore {
   private free: number;

@@ -1,4 +1,4 @@
-﻿// Mimics bundle-scene.mjs (node bundle-scene.mjs <dir>), preview.mjs and render.mjs (node x.mjs <input.json>).
+// Mimics bundle-scene.mjs (node bundle-scene.mjs <dir>), preview.mjs and render.mjs (node x.mjs <input.json>).
 import fs from "node:fs";
 const say = (o) => console.log(JSON.stringify(o));
 const arg = process.argv[2];

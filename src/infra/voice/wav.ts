@@ -1,4 +1,4 @@
-﻿import { promises as fsp } from 'node:fs';
+import { promises as fsp } from 'node:fs';
 import { PortError } from '../../core/ports';
 
 export const WORDS_PER_SECOND = 2.5;

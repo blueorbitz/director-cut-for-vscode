@@ -1,4 +1,4 @@
-﻿// Mimics remotion/capture.mjs: node capture.mjs <input.json>. Behaviour chosen by FAKE_MODE.
+// Mimics remotion/capture.mjs: node capture.mjs <input.json>. Behaviour chosen by FAKE_MODE.
 import fs from "node:fs";
 import path from "node:path";
 const say = (o) => console.log(JSON.stringify(o));

@@ -1,4 +1,4 @@
-﻿import { promises as fsp } from 'node:fs';
+import { promises as fsp } from 'node:fs';
 import { PortError, type CapturePort, type CaptureRequest, type CaptureResult } from '../core/ports';
 import { redact } from '../core/redact';
 import type { ProcessRunner } from './processRunner';

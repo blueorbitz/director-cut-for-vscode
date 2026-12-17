@@ -1,4 +1,4 @@
-﻿import { PortError, type FinalCutManifest, type ProgressFn, type RenderPort } from '../core/ports';
+import { PortError, type FinalCutManifest, type ProgressFn, type RenderPort } from '../core/ports';
 import { redact } from '../core/redact';
 import type { ProcessRunner } from './processRunner';
 import { ErrorCollector, prepareScript } from './scriptHost';

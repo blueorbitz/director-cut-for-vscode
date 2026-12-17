@@ -1,4 +1,4 @@
-﻿// Pinned downloads for the Piper voice engine. Checksums are SHA-256 of the files served by the URLs below,
+// Pinned downloads for the Piper voice engine. Checksums are SHA-256 of the files served by the URLs below,
 // computed once from the official release over HTTPS. A mismatch makes installPiper fail.
 
 /** Official rhasspy/piper release. */

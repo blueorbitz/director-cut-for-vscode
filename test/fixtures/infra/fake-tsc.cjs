@@ -1,4 +1,4 @@
-﻿// Mimics tsc: node tsc -p <tsconfig> --noEmit --pretty false. Prints diagnostics chosen by FAKE_MODE.
+// Mimics tsc: node tsc -p <tsconfig> --noEmit --pretty false. Prints diagnostics chosen by FAKE_MODE.
 const fs = require('node:fs');
 const cfg = JSON.parse(fs.readFileSync(process.argv[process.argv.indexOf('-p') + 1], 'utf8'));
 const scene = cfg.files[0];

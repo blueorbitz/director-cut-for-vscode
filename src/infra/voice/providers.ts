@@ -1,4 +1,4 @@
-﻿import { promises as fsp } from 'node:fs';
+import { promises as fsp } from 'node:fs';
 import path from 'node:path';
 import { redact } from '../../core/redact';
 import { PortError, type SecretStore, type VoicePort, type VoiceRequest, type VoiceResult } from '../../core/ports';

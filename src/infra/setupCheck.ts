@@ -1,4 +1,4 @@
-﻿import { promises as fsp } from 'node:fs';
+import { promises as fsp } from 'node:fs';
 import path from 'node:path';
 import type { DirectorCutConfig } from '../core/config';
 import type { Logger, ProgressFn, SecretStore, SetupItem, SetupPort, SetupReport } from '../core/ports';

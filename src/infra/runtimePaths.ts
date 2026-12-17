@@ -79,3 +79,14 @@ export const piperDir = (root: string): string => path.join(root, 'piper');
 export const piperBinary = (root: string): string => path.join(piperDir(root), 'piper', isWin ? 'piper.exe' : 'piper');
 export const piperVoiceModel = (root: string, voice: string): string => path.join(piperDir(root), 'voices', `${voice}.onnx`);
 export const ffmpegBinary = (root: string): string => path.join(root, 'ffmpeg', isWin ? 'ffmpeg.exe' : 'ffmpeg');
+
+/** Piper voice file for a config value: an .onnx path (absolute or workspace-relative) or a voice name installed under piper/voices. */
+export function piperModelFile(runtimeRoot: string, workspaceRoot: string, model: string): string {
+  if (path.isAbsolute(model) || /\.onnx$/i.test(model)) return path.resolve(workspaceRoot, model);
+  return piperVoiceModel(runtimeRoot, model);
+}
+
+/** Shell line for the person's terminal: PowerShell has no `&&` on Windows PowerShell 5. */
+export function shellLine(folder: string, ...steps: string[]): string {
+  return isWin ? [`Set-Location "${folder}"`, ...steps].join('; ') : [`cd '${folder}'`, ...steps].join(' && ');
+}

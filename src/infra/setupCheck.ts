@@ -1,0 +1,210 @@
+﻿import { promises as fsp } from 'node:fs';
+import path from 'node:path';
+import type { DirectorCutConfig } from '../core/config';
+import type { Logger, ProgressFn, SecretStore, SetupItem, SetupPort, SetupReport } from '../core/ports';
+import { pathExists } from '../core/fsAtomic';
+import type { ProcessRunner } from './processRunner';
+import { lockfileHashOf, readRuntimeInfo, type RuntimeInstaller } from './runtimeInstaller';
+import { browsersDir, ffmpegBinary, findOnPath, piperBinary, piperModelFile, resolveNode, shellLine } from './runtimePaths';
+
+export const MIN_NODE_MAJOR = 18;
+export const PATH_WARN_LENGTH = 100;
+
+export interface SetupServiceOptions {
+  workspaceRoot: string;
+  extensionPath: string;
+  runtimeRoot: string;
+  config: DirectorCutConfig;
+  secrets: SecretStore;
+  isTrusted: () => boolean;
+  runner: ProcessRunner;
+  installer: RuntimeInstaller;
+  log: Logger;
+  nodePath?: string;
+  ffmpegPath?: string;
+  piperPath?: string;
+  platform?: NodeJS.Platform;
+}
+
+async function anyDirMatching(dir: string, re: RegExp): Promise<boolean> {
+  try {
+    return (await fsp.readdir(dir)).some((n) => re.test(n));
+  } catch {
+    return false;
+  }
+}
+
+async function isExecutableFile(p: string | undefined): Promise<boolean> {
+  if (!p) return false;
+  try {
+    return (await fsp.stat(p)).isFile();
+  } catch {
+    return false;
+  }
+}
+
+export class SetupService implements SetupPort {
+  constructor(private readonly o: SetupServiceOptions) {}
+
+  private get platform(): NodeJS.Platform {
+    return this.o.platform ?? process.platform;
+  }
+
+  async check(): Promise<SetupReport> {
+    const items = await Promise.all([
+      this.checkNode(),
+      this.checkRuntime(),
+      this.checkPlaywright(),
+      this.checkFfmpeg(),
+      this.checkVoice(),
+      Promise.resolve(this.checkModel()),
+      Promise.resolve(this.checkPathLength()),
+      Promise.resolve(this.checkTrust())
+    ]);
+    return { items, ready: items.every((i) => !i.required || i.state === 'pass') };
+  }
+
+  private async checkNode(): Promise<SetupItem> {
+    const base = { id: 'node' as const, label: 'Node.js', required: true };
+    const node = resolveNode(this.o.nodePath);
+    if (!node) {
+      return { ...base, state: 'fail', detail: `Node.js ${MIN_NODE_MAJOR} or newer was not found.`, fixCommand: this.platform === 'win32' ? 'winget install OpenJS.NodeJS.LTS' : undefined };
+    }
+    let version = process.version;
+    if (node !== process.execPath) {
+      const res = await this.o.runner.run({ cmd: node, args: ['--version'], label: 'node --version' });
+      if (res.code !== 0) return { ...base, state: 'fail', detail: `node did not run: ${(res.stderrTail || 'exit ' + String(res.code)).slice(0, 200)}` };
+      version = res.stdoutTail.trim();
+    }
+    const major = Number(/^v?(\d+)/.exec(version)?.[1] ?? 0);
+    if (major < MIN_NODE_MAJOR) {
+      return { ...base, state: 'fail', detail: `Node ${MIN_NODE_MAJOR} or newer is required, found ${version} at ${node}` };
+    }
+    return { ...base, state: 'pass', detail: `${version} at ${node}` };
+  }
+
+  private async checkRuntime(): Promise<SetupItem> {
+    const root = this.o.runtimeRoot;
+    const base = {
+      id: 'runtime' as const,
+      label: 'Video runtime (Remotion)',
+      required: true,
+      fixAction: 'installRuntime' as const,
+      fixCommand: shellLine(root, 'npm ci', 'node ensure-browser.mjs')
+    };
+    const info = await readRuntimeInfo(root);
+    if (!info || !(await pathExists(path.join(root, 'node_modules', 'remotion', 'package.json')))) {
+      return { ...base, state: 'fail', detail: `Not installed in ${root}. Press Install.` };
+    }
+    let wanted: string | undefined;
+    try {
+      wanted = await lockfileHashOf(this.o.extensionPath);
+    } catch {
+      wanted = undefined;
+    }
+    if (wanted && wanted !== info.lockfileHash) {
+      return { ...base, state: 'fail', detail: `Installed for an older version of the extension (${info.extensionVersion}). Press Install to update.` };
+    }
+    if (!(await anyDirMatching(path.join(root, 'node_modules', '.remotion'), /^chrome/))) {
+      return { ...base, state: 'fail', detail: 'The browser Remotion renders with is not downloaded. Press Install.', fixCommand: shellLine(root, 'node ensure-browser.mjs') };
+    }
+    return { ...base, state: 'pass', detail: `Installed ${info.installedAt.slice(0, 10)} for extension ${info.extensionVersion}` };
+  }
+
+  private async checkPlaywright(): Promise<SetupItem> {
+    const root = this.o.runtimeRoot;
+    const base = {
+      id: 'playwright' as const,
+      label: 'Recording browser (Playwright Chromium)',
+      required: false,
+      fixAction: 'installPlaywright' as const,
+      fixCommand: this.platform === 'win32'
+        ? shellLine(root, `$env:PLAYWRIGHT_BROWSERS_PATH="${browsersDir(root)}"`, 'node node_modules/playwright/cli.js install chromium')
+        : shellLine(root, `PLAYWRIGHT_BROWSERS_PATH='${browsersDir(root)}' node node_modules/playwright/cli.js install chromium`)
+    };
+    if (!(await pathExists(path.join(root, 'node_modules', 'playwright', 'package.json')))) {
+      return { ...base, state: 'warn', detail: 'Only needed to record the real app. Install the runtime first.' };
+    }
+    if (!(await anyDirMatching(browsersDir(root), /^chromium/))) {
+      return { ...base, state: 'warn', detail: 'Only needed to record the real app. Chromium is not downloaded.' };
+    }
+    return { ...base, state: 'pass', detail: browsersDir(root) };
+  }
+
+  private async checkFfmpeg(): Promise<SetupItem> {
+    const base = {
+      id: 'ffmpeg' as const,
+      label: 'ffmpeg',
+      required: false,
+      fixCommand: this.platform === 'win32' ? 'winget install Gyan.FFmpeg' : this.platform === 'darwin' ? 'brew install ffmpeg' : 'sudo apt install ffmpeg'
+    };
+    const candidates = [this.o.ffmpegPath, process.env.DIRECTOR_CUT_FFMPEG, ffmpegBinary(this.o.runtimeRoot), findOnPath('ffmpeg')];
+    for (const c of candidates) if (await isExecutableFile(c)) return { ...base, state: 'pass', detail: c ?? '' };
+    return { ...base, state: 'warn', detail: 'Optional. Recorded clips are converted with it when present.' };
+  }
+
+  private async checkVoice(): Promise<SetupItem> {
+    const { voice } = this.o.config;
+    const base = { id: 'voice' as const, label: 'Voice', required: false };
+    switch (voice.provider) {
+      case 'none':
+        return { ...base, state: 'pass', detail: 'No voice: the video gets captions only.' };
+      case 'openai':
+      case 'elevenlabs': {
+        const key = await this.o.secrets.get(voice.provider);
+        const name = voice.provider === 'openai' ? 'OpenAI' : 'ElevenLabs';
+        return key
+          ? { ...base, state: 'pass', detail: `${name} key is stored` }
+          : { ...base, state: 'warn', detail: `${name} voice is selected but no API key is stored.` };
+      }
+      default: {
+        const bin = (await isExecutableFile(this.o.piperPath)) ? this.o.piperPath : (await isExecutableFile(piperBinary(this.o.runtimeRoot))) ? piperBinary(this.o.runtimeRoot) : findOnPath('piper');
+        const model = piperModelFile(this.o.runtimeRoot, this.o.workspaceRoot, voice.piper.model);
+        const haveModel = await isExecutableFile(model);
+        const fix = { fixAction: 'installPiper' as const };
+        if (!bin) return { ...base, ...fix, state: 'warn', detail: 'Piper is not installed. Press Install, or set the voice provider to none.' };
+        if (!haveModel) return { ...base, ...fix, state: 'warn', detail: `Piper voice file not found: ${model}` };
+        return { ...base, state: 'pass', detail: `Piper at ${bin}` };
+      }
+    }
+  }
+
+  private checkModel(): SetupItem {
+    return { id: 'model', label: 'Language model', state: 'pass', required: false, detail: 'checked in the chat view', fixAction: 'pickModel' };
+  }
+
+  private checkPathLength(): SetupItem {
+    const base = { id: 'pathLength' as const, label: 'Folder path length', required: false };
+    const len = this.o.workspaceRoot.length;
+    if (this.platform === 'win32' && len > PATH_WARN_LENGTH) {
+      return { ...base, state: 'warn', detail: `The workspace path has ${len} characters. Windows tools can fail above ${PATH_WARN_LENGTH}. Move the project closer to the drive root.` };
+    }
+    return { ...base, state: 'pass', detail: `${len} characters` };
+  }
+
+  private checkTrust(): SetupItem {
+    const trusted = this.o.isTrusted();
+    return {
+      id: 'trust',
+      label: 'Workspace trust',
+      required: true,
+      state: trusted ? 'pass' : 'fail',
+      detail: trusted ? 'Trusted' : 'Installing and running need a trusted workspace.',
+      ...(trusted ? {} : { fixAction: 'trustWorkspace' as const })
+    };
+  }
+
+  installRuntime(onProgress: ProgressFn, signal: AbortSignal): Promise<void> {
+    return this.o.installer.installRuntime(onProgress, signal);
+  }
+  installPlaywright(onProgress: ProgressFn, signal: AbortSignal): Promise<void> {
+    return this.o.installer.installPlaywright(onProgress, signal);
+  }
+  installPiper(onProgress: ProgressFn, signal: AbortSignal): Promise<void> {
+    return this.o.installer.installPiper(onProgress, signal);
+  }
+  removeRuntime(): Promise<void> {
+    return this.o.installer.removeRuntime();
+  }
+}
+

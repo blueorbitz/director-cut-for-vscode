@@ -10,6 +10,7 @@ import type { Brief, Look } from '../core/schemas';
 import { LOOKS } from '../core/schemas';
 import type { StepName } from '../shared/protocol';
 import type { Actions } from './actions';
+import { suggestYamlExtension } from './yamlHint';
 import type { ConfigHost } from './configHost';
 import { briefTextFromRange, defaultBranchRange, readGitRange } from './gitRange';
 import type { JobPanels } from './jobPanels';
@@ -372,6 +373,7 @@ export function registerCommands(d: CommandDeps): vscode.Disposable[] {
     const host = d.config();
     if (!host) return void vscode.window.showWarningMessage('Open a folder first.');
     await host.createConfig();
+    void suggestYamlExtension(d.context.globalState);
   }, false);
   reg('chooseProjectFolder', () => d.restart(), false);
   reg('pickModel', () => d.actions.pickModel(), false);

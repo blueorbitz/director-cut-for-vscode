@@ -7,3 +7,4 @@
 
 Share the file through Git so your team gets the same setup. Sign-in sessions and rendered media stay out of Git.
 
+For completion and hover help while you edit it, install the Red Hat YAML extension (`redhat.vscode-yaml`). Director's Cut offers it once.

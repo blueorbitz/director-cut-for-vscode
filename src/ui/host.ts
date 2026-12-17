@@ -27,6 +27,7 @@ import { askRunChoice } from './runChoice';
 import { isTrusted, requireTrust } from './trust';
 import { pickWorkspaceFolder, forgetWorkspaceFolder } from './workspaceFolder';
 import { TypeDiagnostics } from './typeDiagnostics';
+import { suggestYamlExtension } from './yamlHint';
 import { roleOverridesReader } from './roleOverrides';
 
 /** Settings that are read when the stack starts. The role overrides and the log level are read on every use. */
@@ -233,6 +234,7 @@ export async function activateHost(context: vscode.ExtensionContext, factories: 
       context.subscriptions.push(configHost);
       const first = await configHost.reload();
       void vscode.commands.executeCommand('setContext', 'directorsCut.hasConfig', first.source === 'file');
+      if (first.source === 'file') void suggestYamlExtension(context.globalState);
       let applied = JSON.stringify(first);
       context.subscriptions.push(
         configHost.onDidChange((next) => {

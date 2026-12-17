@@ -1,4 +1,4 @@
-// T7.13 Scenes view: scene list, player, review actions, narration, progress.
+﻿// T7.13 Scenes view: scene list, player, review actions, narration, progress.
 import { useState } from 'react';
 import type { SceneStatus } from '../../../src/core/schemas';
 import type { JobView, SceneView, ViewToHost } from '../../../src/shared/protocol';
@@ -187,6 +187,7 @@ function SceneDetail({ scene, index, job, post }: { scene: SceneView; index: num
           <label className="inline">
             Version
             <select
+              aria-label="Version"
               value={shownVersion}
               onChange={(e) => {
                 const v = Number(e.target.value);

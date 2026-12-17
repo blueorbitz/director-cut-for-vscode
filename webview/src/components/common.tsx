@@ -22,7 +22,7 @@ export interface BtnProps {
 
 /** A VS Code button. Disabled buttons ignore clicks even if the element does not. */
 export function Btn({ children, label, variant = 'primary', disabled, title, icon, onClick, className, data }: BtnProps) {
-  const cls = [variant === 'danger' ? 'danger' : '', className ?? ''].filter(Boolean).join(' ');
+  const cls = [variant === 'danger' ? 'danger' : '', children ? '' : 'icon-only', className ?? ''].filter(Boolean).join(' ');
   return (
     <vscode-button
       secondary={variant !== 'primary'}

@@ -9,7 +9,7 @@ import { Btn, Chip, Icon, fmtSeconds } from './common';
 
 const KIND_LABEL: Record<SceneKind, string> = {
   record: 'Record (real app)',
-  faux: 'Stage (staged screen)',
+  faux: 'Stage (mock UI)',
   card: 'Card (text)'
 };
 

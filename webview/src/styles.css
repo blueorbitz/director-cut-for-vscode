@@ -1,4 +1,4 @@
-/* Only --vscode-* theme variables for colors. Fallbacks are not used on purpose: the host always defines them. */
+﻿/* Only --vscode-* theme variables for colors. Fallbacks are not used on purpose: the host always defines them. */
 *,
 *::before,
 *::after {
@@ -111,7 +111,7 @@ vscode-button .codicon {
   font-size: 14px;
   vertical-align: text-bottom;
 }
-vscode-button:not(:has(:not(.codicon))) .codicon {
+vscode-button.icon-only .codicon {
   margin-right: 0;
 }
 
@@ -160,22 +160,37 @@ vscode-button:not(:has(:not(.codicon))) .codicon {
   white-space: nowrap;
   background: transparent;
 }
+.chip {
+  color: var(--vscode-foreground);
+}
 .chip-ok {
+  border-color: var(--vscode-testing-iconPassed);
+}
+.chip-ok .codicon {
   color: var(--vscode-testing-iconPassed);
 }
 .chip-warn {
+  border-color: var(--vscode-editorWarning-foreground);
+}
+.chip-warn .codicon {
   color: var(--vscode-editorWarning-foreground);
 }
 .chip-err {
+  border-color: var(--vscode-errorForeground);
+}
+.chip-err .codicon {
   color: var(--vscode-errorForeground);
 }
 .chip-info {
+  border-color: var(--vscode-textLink-foreground);
+}
+.chip-info .codicon {
   color: var(--vscode-textLink-foreground);
 }
 .chip-mute {
+  border-color: var(--vscode-descriptionForeground);
   color: var(--vscode-descriptionForeground);
 }
-
 /* step bar */
 .steps ol {
   list-style: none;
@@ -403,10 +418,13 @@ input[type='checkbox'] {
   align-items: center;
   margin-top: 3px;
   padding: 2px 6px;
-  color: var(--vscode-errorForeground);
+  color: var(--vscode-foreground);
   background: var(--vscode-inputValidation-errorBackground);
   border: 1px solid var(--vscode-inputValidation-errorBorder);
   border-radius: 2px;
+}
+.field-error .codicon {
+  color: var(--vscode-errorForeground);
 }
 .grid2 {
   display: grid;

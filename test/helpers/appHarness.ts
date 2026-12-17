@@ -8,6 +8,8 @@ import type { LoadedConfig } from '../../src/core/config';
 import { JobStore } from '../../src/core/jobStore';
 import type { JobStoreOptions } from '../../src/core/jobStore';
 import type { KeyValueStore } from '../../src/core/ports';
+import type { Brief, Scene } from '../../src/core/schemas';
+import { makeBrief } from './fixtures';
 import { FakeModelClient, makeModel } from './fakeModel';
 import { FakePorts } from './fakePorts';
 import { makeTempDir } from './tmp';
@@ -62,4 +64,27 @@ export function makeHarness(
     }
   };
   return { workspaceRoot, store, client, ports, deps, options, storage, model, logs, sleeps };
+}
+
+// ---------------------------------------------------------------- job helpers
+
+
+export function fauxScenes(n = 3): Scene[] {
+  return Array.from({ length: n }, (_, i) => ({ id: `s${i + 1}`, title: `Scene ${i + 1}`, kind: 'faux' as const, seconds: 8, narration: `Idea for scene ${i + 1}.` }));
+}
+
+/** A job with a saved storyboard, still waiting for the user to confirm. */
+export async function jobInReview(h: Harness, scenes: Scene[] = fauxScenes(3), brief: Brief = makeBrief({ source: { type: 'none', value: '' } })): Promise<string> {
+  const job = await h.store.create({ title: 'Demo', brief });
+  await h.store.transition(job.id, 'understanding', 'ui');
+  await h.store.saveStoryboard(job.id, scenes, 'crew');
+  await h.store.transition(job.id, 'storyboard_review', 'agent');
+  return job.id;
+}
+
+/** A job the user has confirmed: status building, scenes pending, nothing running yet. */
+export async function jobBuilding(h: Harness, scenes: Scene[] = fauxScenes(3), brief?: Brief): Promise<string> {
+  const id = await jobInReview(h, scenes, brief);
+  await h.store.transition(id, 'building', 'ui');
+  return id;
 }

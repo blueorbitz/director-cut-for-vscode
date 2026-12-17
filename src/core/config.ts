@@ -72,9 +72,8 @@ export const CONFIG_SPEC: Spec = {
     },
     git: {
       type: 'object',
-      description: 'What the generated .gitignore keeps and ignores inside the data folder.',
+      description: 'What the generated .gitignore ignores inside the data folder. Configs, storyboards and job state are always kept.',
       props: {
-        keep: { type: 'array', items: { type: 'string', enum: ['config', 'storyboards', 'state'] }, default: ['config', 'storyboards', 'state'] },
         ignore: { type: 'array', items: { type: 'string', enum: ['media', 'auth', 'chat', 'jobs'] }, default: ['media', 'auth', 'chat'] }
       }
     }
@@ -95,7 +94,7 @@ export interface DirectorCutConfig {
   };
   output: { copyFinalTo: string };
   runtime: { folder: string; downloadFfmpeg: boolean };
-  git: { keep: string[]; ignore: string[] };
+  git: { ignore: string[] };
 }
 
 export interface ConfigDiagnostic {
@@ -385,7 +384,6 @@ runtime:
   downloadFfmpeg: false
 
 git:
-  keep: [config, storyboards, state]
   ignore: [media, auth, chat]
 `;
 }

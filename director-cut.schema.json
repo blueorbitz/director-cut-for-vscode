@@ -202,25 +202,9 @@
       "additionalProperties": false
     },
     "git": {
-      "description": "What the generated .gitignore keeps and ignores inside the data folder.",
+      "description": "What the generated .gitignore ignores inside the data folder. Configs, storyboards and job state are always kept.",
       "type": "object",
       "properties": {
-        "keep": {
-          "type": "array",
-          "items": {
-            "type": "string",
-            "enum": [
-              "config",
-              "storyboards",
-              "state"
-            ]
-          },
-          "default": [
-            "config",
-            "storyboards",
-            "state"
-          ]
-        },
         "ignore": {
           "type": "array",
           "items": {

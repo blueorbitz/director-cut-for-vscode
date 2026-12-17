@@ -16,7 +16,7 @@ import { mementoStore, pickModelUi, secretStore, taskHost } from './hostServices
 import { JOB_PANEL_TYPE, JobPanels, type WebviewDump } from './jobPanels';
 import { JobsTree } from './jobsTree';
 import type { TreeNode } from './jobsTreeModel';
-import { createLogger } from './logger';
+import { createLogger, parseLogLevel } from './logger';
 import { ModelState } from './modelState';
 import { SetupView } from './setupView';
 import { StatusBar } from './statusBar';
@@ -28,6 +28,9 @@ import { isTrusted, requireTrust } from './trust';
 import { pickWorkspaceFolder, forgetWorkspaceFolder } from './workspaceFolder';
 import { TypeDiagnostics } from './typeDiagnostics';
 import { roleOverridesReader } from './roleOverrides';
+
+/** Settings that are read when the stack starts. The role overrides and the log level are read on every use. */
+const RESTART_SETTINGS = ['directorsCut.ffmpegPath', 'directorsCut.ffprobePath', 'directorsCut.voice.piperPath'];
 
 /** Returned from activate() in Test mode only, so integration tests can drive the UI with a fake service. */
 export interface TestApi {
@@ -53,7 +56,8 @@ export interface TestApi {
 export async function activateHost(context: vscode.ExtensionContext, factories: Factories): Promise<{ test?: TestApi }> {
   const channel = vscode.window.createOutputChannel("Director's Cut", { log: true });
   const redactor = new Redactor();
-  const log = createLogger(channel, redactor);
+  const settings = () => vscode.workspace.getConfiguration('directorsCut');
+  const log = createLogger(channel, redactor, () => parseLogLevel(settings().get<unknown>('logLevel')));
   context.subscriptions.push(channel);
   log.info(`Director's Cut active (VS Code ${vscode.version}).`);
 
@@ -155,7 +159,7 @@ export async function activateHost(context: vscode.ExtensionContext, factories: 
         redactor,
         storage,
         secrets: secretStore(context.secrets),
-        taskHost: taskHost(),
+        taskHost: taskHost(() => host.folder),
         isTrusted,
         pickModelUi: async (models) => {
           // A Quick Pick the service opens (nothing remembered yet) updates the status bar like Pick Model does.
@@ -164,6 +168,7 @@ export async function activateHost(context: vscode.ExtensionContext, factories: 
           return picked;
         },
         roleOverrides,
+        tools: toolPaths(),
         resolveRun: (brief) => resolveRunSettings(brief, () => askRunChoice()),
         onBlocked: (b) => {
           if (b.kind === 'untrusted') requireTrust(b.feature);
@@ -203,6 +208,13 @@ export async function activateHost(context: vscode.ExtensionContext, factories: 
     }
   }
 
+  /** Tool paths from the user's settings (D-6). Empty means: look in the runtime, then on PATH. */
+  const toolPaths = (): { ffmpegPath?: string; piperPath?: string } => {
+    const ffmpegPath = settings().get<string>('ffmpegPath', '').trim();
+    const piperPath = settings().get<string>('voice.piperPath', '').trim();
+    return { ...(ffmpegPath ? { ffmpegPath } : {}), ...(piperPath ? { piperPath } : {}) };
+  };
+
   /** Serialises start-ups so two config saves in a row cannot build two stacks. */
   const restartStack = (): Promise<void> => (running = running.then(start, start));
 
@@ -231,7 +243,11 @@ export async function activateHost(context: vscode.ExtensionContext, factories: 
           // A running job keeps its frozen copy and is not stopped. New jobs use the new config once the stack restarts (R2).
           void deferred.request();
         }),
-        vscode.workspace.onDidGrantWorkspaceTrust(() => void deferred.request())
+        vscode.workspace.onDidGrantWorkspaceTrust(() => void deferred.request()),
+        // Tool paths are read when the stack starts, so a change restarts it, once the running job is done (D-6, D-7).
+        vscode.workspace.onDidChangeConfiguration((e) => {
+          if (RESTART_SETTINGS.some((k) => e.affectsConfiguration(k))) void deferred.request();
+        })
       );
     }
     await restartStack();

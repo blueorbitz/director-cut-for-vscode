@@ -30,11 +30,11 @@ describe('directorsCut.model.roleOverrides setting (R16.6)', () => {
 
   it('skips bad entries and warns once per problem across reads', () => {
     const warn = vi.fn();
-    const read = roleOverridesReader(() => ({ director: 'no-slash', capture: 'a/b', chat: 'a/b' }), warn);
+    const read = roleOverridesReader(() => ({ director: 'no-slash', recorder: 'a/b', chat: 'a/b' }), warn);
     expect(read()).toEqual({ chat: { vendor: 'a', id: 'b' } });
     expect(read()).toEqual({ chat: { vendor: 'a', id: 'b' } });
     expect(warn).toHaveBeenCalledTimes(2);
-    expect(warn.mock.calls.map((c) => String(c[0])).join('\n')).toMatch(/no-slash[\s\S]*unknown role "capture"|unknown role "capture"[\s\S]*no-slash/);
+    expect(warn.mock.calls.map((c) => String(c[0])).join('\n')).toMatch(/no-slash[\s\S]*unknown role "recorder"|unknown role "recorder"[\s\S]*no-slash/);
   });
 
   it('the stack passes the reader to the service, which reads it on every call', async () => {

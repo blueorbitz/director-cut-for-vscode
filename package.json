@@ -430,6 +430,11 @@
               "pattern": "^$|^[^/]+/.+$",
               "description": "Model for the director (storyboard): vendor/id."
             },
+            "capture": {
+              "type": "string",
+              "pattern": "^$|^[^/]+/.+$",
+              "description": "Model for the capture planner (recording steps): vendor/id."
+            },
             "sceneBuilder": {
               "type": "string",
               "pattern": "^$|^[^/]+/.+$",
@@ -451,16 +456,19 @@
         "directorsCut.voice.piperPath": {
           "type": "string",
           "default": "",
+          "scope": "machine",
           "markdownDescription": "Path to the Piper executable. Empty uses the installed runtime."
         },
         "directorsCut.ffmpegPath": {
           "type": "string",
           "default": "",
+          "scope": "machine",
           "markdownDescription": "Path to `ffmpeg`. Empty looks on PATH."
         },
         "directorsCut.ffprobePath": {
           "type": "string",
           "default": "",
+          "scope": "machine",
           "markdownDescription": "Path to `ffprobe`. Empty looks on PATH."
         },
         "directorsCut.logLevel": {

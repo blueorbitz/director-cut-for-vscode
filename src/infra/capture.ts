@@ -2,6 +2,7 @@
 import { PortError, type CapturePort, type CaptureRequest, type CaptureResult } from '../core/ports';
 import { redact } from '../core/redact';
 import type { ProcessRunner } from './processRunner';
+import type { Semaphore } from './semaphore';
 import { ErrorCollector, prepareScript } from './scriptHost';
 
 export interface CaptureOptions {
@@ -10,6 +11,8 @@ export interface CaptureOptions {
   nodePath?: string;
   /** Mask selectors from the config, added to the request's. */
   masks?: string[];
+  /** Serializes browser recordings (R21.4). */
+  browserLock?: Semaphore;
 }
 
 const KNOWN_CODES = new Set(['BAD_INPUT', 'BAD_STEP', 'STEP_FAILED', 'AUTH_STATE_MISSING', 'SECRET_FIELD_REFUSED', 'LOGIN_REQUIRED', 'ABORTED', 'CAPTURE_FAILED']);
@@ -17,8 +20,12 @@ const KNOWN_CODES = new Set(['BAD_INPUT', 'BAD_STEP', 'STEP_FAILED', 'AUTH_STATE
 export class Capture implements CapturePort {
   constructor(private readonly o: CaptureOptions) {}
 
-  async capture(req: CaptureRequest): Promise<CaptureResult> {
-    if (req.signal.aborted) throw new PortError('ABORTED', 'aborted');
+  capture(req: CaptureRequest): Promise<CaptureResult> {
+    if (req.signal.aborted) return Promise.reject(new PortError('ABORTED', 'aborted'));
+    return this.o.browserLock ? this.o.browserLock.run(req.signal, () => this.record(req)) : this.record(req);
+  }
+
+  private async record(req: CaptureRequest): Promise<CaptureResult> {
     await fsp.mkdir(req.outDir, { recursive: true });
     const masks = [...(this.o.masks ?? []), ...(req.masks ?? [])];
     const input = {
@@ -64,3 +71,4 @@ export class Capture implements CapturePort {
     }
   }
 }
+

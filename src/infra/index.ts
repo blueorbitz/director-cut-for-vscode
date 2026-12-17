@@ -1,6 +1,17 @@
-// Stub. Replaced by the infra worker. Signature is the contract.
-import type { DirectorCutConfig } from '../core/config';
+﻿import type { DirectorCutConfig } from '../core/config';
 import type { Logger, Ports, SecretStore, TaskHost } from '../core/ports';
+import { AppRunner } from './appRunner';
+import { AuthSession } from './authSession';
+import { Capture } from './capture';
+import { ProcessRunner } from './processRunner';
+import { Render } from './render';
+import { RuntimeInstaller } from './runtimeInstaller';
+import { piperBinary, piperModelFile, findOnPath } from './runtimePaths';
+import { SceneTools } from './sceneTools';
+import { Semaphore } from './semaphore';
+import { SetupService } from './setupCheck';
+import { ElevenLabsTts, NoVoice, OpenAiTts, PiperProvider, VoiceRouter } from './voice/providers';
+import { existsSync } from 'node:fs';
 
 export interface InfraOptions {
   workspaceRoot: string;
@@ -15,8 +26,67 @@ export interface InfraOptions {
   secrets: SecretStore;
   log: Logger;
   isTrusted: () => boolean;
+  /** Node binary for the runtime scripts. Default: DIRECTOR_CUT_NODE, process.execPath when it is node, else PATH. */
+  nodePath?: string;
+  /** From the setting directorsCut.ffmpegPath. */
+  ffmpegPath?: string;
+  /** From the setting directorsCut.voice.piperPath. */
+  piperPath?: string;
 }
 
-export function createInfra(_opts: InfraOptions): Ports {
-  throw new Error('createInfra is not implemented yet');
+export function createInfra(opts: InfraOptions): Ports {
+  const runner = new ProcessRunner(opts.log);
+  const renderLock = new Semaphore(1);
+  const browserLock = new Semaphore(1);
+  const base = { runtimeRoot: opts.runtimeRoot, runner, ...(opts.nodePath ? { nodePath: opts.nodePath } : {}) };
+
+  const installer = new RuntimeInstaller({
+    workspaceRoot: opts.workspaceRoot,
+    extensionPath: opts.extensionPath,
+    runtimeRoot: opts.runtimeRoot,
+    isTrusted: opts.isTrusted,
+    runner,
+    log: opts.log,
+    ...(opts.nodePath ? { nodePath: opts.nodePath } : {})
+  });
+
+  const piperBin = (): string | undefined => {
+    if (opts.piperPath && existsSync(opts.piperPath)) return opts.piperPath;
+    const local = piperBinary(opts.runtimeRoot);
+    return existsSync(local) ? local : findOnPath('piper');
+  };
+  const { voice } = opts.config;
+  const voices = new VoiceRouter({
+    none: new NoVoice(),
+    piper: new PiperProvider({
+      runner,
+      binary: piperBin,
+      modelFile: (name) => piperModelFile(opts.runtimeRoot, opts.workspaceRoot, name || voice.piper.model)
+    }),
+    openai: new OpenAiTts({ secrets: opts.secrets, voice: voice.openai.voice, model: voice.openai.model }),
+    elevenlabs: new ElevenLabsTts({ secrets: opts.secrets, voiceId: voice.elevenlabs.voiceId })
+  });
+
+  return {
+    capture: new Capture({ ...base, browserLock }),
+    auth: new AuthSession(base),
+    voice: voices,
+    scene: new SceneTools({ ...base, renderLock }),
+    render: new Render({ ...base, renderLock }),
+    appRunner: new AppRunner({ taskHost: opts.taskHost, isTrusted: opts.isTrusted, log: opts.log }),
+    setup: new SetupService({
+      workspaceRoot: opts.workspaceRoot,
+      extensionPath: opts.extensionPath,
+      runtimeRoot: opts.runtimeRoot,
+      config: opts.config,
+      secrets: opts.secrets,
+      isTrusted: opts.isTrusted,
+      runner,
+      installer,
+      log: opts.log,
+      ...(opts.nodePath ? { nodePath: opts.nodePath } : {}),
+      ...(opts.ffmpegPath ? { ffmpegPath: opts.ffmpegPath } : {}),
+      ...(opts.piperPath ? { piperPath: opts.piperPath } : {})
+    })
+  };
 }

@@ -10,3 +10,4 @@ coverage/
 remotion/node_modules/
 .npm-cache/
 remotion/.browsers/
+.tmp-runtime/

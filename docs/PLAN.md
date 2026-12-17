@@ -200,3 +200,15 @@ Design rules:
 - Own provider (Anthropic, OpenAI, OpenRouter, Ollama) via `registerLanguageModelChatProvider` stays as a fallback, only if the spike below fails.
 
 Spike (first task of the spec, before any other code): a 50-line test extension, run with (a) a Copilot model and (b) a BYOK model from Manage Language Models. Confirm for each: it is visible to `selectChatModels`, it arrives as `request.model` in a chat participant, and tool calling works through `sendRequest`. The outcome decides if the fallback provider is needed.
+### Spike results (2026-12-17, VS Code 1.151.0)
+
+| Model picked | vendor | Visible (Q1) | Arrives as request.model (Q2) | Tool calls (Q3) |
+|---|---|---|---|---|
+| DeepSeek-V4.1-Flash via copilot-llm-gateway | copilot-llm-gateway | yes | yes | pass |
+| Copilot Auto (free plan) | copilot / auto | yes | yes | pass, but only if the tool-result message also has a text part |
+| Nemotron 3.5 via NVIDIA NIM | nvidia-nim | yes | yes | pass |
+
+Conclusions:
+- Copilot and external-provider models take the same code path. No own provider is needed for these. Not yet tested: AWS Bedrock itself (the other providers use the same API, so the risk is low; test it when convenient).
+- Rule for the agent loop: every follow-up user message that carries a tool result also carries a short text part. Auto mode refuses a request with no text to route on.
+- Model vendor and id are not stable across providers. Never match on them. Use `request.model` and `capabilities.toolCalling`.

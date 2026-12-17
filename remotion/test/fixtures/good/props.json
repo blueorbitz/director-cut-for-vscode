@@ -1,0 +1,5 @@
+{
+  "id": "intro", "title": "Hello", "brand": { "name": "Acme", "color": "#2563eb" },
+  "fps": 30, "width": 1280, "height": 720, "audioSeconds": 0, "padding": 0.6,
+  "durationInFrames": 90, "audio": "", "cues": [{ "start": 0.2, "end": 2, "text": "Hello there" }]
+}

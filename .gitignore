@@ -6,3 +6,7 @@ coverage/
 *.vsix
 *.tsbuildinfo
 .director-cut/runtime/
+
+remotion/node_modules/
+.npm-cache/
+remotion/.browsers/

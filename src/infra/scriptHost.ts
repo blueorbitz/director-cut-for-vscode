@@ -23,7 +23,7 @@ export interface PreparedScript {
  * Writes `input` to a temp file inside runtimeRoot/tmp and returns how to run `<runtimeRoot>/<script> <input>`.
  * Playwright is pointed at the runtime's own browsers folder.
  */
-export async function prepareScript(o: ScriptHostOptions, script: string, input: unknown): Promise<PreparedScript> {
+export async function resolveScript(o: ScriptHostOptions, script: string): Promise<{ node: string; scriptPath: string }> {
   const node = resolveNode(o.nodePath);
   if (!node) throw new PortError('NODE_MISSING', 'Node.js 18 or newer was not found. Install it from https://nodejs.org');
   const scriptPath = resolveInside(o.runtimeRoot, script);
@@ -32,6 +32,11 @@ export async function prepareScript(o: ScriptHostOptions, script: string, input:
   } catch {
     throw new PortError('RUNTIME_MISSING', 'The video runtime is not installed. Run the setup check and press Install.');
   }
+  return { node, scriptPath };
+}
+
+export async function prepareScript(o: ScriptHostOptions, script: string, input: unknown): Promise<PreparedScript> {
+  const { node, scriptPath } = await resolveScript(o, script);
   const dir = tmpDir(o.runtimeRoot);
   await fsp.mkdir(dir, { recursive: true });
   const inputFile = resolveInside(o.runtimeRoot, path.join('tmp', `${path.basename(script, '.mjs')}-${randomBytes(6).toString('hex')}.json`));
@@ -53,3 +58,4 @@ export class ErrorCollector {
     }
   }
 }
+

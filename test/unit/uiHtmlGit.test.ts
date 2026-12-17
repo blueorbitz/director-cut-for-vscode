@@ -26,10 +26,11 @@ describe('webview html', () => {
     expect(html).toContain('data-job-id="j1"');
   });
 
-  it('serves a placeholder that prints host messages when the app is not built', () => {
+  it('shows one plain message, and runs no script, when dist/webview/index.js is missing', () => {
     const html = appHtml({ cspSource: 'S', nonce: 'N', mode: 'storyboard', jobId: 'j1', title: 'x' });
-    expect(html).toContain("<script nonce=\"N\">");
-    expect(html).toContain('JSON.stringify(last');
+    expect(html).toContain('role="alert"');
+    expect(html).toContain('dist/webview/index.js');
+    expect(html).not.toContain('<script');
     expect(html).not.toContain('src=');
   });
 

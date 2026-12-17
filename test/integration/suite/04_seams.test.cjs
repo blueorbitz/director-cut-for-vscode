@@ -52,7 +52,7 @@ module.exports = {
       return /What should the video show\?/.test(d.text) && /Save brief/.test(d.text) ? d : undefined;
     }, 'the Brief form in the real webview');
     assert.match(brief.html, /aria-label="Steps"/, 'the panel has the step bar');
-    assert.doesNotMatch(brief.html, /not built yet/, 'not the placeholder page');
+    assert.doesNotMatch(brief.html, /missing from this install/, 'not the fallback page');
 
     fake.jobs.get('seam-web').status = 'storyboard_review';
     fake.jobs.get('seam-web').step = 'storyboard';

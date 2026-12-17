@@ -29,31 +29,14 @@ export interface AppHtmlOptions {
   mode: WebviewMode;
   jobId: string;
   title: string;
-  /** Webview URIs of dist/webview/index.js and index.css. Undefined while the webview app is not built. */
+  /** Webview URIs of dist/webview/index.js and index.css. Undefined when the file is missing (a fallback page is shown). */
   scriptUri?: string;
   styleUri?: string;
   /** Integration tests only (DC_TEST=1): lets the app answer the test-only 'dc:dump' message. */
   test?: boolean;
 }
 
-// Shown until the webview app exists. Prints every message the host sends, so the host can be tested alone.
-const PLACEHOLDER_SCRIPT = `
-const vscode = acquireVsCodeApi();
-const out = document.getElementById('out');
-vscode.setState({ jobId: document.body.dataset.jobId });
-const last = {};
-window.addEventListener('message', (e) => {
-  if (!e.data || typeof e.data.t !== 'string') return;
-  last[e.data.t] = e.data;
-  out.textContent = JSON.stringify(last, null, 2);
-});
-vscode.postMessage({ t: 'ready' });
-`;
-
-const PLACEHOLDER_STYLE = `
-body { font-family: var(--vscode-font-family); color: var(--vscode-foreground); padding: 12px; }
-pre { white-space: pre-wrap; word-break: break-word; font-family: var(--vscode-editor-font-family); }
-`;
+const MISSING_STYLE = '.missing { font-family: var(--vscode-font-family); color: var(--vscode-foreground); padding: 12px; }';
 
 export function appHtml(o: AppHtmlOptions): string {
   const attrs = `data-mode="${esc(o.mode)}" data-job-id="${esc(o.jobId)}"${o.test ? ' data-test="1"' : ''}`;
@@ -62,7 +45,9 @@ export function appHtml(o: AppHtmlOptions): string {
     const style = o.styleUri ? `<link rel="stylesheet" href="${esc(o.styleUri)}">` : '';
     return `<!DOCTYPE html><html lang="en"><head>${head}${style}</head><body ${attrs}><div id="root"></div><script type="module" nonce="${o.nonce}" src="${esc(o.scriptUri)}"></script></body></html>`;
   }
-  return `<!DOCTYPE html><html lang="en"><head>${head}<style nonce="${o.nonce}">${PLACEHOLDER_STYLE}</style></head><body ${attrs}><h2>${esc(o.title)}</h2><p>The Director's Cut webview is not built yet. State from the extension:</p><pre id="out" aria-live="polite"></pre><script nonce="${o.nonce}">${PLACEHOLDER_SCRIPT}</script></body></html>`;
+  // The packaged extension always ships dist/webview/index.js. Without it (a broken install or a dev build that
+  // skipped the webview) say so plainly. No script runs on this page.
+  return `<!DOCTYPE html><html lang="en"><head>${head}<style nonce="${o.nonce}">${MISSING_STYLE}</style></head><body ${attrs}><div class="missing" role="alert"><h2>${esc(o.title)}</h2><p>The Director's Cut view is missing from this install (dist/webview/index.js). Reinstall the extension, or run <code>npm run build</code> in a development checkout, then reopen the job.</p></div></body></html>`;
 }
 
 const SETUP_STYLE = `

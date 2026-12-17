@@ -76,7 +76,7 @@ module.exports = {
       'job panel tab'
     );
     assert.ok(tab);
-    // The placeholder page posts {t:'ready'}; the host answers with state and chat.
+    // The webview app posts {t:'ready'}; the host answers with state and chat.
     const msgs = await waitFor(() => {
       const m = api.panelMessages('job-1');
       return m.some((x) => x.t === 'state') ? m : undefined;

@@ -19,7 +19,7 @@ export const defaultOps: FsOps = {
 const RETRYABLE = new Set(['EPERM', 'EBUSY', 'EACCES']);
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 
-async function renameWithRetry(ops: FsOps, from: string, to: string): Promise<void> {
+export async function renameWithRetry(ops: FsOps, from: string, to: string): Promise<void> {
   let lastErr: unknown;
   for (let attempt = 0; attempt < 6; attempt++) {
     try {
@@ -79,32 +79,27 @@ export async function pathExists(p: string): Promise<boolean> {
   }
 }
 
-async function endsWithoutNewline(file: string): Promise<boolean> {
-  let fh;
-  try {
-    fh = await fsp.open(file, 'r');
-  } catch {
-    return false;
-  }
+/**
+ * Appends one JSON object as a line. Lines are short, so one append is effectively atomic. When the file does not end
+ * with a newline (a crash tore the last line), a newline goes first so the torn line cannot swallow the new record.
+ * `createDir: false` appends only when the folder exists (a removed job must not come back).
+ */
+export async function appendJsonl(file: string, value: unknown, opts: { createDir?: boolean } = {}): Promise<void> {
+  if (opts.createDir !== false) await fsp.mkdir(path.dirname(file), { recursive: true });
+  const fh = await fsp.open(file, 'a+');
   try {
     const { size } = await fh.stat();
-    if (size === 0) return false;
-    const buf = Buffer.alloc(1);
-    await fh.read(buf, 0, 1, size - 1);
-    return buf[0] !== 0x0a;
+    let prefix = '';
+    if (size > 0) {
+      const last = Buffer.alloc(1);
+      await fh.read(last, 0, 1, size - 1);
+      if (last[0] !== 0x0a) prefix = '\n';
+    }
+    await fh.appendFile(prefix + JSON.stringify(value) + '\n', 'utf8');
   } finally {
     await fh.close();
   }
 }
-
-/** Appends one JSON object as a line. Lines are short, so one append is effectively atomic. */
-export async function appendJsonl(file: string, value: unknown): Promise<void> {
-  await fsp.mkdir(path.dirname(file), { recursive: true });
-  // After a crash the last line may be torn. Start on a fresh line so the new record is not glued to it.
-  const prefix = (await endsWithoutNewline(file)) ? '\n' : '';
-  await fsp.appendFile(file, prefix + JSON.stringify(value) + '\n', 'utf8');
-}
-
 /** Reads a JSON-lines file. A damaged or partial line is skipped. */
 export async function readJsonl(file: string): Promise<unknown[]> {
   let text: string;

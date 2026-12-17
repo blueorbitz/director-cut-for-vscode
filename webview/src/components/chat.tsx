@@ -87,6 +87,7 @@ function ChatRow({ entry, streaming }: { entry: ChatEntryView; streaming: boolea
           <Icon name={icon} spin={r.status === 'running'} />
           <span className="run-role">{r.role}</span>
           <span className="run-label">{r.label}</span>
+          {r.model ? <span className="run-model hint"> ({r.model})</span> : null}
           <span className="sr-only">{r.status === 'running' ? 'Running' : r.status === 'done' ? 'Finished' : 'Failed'}</span>
         </summary>
         <pre className="run-detail">{r.detail ?? 'No details.'}</pre>

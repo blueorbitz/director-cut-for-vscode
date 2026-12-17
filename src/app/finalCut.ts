@@ -148,6 +148,8 @@ export async function renderFinalCut(deps: FinalRenderDeps, jobId: string, signa
   const scenes = await collect(deps.store, jobId, state, sb);
   const outDir = deps.store.outDir(jobId);
   await fsp.mkdir(outDir, { recursive: true });
+  // The cut of an earlier run is not this cut: a failed re-render must not leave a final.mp4 that looks like a result (B-12b).
+  await fsp.rm(path.join(outDir, 'final.mp4'), { force: true });
   const manifest = buildManifest(path.join(outDir, 'final.mp4'), scenes);
   await writeJsonAtomic(path.join(outDir, 'manifest.json'), manifest);
   await writeOutputs(outDir, state.title, sb, scenes);

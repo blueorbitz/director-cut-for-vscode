@@ -32,6 +32,8 @@ export interface JobEvent {
   kind: JobEventKind;
   /** Short text for the live region or a toast, when there is one. */
   message?: string;
+  /** For 'progress' events of a long step (the final cut): 0 to 100 when the step reports a figure. */
+  percent?: number;
   /** The scene the event is about, when there is one (always set for 'typeIssues'). */
   sceneId?: string;
 }
@@ -46,6 +48,17 @@ export interface SceneTypeIssue {
 }
 
 export type Unsubscribe = () => void;
+
+/** What syncStoryboardFile did with a storyboard.json that something other than the store wrote. */
+export interface StoryboardSyncResult {
+  /**
+   * unchanged: it already matches the store. saved: a valid edit became a new version. restored: it only lagged
+   * behind (or was missing) and was rewritten from the store. refused: the job is not editable now (for example while
+   * rendering), the file was put back. invalid: it is not a valid storyboard, left for the user to fix. ignored: no storyboard yet.
+   */
+  result: 'unchanged' | 'saved' | 'restored' | 'refused' | 'invalid' | 'ignored';
+  message?: string;
+}
 
 export interface JobSummary {
   id: string;
@@ -104,6 +117,12 @@ export interface JobServiceApi {
   keepAiChange(id: string): Promise<void>;
   undoAiChange(id: string): Promise<void>;
   restoreStoryboard(id: string, version: number): Promise<void>;
+  /**
+   * Makes the store agree with a storyboard.json that was written outside it (R19.5, B-1, D-2): a valid edit becomes a new
+   * version through the same path as saveStoryboard (lock, redaction, rebuild of changed scenes). Optional: a service
+   * that cannot do it leaves the file alone.
+   */
+  syncStoryboardFile?(id: string): Promise<StoryboardSyncResult>;
   feedback(id: string, sceneId: string, text: string): Promise<void>;
   rebuild(id: string, sceneId: string): Promise<void>;
   editNarration(id: string, sceneId: string, text: string): Promise<void>;
@@ -145,6 +164,10 @@ export interface JobServiceApi {
    * `trash` moves the folder somewhere recoverable instead of deleting it (the UI passes the OS trash).
    */
   deleteJob(id: string, opts?: { trash?: (dir: string) => Promise<void> }): Promise<void>;
+  /** True while anything runs (a build, a first storyboard, an AI edit, a chat turn). The host defers a restart until idle. */
+  isBusy?(): boolean;
+  /** New configuration for work that starts from now on. A job that is running keeps the copy it started with (D-7). */
+  applyConfig?(next: LoadedConfig): void;
   dispose(): void;
 }
 

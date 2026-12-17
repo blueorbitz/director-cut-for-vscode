@@ -15,13 +15,18 @@
   ],
   "main": "./dist/extension.js",
   "activationEvents": [
-    "workspaceContains:director-cut.yaml",
-    "onView:directorscut.jobs"
+    "onLanguage:yaml",
+    "onView:directorscut.jobs",
+    "onWebviewPanel:directorscut.jobPanel"
   ],
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": "limited",
       "description": "In an untrusted workspace you can browse existing jobs. Running apps, recording and installing the runtime are disabled."
+    },
+    "virtualWorkspaces": {
+      "supported": false,
+      "description": "Director's Cut runs local tools and keeps its files on disk, so it needs a real folder."
     }
   },
   "contributes": {
@@ -196,6 +201,17 @@
         "icon": "$(diff)"
       },
       {
+        "command": "directorsCut.selectStoryboardVersionForCompare",
+        "title": "Select Storyboard Version for Compare",
+        "category": "Director's Cut"
+      },
+      {
+        "command": "directorsCut.compareStoryboardWithSelected",
+        "title": "Compare Storyboard Version with Selected",
+        "category": "Director's Cut",
+        "icon": "$(diff)"
+      },
+      {
         "command": "directorsCut.restoreStoryboardVersion",
         "title": "Go Back to This Storyboard Version",
         "category": "Director's Cut",
@@ -313,6 +329,11 @@
           "group": "9_danger@1"
         },
         {
+          "command": "directorsCut.deleteJob",
+          "when": "view == directorscut.jobs && viewItem == invalid",
+          "group": "9_danger@1"
+        },
+        {
           "command": "directorsCut.acceptScene",
           "when": "view == directorscut.jobs && viewItem =~ /^scene ready/",
           "group": "inline@1"
@@ -326,6 +347,16 @@
           "command": "directorsCut.compareStoryboardVersion",
           "when": "view == directorscut.jobs && viewItem =~ /^version(?! current)/",
           "group": "inline@1"
+        },
+        {
+          "command": "directorsCut.selectStoryboardVersionForCompare",
+          "when": "view == directorscut.jobs && viewItem =~ /^version/",
+          "group": "1_version@3"
+        },
+        {
+          "command": "directorsCut.compareStoryboardWithSelected",
+          "when": "view == directorscut.jobs && viewItem =~ /^version/ && directorsCut.compareSelected",
+          "group": "1_version@4"
         },
         {
           "command": "directorsCut.restoreStoryboardVersion",
@@ -362,8 +393,120 @@
           "when": "false"
         },
         {
+          "command": "directorsCut.selectStoryboardVersionForCompare",
+          "when": "false"
+        },
+        {
+          "command": "directorsCut.compareStoryboardWithSelected",
+          "when": "false"
+        },
+        {
           "command": "directorsCut.restoreStoryboardVersion",
           "when": "false"
+        },
+        {
+          "command": "directorsCut.newVideo",
+          "when": "workspaceFolderCount > 0"
+        },
+        {
+          "command": "directorsCut.newVideoFromProject",
+          "when": "workspaceFolderCount > 0"
+        },
+        {
+          "command": "directorsCut.newVideoFromGitRange",
+          "when": "workspaceFolderCount > 0"
+        },
+        {
+          "command": "directorsCut.openJob",
+          "when": "directorsCut.hasJobs"
+        },
+        {
+          "command": "directorsCut.resume",
+          "when": "directorsCut.hasJobs"
+        },
+        {
+          "command": "directorsCut.pause",
+          "when": "directorsCut.hasJobs"
+        },
+        {
+          "command": "directorsCut.cancel",
+          "when": "directorsCut.hasJobs"
+        },
+        {
+          "command": "directorsCut.confirmStoryboard",
+          "when": "directorsCut.hasJobs"
+        },
+        {
+          "command": "directorsCut.acceptScene",
+          "when": "directorsCut.hasJobs"
+        },
+        {
+          "command": "directorsCut.rebuildScene",
+          "when": "directorsCut.hasJobs"
+        },
+        {
+          "command": "directorsCut.makeFinalCut",
+          "when": "directorsCut.hasJobs"
+        },
+        {
+          "command": "directorsCut.revealOutput",
+          "when": "directorsCut.hasJobs"
+        },
+        {
+          "command": "directorsCut.checkSetup",
+          "when": "workspaceFolderCount > 0"
+        },
+        {
+          "command": "directorsCut.createConfig",
+          "when": "workspaceFolderCount > 0"
+        },
+        {
+          "command": "directorsCut.signIn",
+          "when": "directorsCut.hasJobs"
+        },
+        {
+          "command": "directorsCut.forgetSession",
+          "when": "workspaceFolderCount > 0"
+        },
+        {
+          "command": "directorsCut.openChat",
+          "when": "workspaceFolderCount > 0"
+        },
+        {
+          "command": "directorsCut.deleteJob",
+          "when": "directorsCut.hasJobs"
+        },
+        {
+          "command": "directorsCut.removeRuntime",
+          "when": "workspaceFolderCount > 0"
+        },
+        {
+          "command": "directorsCut.setApiKey",
+          "when": "workspaceFolderCount > 0"
+        },
+        {
+          "command": "directorsCut.pickModel",
+          "when": "workspaceFolderCount > 0"
+        },
+        {
+          "command": "directorsCut.chooseProjectFolder",
+          "when": "workspaceFolderCount > 1"
+        },
+        {
+          "command": "directorsCut.refresh",
+          "when": "workspaceFolderCount > 0"
+        },
+        {
+          "command": "directorsCut.revealJobFolder",
+          "when": "directorsCut.hasJobs"
+        },
+        {
+          "command": "directorsCut.openStoryboardEditor",
+          "when": "directorsCut.hasJobs"
+        },
+        {
+          "command": "directorsCut.openStoryboardJson",
+          "when": "directorsCut.hasJobs"
         }
       ],
       "editor/title": [
@@ -430,6 +573,11 @@
               "pattern": "^$|^[^/]+/.+$",
               "description": "Model for the director (storyboard): vendor/id."
             },
+            "capture": {
+              "type": "string",
+              "pattern": "^$|^[^/]+/.+$",
+              "description": "Model for the capture planner (recording steps): vendor/id."
+            },
             "sceneBuilder": {
               "type": "string",
               "pattern": "^$|^[^/]+/.+$",
@@ -451,16 +599,19 @@
         "directorsCut.voice.piperPath": {
           "type": "string",
           "default": "",
+          "scope": "machine",
           "markdownDescription": "Path to the Piper executable. Empty uses the installed runtime."
         },
         "directorsCut.ffmpegPath": {
           "type": "string",
           "default": "",
+          "scope": "machine",
           "markdownDescription": "Path to `ffmpeg`. Empty looks on PATH."
         },
         "directorsCut.ffprobePath": {
           "type": "string",
           "default": "",
+          "scope": "machine",
           "markdownDescription": "Path to `ffprobe`. Empty looks on PATH."
         },
         "directorsCut.logLevel": {
@@ -545,9 +696,12 @@
     "test:int": "npm run build && node test/integration/run.mjs",
     "test:shots": "npm run build && node test/integration/shots/run.mjs",
     "check": "npm run typecheck && npm run lint && npm test",
-    "package": "npm run build && vsce package --allow-missing-repository --no-dependencies",
+    "package": "npm run build -- --production && vsce package --allow-missing-repository --no-dependencies",
     "test:webview": "node scripts/webview-test.mjs",
-    "test:vsix": "node test/vsix/run.mjs",
+    "test:e2e": "node scripts/run-e2e.mjs",
+    "test:all": "npm run check && npm run test:webview && npm run test:int",
+    "prepare": "node scripts/install-hooks.mjs",
+    "test:vsix": "node scripts/vsix-contents.mjs && node test/vsix/run.mjs",
     "build:webview": "node esbuild.mjs"
   },
   "devDependencies": {

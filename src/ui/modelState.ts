@@ -2,7 +2,7 @@
 import * as vscode from 'vscode';
 import type { ChatModel } from '../agent/modelClient';
 import type { KeyValueStore } from '../core/ports';
-import { loadSelectedModel, saveSelectedModel } from './hostServices';
+import { loadSelectedModel, saveSelectedModel, syncRememberedModel } from './modelKeys';
 
 export class ModelState implements vscode.Disposable {
   private readonly emitter = new vscode.EventEmitter<ChatModel | undefined>();
@@ -11,6 +11,8 @@ export class ModelState implements vscode.Disposable {
 
   constructor(private readonly storage: KeyValueStore) {
     this.model = loadSelectedModel(storage);
+    // The build reads the agent's key: make it match what the status bar shows (C-1).
+    void syncRememberedModel(storage).catch(() => undefined);
   }
 
   get current(): ChatModel | undefined {

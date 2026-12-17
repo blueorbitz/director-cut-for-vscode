@@ -12,7 +12,7 @@ import { registerAllTools } from '../agent/tools';
 import type { AgentEvent, Fetcher, ToolEnv } from '../agent/tools/env';
 import { defaultFetcher } from '../agent/tools/exploreUrl';
 import { systemClock, type Clock } from '../core/clock';
-import { authStatePathOf, runtimeRootOf } from '../core/config';
+import { authStatePathOf, runtimeRootOf, type LoadedConfig } from '../core/config';
 import type { JobStore } from '../core/jobStore';
 import type { Logger } from '../core/ports';
 import { Redactor } from '../core/redact';
@@ -63,7 +63,18 @@ export interface AppContext {
   readonly options: ServiceOptions;
   /** Events raised by tools while a run is going: used to learn that a URL needs confirmation. */
   readonly agentEvents: Array<(e: AgentEvent) => void>;
-  emit(jobId: string, kind: JobEvent['kind'], message?: string): void;
+  /**
+   * The configuration for work on a job. A job that is running keeps the copy taken when its run started (D-7): editing
+   * director-cut.yaml or granting trust changes only what starts afterwards. Jobs that are not running see the newest.
+   */
+  configOf(jobId: string): LoadedConfig;
+  /** Takes the copy for a run that starts now. Does nothing when the job already has one. */
+  freezeConfig(jobId: string): void;
+  /** Drops the copy when nothing runs for the job any more. */
+  releaseConfig(jobId: string): void;
+  /** The newest configuration, for work that starts from now on. */
+  setConfig(next: LoadedConfig): void;
+  emit(jobId: string, kind: JobEvent['kind'], message?: string, percent?: number): void;
 }
 
 export function describeModelError(err: unknown): string {
@@ -95,7 +106,8 @@ export function createAppContext(deps: JobServiceDeps, options: ServiceOptions =
   const redactor = new Redactor();
   redactor.addLiterals(deps.secrets ?? []);
   const bus = new EventBus();
-  const emit = (jobId: string, kind: JobEvent['kind'], message?: string): void => bus.emit({ jobId, kind, ...(message ? { message } : {}) });
+  const emit = (jobId: string, kind: JobEvent['kind'], message?: string, percent?: number): void =>
+    bus.emit({ jobId, kind, ...(message ? { message } : {}), ...(percent !== undefined ? { percent } : {}) });
   const agentEvents: Array<(e: AgentEvent) => void> = [];
 
   const picker = new ModelPicker({
@@ -140,7 +152,24 @@ export function createAppContext(deps: JobServiceDeps, options: ServiceOptions =
     ...(options.sleep ? { sleep: options.sleep } : {})
   });
 
-  return { deps, store: deps.store, log: deps.log, clock, redactor, picker, registry, runner, toolEnv, chat, bus, options, agentEvents, emit };
+  let current = deps.config;
+  const frozen = new Map<string, LoadedConfig>();
+  const configOf = (jobId: string): LoadedConfig => frozen.get(jobId) ?? current;
+  const freezeConfig = (jobId: string): void => {
+    if (!frozen.has(jobId)) frozen.set(jobId, structuredClone(current));
+  };
+  const releaseConfig = (jobId: string): void => {
+    frozen.delete(jobId);
+  };
+  const setConfig = (next: LoadedConfig): void => {
+    current = next;
+    // New paths are denied to the tools at once; the old ones stay denied while a job still runs on them.
+    for (const d of [path.dirname(authStatePathOf(next.config, deps.workspaceRoot)), runtimeRootOf(next.config, deps.workspaceRoot)]) {
+      if (!toolEnv.denyDirs.includes(d)) toolEnv.denyDirs.push(d);
+    }
+  };
+
+  return { deps, store: deps.store, log: deps.log, clock, redactor, picker, registry, runner, toolEnv, chat, bus, options, agentEvents, configOf, freezeConfig, releaseConfig, setConfig, emit };
 }
 
 export interface RoleRun {

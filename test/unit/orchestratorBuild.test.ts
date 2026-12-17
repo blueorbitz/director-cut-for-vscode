@@ -372,7 +372,7 @@ describe('Orchestrator: holds, pause and cancel', () => {
     const h = makeHarness();
     const id = await jobBuilding(h, fauxScenes(3));
     await h.store.update(id, (s) => {
-      s.owner = { pid: process.pid, sessionId: 'someone-else', at: '2026-01-01T00:00:00.000Z' };
+      s.owner = { pid: process.pid, sessionId: 'someone-else', at: new Date().toISOString() };
     });
     const t = make(h);
     autoPilot(h.client);

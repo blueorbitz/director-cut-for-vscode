@@ -6,6 +6,8 @@ import type { ChatModel } from '../agent/modelClient';
 import type { JobServiceApi } from '../app/jobServiceApi';
 import type { Logger } from '../core/ports';
 import { ProtocolError, parseViewMessage, type ViewToHost } from '../shared/protocol';
+import { BlockedError } from './serviceGuard';
+import { TRUST_FEATURES } from './trustText';
 
 export interface PanelActions {
   /** Modal warning for a third-party URL. Resolves true only when the user allows. */
@@ -22,6 +24,8 @@ export interface PanelActions {
   pickModel(): Promise<void>;
   openStoryboardJson(jobId: string): Promise<void>;
   notify(level: 'info' | 'warn' | 'error', text: string): void;
+  /** True when the workspace is trusted. Otherwise shows the one message that says why the feature is off (R18.7). */
+  requireTrust(feature: string): boolean;
 }
 
 export interface RouterContext {
@@ -38,6 +42,20 @@ export interface RouterContext {
   /** Replaces saveStoryboard (the storyboard editor writes the document instead). */
   saveStoryboard?: (scenes: Parameters<JobServiceApi['saveStoryboard']>[1]) => Promise<void>;
 }
+
+/** Webview messages that start model calls, scene builds or sign-in. In an untrusted workspace they stop here with one message (A-06, D-9). */
+export const TRUST_BY_MESSAGE: Readonly<Record<string, string>> = {
+  startUnderstanding: TRUST_FEATURES.model,
+  askAi: TRUST_FEATURES.model,
+  chatSend: TRUST_FEATURES.model,
+  confirm: TRUST_FEATURES.build,
+  startBuilding: TRUST_FEATURES.build,
+  resume: TRUST_FEATURES.build,
+  rebuild: TRUST_FEATURES.build,
+  feedback: TRUST_FEATURES.build,
+  editNarration: TRUST_FEATURES.build,
+  signIn: TRUST_FEATURES.signIn
+};
 
 const SCENE_MESSAGES: readonly string[] = ['accept', 'unaccept', 'feedback', 'rebuild', 'editNarration', 'selectVersion', 'compareVersions', 'openSceneFile'];
 
@@ -59,12 +77,18 @@ export async function routeViewMessage(ctx: RouterContext, raw: unknown): Promis
       ctx.log.warn(`Rejected ${msg.t}: scene ${msg.sceneId} is not in job ${ctx.jobId}.`);
       return false;
     }
+    const feature = TRUST_BY_MESSAGE[msg.t];
+    if (feature && !ctx.actions.requireTrust(feature)) {
+      await ctx.pushState().catch(() => undefined);
+      return false;
+    }
     await dispatch(ctx, msg);
     return true;
   } catch (err) {
     const text = err instanceof Error ? err.message : String(err);
     ctx.log.error(`${msg.t} failed for job ${ctx.jobId}: ${text}`);
-    ctx.actions.notify('error', text);
+    // A guard that already showed its reason (untrusted workspace, setup check) is not shown twice.
+    if (!(err instanceof BlockedError && err.reported)) ctx.actions.notify('error', text);
     await ctx.pushState().catch(() => undefined);
     return false;
   }

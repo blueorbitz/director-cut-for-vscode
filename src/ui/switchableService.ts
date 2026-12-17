@@ -71,6 +71,9 @@ export class SwitchableService implements JobServiceApi {
   findInterrupted: JobServiceApi['findInterrupted'] = () => this.target.findInterrupted();
   copyOutput: JobServiceApi['copyOutput'] = (id) => this.target.copyOutput(id);
   deleteJob: JobServiceApi['deleteJob'] = (id, o) => this.target.deleteJob(id, o);
+  syncStoryboardFile: NonNullable<JobServiceApi['syncStoryboardFile']> = (id) => this.target.syncStoryboardFile?.(id) ?? Promise.resolve({ result: 'ignored' });
+  isBusy = (): boolean => this.target.isBusy?.() ?? false;
+  applyConfig: NonNullable<JobServiceApi['applyConfig']> = (next) => this.target.applyConfig?.(next);
 
   /** Stops forwarding. Disposing the target is the owner's job (the stack). */
   dispose(): void {

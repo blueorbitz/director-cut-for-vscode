@@ -151,6 +151,7 @@ describe('JobService flow', () => {
     await t.h.ports.waitForCalls('scene.bundleAndStill', 1);
     await t.svc.pause(id);
     t.h.ports.release('scene.bundleAndStill');
+    for (let i = 0; i < 200 && (await t.h.store.get(id)).scenes.s1?.status !== 'ready'; i++) await new Promise((r) => setTimeout(r, 10));
     await new Promise((r) => setTimeout(r, 80));
     let view = await t.svc.getJobView(id, uris);
     expect(view.status).toBe('paused');

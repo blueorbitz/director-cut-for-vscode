@@ -1,19 +1,21 @@
 // Builds the real stack: config -> JobStore -> Ports (infra) -> ModelClient -> JobService.
 // The agent, infra and app factories are passed in (by src/extension.ts, which is not layer-restricted),
 // so the ui layer never imports those layers' code and tests can pass fakes.
-import { promises as fsp } from 'node:fs';
 import path from 'node:path';
 import type { ModelClient } from '../agent/modelClient';
 import type { CreateJobService, JobServiceApi } from '../app/jobServiceApi';
 import { authStatePathOf, dataRootOf, runtimeRootOf, type LoadedConfig } from '../core/config';
 import { writeJsonAtomic } from '../core/fsAtomic';
-import { writeDataGitignore } from '../core/gitignore';
 import { JobStore } from '../core/jobStore';
 import type { KeyValueStore, Logger, Ports, SecretStore, TaskHost } from '../core/ports';
-import { harvestEnvSecrets, type Redactor } from '../core/redact';
+import type { Brief } from '../core/schemas';
+import type { Redactor } from '../core/redact';
 import type { ChatModel } from '../agent/modelClient';
 import type { ModelRef, Role } from '../agent/modelPicker';
 import type { InfraOptions } from '../infra';
+import { refreshGitignores } from './rootGitignore';
+import { guardService, type Blocked } from './serviceGuard';
+import { loadStoredApiKeys, loadWorkspaceSecrets } from './workspaceSecrets';
 
 export interface Factories {
   createInfra(opts: InfraOptions): Ports;
@@ -35,6 +37,12 @@ export interface StackInput {
   pickModelUi: (models: ChatModel[]) => Promise<ChatModel | undefined>;
   /** Per-role models from the setting directorsCut.model.roleOverrides, read on every run (R16.6). */
   roleOverrides?: () => Partial<Record<Role, ModelRef>>;
+  /** Shows why a call did not start (untrusted workspace, failed setup check). Without it the thrown BlockedError carries the text. */
+  onBlocked?: (blocked: Blocked) => void;
+  /** R3.5: asks what to do when look is real and there is no way to run the app. */
+  resolveRun?: (brief: Brief) => Promise<Brief | undefined>;
+  /** Tool paths from the settings directorsCut.ffmpegPath and directorsCut.voice.piperPath. Empty values are ignored. */
+  tools?: { ffmpegPath?: string; piperPath?: string };
 }
 
 export interface Stack {
@@ -46,31 +54,9 @@ export interface Stack {
   dispose(): void;
 }
 
-async function exists(p: string): Promise<boolean> {
-  try {
-    await fsp.access(p);
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/** Env values in .env files are masked everywhere (R20). Missing files are fine. */
-async function envSecrets(root: string): Promise<string[]> {
-  const out: string[] = [];
-  for (const name of ['.env', '.env.local', '.env.development']) {
-    try {
-      out.push(...harvestEnvSecrets(await fsp.readFile(path.join(root, name), 'utf8')));
-    } catch {
-      continue;
-    }
-  }
-  return out;
-}
-
 /**
- * Creates the data folder with its .gitignore the first time (R1, R2), then wires the layers.
- * Throws when the config has errors, so the caller can show one clear message.
+ * Wires the layers. In a trusted workspace it first creates the data folder and refreshes its .gitignore on every start
+ * (R1, R2, A-09, A-25). Throws when the config has errors, so the caller can show one clear message.
  */
 export async function buildStack(input: StackInput): Promise<Stack> {
   const { loaded, workspaceRoot, factories } = input;
@@ -80,27 +66,33 @@ export async function buildStack(input: StackInput): Promise<Stack> {
   }
   const config = loaded.config;
   const dataRoot = dataRootOf(config, workspaceRoot);
-  if (input.isTrusted() && !(await exists(dataRoot))) {
-    await fsp.mkdir(dataRoot, { recursive: true });
-    await writeDataGitignore(dataRoot, config);
+  const runtimeRoot = runtimeRootOf(config, workspaceRoot);
+  const authStatePath = authStatePathOf(config, workspaceRoot);
+  const trusted = input.isTrusted();
+  if (trusted) {
+    await refreshGitignores({ workspaceRoot, dataRoot, authStatePath, runtimeRoot, config, warn: (m) => input.log.warn(m) });
   }
-  const secrets = await envSecrets(workspaceRoot);
+  // Masked everywhere (R20, A-11): .env values, and the stored OpenAI and ElevenLabs keys (read only in a trusted workspace).
+  const secrets = [...(await loadWorkspaceSecrets(workspaceRoot)), ...(trusted ? await loadStoredApiKeys(input.secrets, input.log) : [])];
   input.redactor.addLiterals(secrets);
 
   const store = new JobStore({ dataRoot });
+  const tools = input.tools ?? {};
   const ports = factories.createInfra({
     workspaceRoot,
     extensionPath: input.extensionPath,
-    runtimeRoot: runtimeRootOf(config, workspaceRoot),
-    authStatePath: authStatePathOf(config, workspaceRoot),
+    runtimeRoot,
+    authStatePath,
     config,
+    ...(tools.ffmpegPath ? { ffmpegPath: tools.ffmpegPath } : {}),
+    ...(tools.piperPath ? { piperPath: tools.piperPath } : {}),
     taskHost: input.taskHost,
     secrets: input.secrets,
     log: input.log,
     isTrusted: input.isTrusted
   });
   const modelClient = factories.createModelClient();
-  const service = factories.createJobService({
+  const rawService = factories.createJobService({
     store,
     config: loaded,
     workspaceRoot,
@@ -111,6 +103,15 @@ export async function buildStack(input: StackInput): Promise<Stack> {
     log: input.log,
     secrets,
     ...(input.roleOverrides ? { roleOverrides: input.roleOverrides } : {})
+  });
+
+  // One guard for every entry point (commands, panel, chat): Workspace Trust and the setup preflight (A-06, A-07).
+  const service = guardService(rawService, {
+    isTrusted: input.isTrusted,
+    setup: () => ports.setup,
+    log: input.log,
+    ...(input.onBlocked ? { onBlocked: input.onBlocked } : {}),
+    ...(input.resolveRun ? { resolveRun: input.resolveRun } : {})
   });
 
   // Frozen copy: each job keeps the config it was created with, whatever happens to director-cut.yaml later (R2).
@@ -128,7 +129,7 @@ export async function buildStack(input: StackInput): Promise<Stack> {
     dataRoot,
     dispose: () => {
       offStore();
-      service.dispose();
+      rawService.dispose();
     }
   };
 }

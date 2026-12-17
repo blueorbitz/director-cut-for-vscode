@@ -1,0 +1,39 @@
+{
+  "job_id": "kiro-job",
+  "status": "scenes_review",
+  "created_at": "2026-12-13T07:03:37+00:00",
+  "updated_at": "2026-12-13T10:04:24+00:00",
+  "dirty_scenes": [],
+  "scenes": {
+    "s1": { "status": "accepted", "version": 1, "versions": [1], "error": "", "feedback_queue": [], "attempts": 0 },
+    "s2": { "status": "ready", "version": 2, "versions": [1, 2], "error": "", "feedback_queue": ["Slow down a little."], "attempts": 0 },
+    "s3": { "status": "failed", "version": 0, "versions": [], "error": "type check failed", "feedback_queue": [], "attempts": 2 }
+  },
+  "paused": false,
+  "brief": {
+    "brief": "Demo video of the app for the hackathon submission.",
+    "source": { "type": "folder", "value": "C:\\work\\decentralize-workload", "dev_url": "http://localhost:3000" },
+    "options": {
+      "audience": "Hackathon Judge",
+      "length_seconds": 600,
+      "tone": "calm",
+      "brand_name": "Acme",
+      "brand_color": "#112233",
+      "logo": "",
+      "voice": "",
+      "music": "",
+      "name": "video",
+      "output_dir": "",
+      "visual_style": "faux"
+    }
+  },
+  "third_party": false,
+  "confirmed_third_party": true,
+  "storyboard_version": 1,
+  "confirmed_storyboard_version": 1,
+  "chat_key": "director-cut-kiro-job",
+  "final": { "status": "none", "percent": 0 },
+  "error": "",
+  "needs_user": true,
+  "last_edit": { "version": 1, "parent": 0, "by": "crew", "changes": [] }
+}

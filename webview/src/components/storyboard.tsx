@@ -1,4 +1,4 @@
-﻿// T6.1 Storyboard view: edit, add, remove, reorder, Ask AI, Keep or Undo, history.
+// T6.1 Storyboard view: edit, add, remove, reorder, Ask AI, Keep or Undo, history.
 import { useEffect, useRef, useState } from 'react';
 import type { SceneKind } from '../../../src/core/schemas';
 import { MAX_LENGTH, MAX_SCENES, MIN_SCENES } from '../../../src/core/schemas';
@@ -31,6 +31,8 @@ export function StoryboardView({ job, draft, conflict, dispatch, post, showError
   const [dragIndex, setDragIndex] = useState<number | null>(null);
   const [dropIndex, setDropIndex] = useState<number | null>(null);
   const [tried, setTried] = useState(Boolean(showErrors));
+  /** The version picked as the first side of a two-version compare (R8.2). */
+  const [comparePick, setComparePick] = useState<number | undefined>(undefined);
   const listRef = useRef<HTMLOListElement>(null);
   const askRef = useRef<HTMLInputElement>(null);
   const refocus = useRef<{ id: string; dir: 'up' | 'down' } | null>(null);
@@ -392,6 +394,26 @@ export function StoryboardView({ job, draft, conflict, dispatch, post, showError
                   <Btn variant="secondary" label={`Compare v${v.version} with the current version`} disabled={current} onClick={() => post({ t: 'compareStoryboards', a: v.version, b: sb.version })}>
                     Compare
                   </Btn>
+                  {comparePick === undefined ? (
+                    <Btn variant="secondary" label={`Select v${v.version} to compare with another version`} onClick={() => setComparePick(v.version)}>
+                      Select to compare
+                    </Btn>
+                  ) : comparePick === v.version ? (
+                    <Btn variant="secondary" label={`Clear the compare selection v${v.version}`} onClick={() => setComparePick(undefined)}>
+                      Clear selection
+                    </Btn>
+                  ) : (
+                    <Btn
+                      variant="secondary"
+                      label={`Compare v${v.version} with v${comparePick}`}
+                      onClick={() => {
+                        post({ t: 'compareStoryboards', a: Math.min(comparePick, v.version), b: Math.max(comparePick, v.version) });
+                        setComparePick(undefined);
+                      }}
+                    >
+                      Compare with v{comparePick}
+                    </Btn>
+                  )}
                   <Btn
                     variant="secondary"
                     label={`Go back to version ${v.version}`}

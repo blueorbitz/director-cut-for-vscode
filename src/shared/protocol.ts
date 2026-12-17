@@ -105,7 +105,7 @@ export interface ChatEntryView {
   at: string;
   kind: 'user' | 'assistant' | 'run' | 'note';
   text?: string;
-  run?: { role: string; sceneId?: string; status: 'running' | 'done' | 'failed'; label: string; detail?: string };
+  run?: { role: string; sceneId?: string; status: 'running' | 'done' | 'failed'; label: string; detail?: string; /** The model the run used, when the runner reports it (R16.8). */ model?: string };
 }
 
 export type HostToView =

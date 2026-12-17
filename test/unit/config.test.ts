@@ -1,0 +1,138 @@
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { authStatePathOf, configJsonSchema, dataRootOf, defaultConfig, defaultLoaded, parseConfigText, runtimeRootOf, starterConfigYaml } from '../../src/core/config';
+import { applyBlock, BLOCK_END, BLOCK_START, renderBlock, writeDataGitignore } from '../../src/core/gitignore';
+import { makeTempDir } from '../helpers/tmp';
+
+const ROOT = path.resolve('/work/shop');
+
+describe('parseConfigText', () => {
+  it('returns defaults for an empty file', () => {
+    const r = parseConfigText('', ROOT);
+    expect(r.hasErrors).toBe(false);
+    expect(r.config).toEqual(defaultConfig());
+  });
+
+  it('merges partial settings over defaults', () => {
+    const r = parseConfigText('defaults:\n  lengthSeconds: 90\nrun:\n  mode: url\n  url: http://localhost:5173\n', ROOT);
+    expect(r.hasErrors).toBe(false);
+    expect(r.config.defaults.lengthSeconds).toBe(90);
+    expect(r.config.defaults.look).toBe('auto');
+    expect(r.config.run.url).toBe('http://localhost:5173');
+    expect(r.config.folder).toBe('.director-cut');
+  });
+
+  it('the starter file is valid and equals the defaults except the sample run url', () => {
+    const r = parseConfigText(starterConfigYaml(), ROOT);
+    expect(r.diagnostics).toEqual([]);
+    expect({ ...r.config, run: { ...r.config.run, url: '' } }).toEqual({ ...defaultConfig(), run: { ...defaultConfig().run, url: '' } });
+  });
+
+  it('points type errors at the right line and column', () => {
+    const text = 'folder: .director-cut\ndefaults:\n  lengthSeconds: 5\n  look: neon\n';
+    const r = parseConfigText(text, ROOT);
+    expect(r.hasErrors).toBe(true);
+    const length = r.diagnostics.find((d) => d.path === 'defaults.lengthSeconds');
+    const look = r.diagnostics.find((d) => d.path === 'defaults.look');
+    expect(length).toMatchObject({ severity: 'error', line: 2 });
+    expect(look).toMatchObject({ severity: 'error', line: 3 });
+    expect(look?.message).toMatch(/one of/);
+    expect(r.config.defaults.lengthSeconds).toBe(60);
+  });
+
+  it('warns about unknown keys at the key position', () => {
+    const r = parseConfigText('defaults:\n  lenght: 5\n', ROOT);
+    expect(r.hasErrors).toBe(false);
+    expect(r.diagnostics[0]).toMatchObject({ severity: 'warning', line: 1, column: 2, path: 'defaults.lenght' });
+  });
+
+  it('reports YAML syntax errors', () => {
+    const r = parseConfigText('defaults: [1, 2\n', ROOT);
+    expect(r.hasErrors).toBe(true);
+    expect(r.diagnostics[0]?.severity).toBe('error');
+  });
+
+  it('rejects a non-object document', () => {
+    expect(parseConfigText('- a\n- b\n', ROOT).hasErrors).toBe(true);
+    expect(parseConfigText('just text\n', ROOT).hasErrors).toBe(true);
+  });
+
+  it.each([
+    ['folder: ../outside\n', 'folder'],
+    ['folder: /abs/path\n', 'folder'],
+    ['folder: .\n', 'folder'],
+    ['output:\n  copyFinalTo: ../../x\n', 'output.copyFinalTo']
+  ])('rejects paths outside the project: %s', (text, p) => {
+    const r = parseConfigText(text, ROOT);
+    expect(r.diagnostics.some((d) => d.severity === 'error' && d.path === p)).toBe(true);
+  });
+
+  it('checks mode-specific fields', () => {
+    expect(parseConfigText('run:\n  mode: task\n', ROOT).diagnostics.some((d) => d.path === 'run.task')).toBe(true);
+    expect(parseConfigText('run:\n  mode: launch\n', ROOT).diagnostics.some((d) => d.path === 'run.launch')).toBe(true);
+    expect(parseConfigText('auth:\n  enabled: true\n', ROOT).diagnostics.some((d) => d.path === 'auth.site')).toBe(true);
+  });
+
+  it('allows a runtime folder outside the project', () => {
+    const r = parseConfigText('runtime:\n  folder: ../shared-runtime\n', ROOT);
+    expect(r.hasErrors).toBe(false);
+    expect(runtimeRootOf(r.config, ROOT)).toBe(path.resolve(ROOT, '../shared-runtime'));
+  });
+});
+
+describe('derived paths', () => {
+  it('uses the data folder for runtime and auth by default', () => {
+    const c = defaultConfig();
+    expect(dataRootOf(c, ROOT)).toBe(path.join(ROOT, '.director-cut'));
+    expect(runtimeRootOf(c, ROOT)).toBe(path.join(ROOT, '.director-cut', 'runtime'));
+    expect(authStatePathOf(c, ROOT)).toBe(path.join(ROOT, '.director-cut', 'auth', 'state.json'));
+    expect(defaultLoaded().source).toBe('defaults');
+  });
+});
+
+describe('JSON schema', () => {
+  it('matches the committed director-cut.schema.json', () => {
+    const file = path.resolve(__dirname, '../../director-cut.schema.json');
+    const generated = JSON.stringify(configJsonSchema(), null, 2) + '\n';
+    if (process.env.UPDATE_SCHEMA === '1' || !existsSync(file)) writeFileSync(file, generated);
+    expect(readFileSync(file, 'utf8').replace(/\r\n/g, '\n')).toBe(generated);
+  });
+
+  it('lists every top-level setting', () => {
+    const props = Object.keys((configJsonSchema().properties ?? {}) as object);
+    expect(props).toEqual(['folder', 'defaults', 'brand', 'run', 'auth', 'voice', 'output', 'runtime', 'git']);
+  });
+});
+
+describe('.gitignore block', () => {
+  it('renders defaults', () => {
+    const block = renderBlock(defaultConfig());
+    expect(block.startsWith(BLOCK_START)).toBe(true);
+    expect(block.endsWith(BLOCK_END)).toBe(true);
+    expect(block).toContain('runtime/');
+    expect(block).toContain('auth/');
+    expect(block).toContain('jobs/*/chat.jsonl');
+    expect(block).not.toMatch(/^jobs\/$/m);
+  });
+
+  it('replaces only the managed block and keeps user lines', () => {
+    const first = applyBlock('mine/\n', renderBlock(defaultConfig()));
+    expect(first.startsWith('mine/\n')).toBe(true);
+    const edited = first.replace('mine/', 'mine/\nextra/');
+    const cfg = defaultConfig();
+    cfg.git.ignore = ['jobs'];
+    const second = applyBlock(edited, renderBlock(cfg));
+    expect(second).toContain('extra/');
+    expect(second).toContain('jobs/');
+    expect(second).not.toContain('auth/');
+    expect(second.match(/>>> director-cut/g)).toHaveLength(1);
+  });
+
+  it('is idempotent on disk', async () => {
+    const dir = makeTempDir();
+    expect(await writeDataGitignore(dir, defaultConfig())).toBe(true);
+    expect(await writeDataGitignore(dir, defaultConfig())).toBe(false);
+    expect(readFileSync(path.join(dir, '.gitignore'), 'utf8')).toContain(BLOCK_START);
+  });
+});

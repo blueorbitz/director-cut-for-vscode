@@ -1,0 +1,245 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Director's Cut configuration",
+  "description": "Director's Cut project configuration.",
+  "type": "object",
+  "properties": {
+    "folder": {
+      "description": "Where jobs, sign-in sessions and the runtime live. Relative to this file.",
+      "type": "string",
+      "default": ".director-cut"
+    },
+    "defaults": {
+      "type": "object",
+      "properties": {
+        "lengthSeconds": {
+          "description": "Default video length.",
+          "type": "number",
+          "minimum": 15,
+          "maximum": 600,
+          "default": 60
+        },
+        "look": {
+          "description": "auto: real product first. faux: staged screens.",
+          "type": "string",
+          "enum": [
+            "auto",
+            "real",
+            "faux",
+            "explainer"
+          ],
+          "default": "auto"
+        },
+        "audience": {
+          "type": "string",
+          "default": ""
+        },
+        "tone": {
+          "type": "string",
+          "default": ""
+        }
+      },
+      "additionalProperties": false
+    },
+    "brand": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "default": ""
+        },
+        "color": {
+          "type": "string",
+          "default": "#2563eb"
+        },
+        "logo": {
+          "description": "Path to a logo image, relative to this file.",
+          "type": "string",
+          "default": ""
+        }
+      },
+      "additionalProperties": false
+    },
+    "run": {
+      "description": "How to get the app running for recordings.",
+      "type": "object",
+      "properties": {
+        "mode": {
+          "description": "task: a VS Code task. launch: a launch configuration. url: already running.",
+          "type": "string",
+          "enum": [
+            "task",
+            "launch",
+            "url"
+          ],
+          "default": "url"
+        },
+        "task": {
+          "description": "Task label, for mode task.",
+          "type": "string",
+          "default": ""
+        },
+        "launch": {
+          "description": "Launch configuration name, for mode launch.",
+          "type": "string",
+          "default": ""
+        },
+        "url": {
+          "description": "Base URL of the app.",
+          "type": "string",
+          "default": ""
+        },
+        "readyWhen": {
+          "description": "URL that answers when the app is ready. Defaults to url.",
+          "type": "string",
+          "default": ""
+        },
+        "timeoutSeconds": {
+          "type": "number",
+          "minimum": 1,
+          "maximum": 3600,
+          "default": 60
+        }
+      },
+      "additionalProperties": false
+    },
+    "auth": {
+      "description": "Recording behind a login.",
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": false
+        },
+        "site": {
+          "description": "Sign-in page URL.",
+          "type": "string",
+          "default": ""
+        },
+        "storage": {
+          "description": "Where the saved session goes. Default: <folder>/auth/state.json. Keep it out of Git.",
+          "type": "string",
+          "default": ""
+        }
+      },
+      "additionalProperties": false
+    },
+    "voice": {
+      "type": "object",
+      "properties": {
+        "provider": {
+          "type": "string",
+          "enum": [
+            "piper",
+            "openai",
+            "elevenlabs",
+            "none"
+          ],
+          "default": "piper"
+        },
+        "piper": {
+          "type": "object",
+          "properties": {
+            "model": {
+              "type": "string",
+              "default": "en_US-lessac-medium"
+            }
+          },
+          "additionalProperties": false
+        },
+        "openai": {
+          "type": "object",
+          "properties": {
+            "voice": {
+              "type": "string",
+              "default": "alloy"
+            },
+            "model": {
+              "type": "string",
+              "default": "gpt-4o-mini-tts"
+            }
+          },
+          "additionalProperties": false
+        },
+        "elevenlabs": {
+          "type": "object",
+          "properties": {
+            "voiceId": {
+              "type": "string",
+              "default": ""
+            }
+          },
+          "additionalProperties": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "output": {
+      "type": "object",
+      "properties": {
+        "copyFinalTo": {
+          "description": "Folder to copy final.mp4 and subtitles into, relative to this file.",
+          "type": "string",
+          "default": ""
+        }
+      },
+      "additionalProperties": false
+    },
+    "runtime": {
+      "type": "object",
+      "properties": {
+        "folder": {
+          "description": "Where Remotion, Chromium and Piper are installed. Default: <folder>/runtime.",
+          "type": "string",
+          "default": ""
+        },
+        "downloadFfmpeg": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "additionalProperties": false
+    },
+    "git": {
+      "description": "What the generated .gitignore keeps and ignores inside the data folder.",
+      "type": "object",
+      "properties": {
+        "keep": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "config",
+              "storyboards",
+              "state"
+            ]
+          },
+          "default": [
+            "config",
+            "storyboards",
+            "state"
+          ]
+        },
+        "ignore": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": [
+              "media",
+              "auth",
+              "chat",
+              "jobs"
+            ]
+          },
+          "default": [
+            "media",
+            "auth",
+            "chat"
+          ]
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  "additionalProperties": false
+}

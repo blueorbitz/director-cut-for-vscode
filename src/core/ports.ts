@@ -184,3 +184,24 @@ export interface Logger {
   warn(msg: string): void;
   error(msg: string): void;
 }
+
+// ---------------------------------------------------------------- host services the extension supplies
+
+export interface TaskHandle {
+  /** Stops the task or debug session. Safe to call twice. */
+  stop(): Promise<void>;
+}
+
+/** Implemented in src/ui with vscode.tasks and vscode.debug. */
+export interface TaskHost {
+  isTrusted(): boolean;
+  runTask(label: string): Promise<TaskHandle>;
+  startLaunch(name: string): Promise<TaskHandle>;
+}
+
+/** Implemented in src/ui with vscode SecretStorage. */
+export interface SecretStore {
+  get(key: string): Promise<string | undefined>;
+  set(key: string, value: string): Promise<void>;
+  delete(key: string): Promise<void>;
+}

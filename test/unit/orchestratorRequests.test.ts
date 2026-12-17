@@ -1,3 +1,4 @@
+import { waitFor } from '../helpers/waitFor';
 import { promises as fsp } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -159,7 +160,7 @@ describe('Orchestrator: requests', () => {
     h.client.enqueue(fail('quota', 'Limit'));
     await h.store.transition(id, 'building', 'ui');
     orch.start(id);
-    await new Promise((r) => setTimeout(r, 60));
+    await waitFor(() => orch.runView(id).paused === true, 'the paused run');
     expect(orch.runView(id).paused).toBe(true);
     expect((await h.store.get(id)).requests).toHaveLength(1);
     orch.resume(id);

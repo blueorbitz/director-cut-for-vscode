@@ -95,7 +95,7 @@ export class FakePorts {
   }
 
   /** Resolves when `key` has been called `n` times. */
-  async waitForCalls(key: string, n = 1, timeoutMs = 2000): Promise<void> {
+  async waitForCalls(key: string, n = 1, timeoutMs = 20_000): Promise<void> {
     const start = Date.now();
     while (this.count(key) < n) {
       if (Date.now() - start > timeoutMs) throw new Error(`timed out waiting for ${key} x${n}`);

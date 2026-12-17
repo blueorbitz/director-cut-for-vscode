@@ -1,0 +1,60 @@
+{
+  "version": 1,
+  "title": "Decentralize Workload",
+  "mode": "record",
+  "base_url": "",
+  "target_seconds": 60,
+  "scenes": [
+    {
+      "id": "s1",
+      "title": "Title and pitch",
+      "purpose": "Name the product and the one-line idea",
+      "kind": "faux",
+      "seconds": 15.0,
+      "narration_idea": "Decentralize Workload turns Jira into the queue for a fleet of AI coding workers.",
+      "url": "",
+      "goal": "Title and pitch",
+      "steps": [],
+      "duration": 15.0,
+      "annotations": [],
+      "narration": "",
+      "mask_regions": []
+    },
+    {
+      "id": "s2",
+      "title": "Claim a task",
+      "purpose": "Show a worker claiming a task from the board",
+      "kind": "record",
+      "seconds": 30.0,
+      "narration_idea": "One click claims the task and the lease starts.",
+      "url": "http://localhost:3000/board",
+      "goal": "Claim a task",
+      "steps": [
+        { "action": "goto", "target": "http://localhost:3000/board", "value": "", "at": null },
+        { "action": "click", "target": "#claim", "value": "", "at": 1.5 },
+        { "action": "type", "target": "#note", "value": "picked up", "at": null },
+        { "action": "scroll", "target": "", "value": "400", "at": null },
+        { "action": "wait", "target": "", "value": "800", "at": null }
+      ],
+      "duration": 30.0,
+      "annotations": [],
+      "narration": "",
+      "mask_regions": [{ "selector": "#token", "box": null, "style": "blur", "start": 0.0, "end": null }]
+    },
+    {
+      "id": "s3",
+      "title": "Closing card",
+      "purpose": "",
+      "kind": "card",
+      "seconds": 15.0,
+      "narration_idea": "Install it from the Atlassian Marketplace.",
+      "url": "",
+      "goal": "Closing card",
+      "steps": [],
+      "duration": 15.0,
+      "annotations": [],
+      "narration": "",
+      "mask_regions": []
+    }
+  ]
+}

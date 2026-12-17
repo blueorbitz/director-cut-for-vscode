@@ -299,6 +299,154 @@ export function parseBrief(v: unknown, path = 'brief'): Brief {
   return brief;
 }
 
+// ------------------------------------------------------------------ Kiro Crew jobs (R19.2, C-5)
+// The Kiro Crew app writes state.json as {job_id, created_at, brief:{brief, source, options}, scenes:{versions,
+// feedback_queue}, ...} and scenes with narration_idea, goal, purpose and steps {action, target, value}. These readers
+// accept that shape and return the shape of this extension, so a job folder copied from the Kiro app opens as it is.
+
+/** True for a state.json written by the Kiro Crew app (it has job_id, not id). */
+export function isKiroState(v: unknown): boolean {
+  return isObj(v) && typeof v.job_id === 'string' && v.id === undefined;
+}
+
+const KIRO_JOB_STATUS: Record<string, JobStatus> = {
+  created: 'draft',
+  analyzing: 'understanding',
+  storyboarding: 'understanding',
+  awaiting_approval: 'storyboard_review',
+  approved: 'building',
+  capturing: 'building',
+  annotating: 'building',
+  voiceover: 'building',
+  assembling: 'building'
+};
+const KIRO_SCENE_STATUS: Record<string, SceneStatus> = { captured: 'pending', annotated: 'pending', narrated: 'pending', done: 'ready' };
+
+function kiroBrief(raw: unknown): Obj {
+  const b = isObj(raw) ? raw : {};
+  if (!isObj(b.options) && !isObj(b.source) && typeof b.brief !== 'string') {
+    // The first Kiro format: input {mode, url, project_path, guidance}. Keep what carries over.
+    const input = isObj(raw) ? raw : {};
+    const guidance = isObj(input.guidance) ? input.guidance : {};
+    const features = Array.isArray(guidance.features) ? guidance.features.filter((f): f is string => typeof f === 'string') : [];
+    const url = typeof input.url === 'string' ? input.url : '';
+    const folder = typeof input.project_path === 'string' ? input.project_path : '';
+    return {
+      text: features.join('\n') || 'Imported from Kiro Crew.',
+      source: url ? { type: 'url', value: url } : folder ? { type: 'folder', value: folder } : { type: 'none', value: '' },
+      audience: typeof guidance.audience === 'string' ? guidance.audience : '',
+      tone: typeof guidance.tone === 'string' ? guidance.tone : ''
+    };
+  }
+  const opt = isObj(b.options) ? b.options : {};
+  const src = isObj(b.source) ? b.source : {};
+  const text = (s: unknown, d = ''): string => (typeof s === 'string' ? s : d);
+  const length = typeof opt.length_seconds === 'number' ? Math.min(MAX_LENGTH, Math.max(MIN_LENGTH, opt.length_seconds)) : DEFAULT_LENGTH;
+  const brief: Obj = {
+    text: text(b.brief),
+    source: { type: text(src.type, 'none') || 'none', value: text(src.value) },
+    look: LOOKS.includes(opt.visual_style as Look) ? opt.visual_style : 'auto',
+    lengthSeconds: length,
+    audience: text(opt.audience),
+    tone: text(opt.tone),
+    brand: { name: text(opt.brand_name), color: text(opt.brand_color, '#2563eb') || '#2563eb', logo: text(opt.logo) }
+  };
+  // Kiro's dev_url (the running app of a folder source) is the run URL here.
+  if (typeof src.dev_url === 'string' && src.dev_url) brief.run = { mode: 'url', url: src.dev_url };
+  return brief;
+}
+
+/** The Kiro state.json as an object parseJobState reads. Fields with no counterpart (feedback_queue, attempts, final) are dropped. */
+function kiroState(o: Obj): Obj {
+  const status = typeof o.status === 'string' ? (KIRO_JOB_STATUS[o.status] ?? o.status) : 'draft';
+  const scenes: Obj = {};
+  for (const [id, sv] of Object.entries(isObj(o.scenes) ? o.scenes : {})) {
+    const s = isObj(sv) ? sv : {};
+    const st = typeof s.status === 'string' ? (KIRO_SCENE_STATUS[s.status] ?? s.status) : 'pending';
+    const version = typeof s.version === 'number' ? s.version : 0;
+    const out: Obj = { status: st, version };
+    if (st === 'accepted' && version > 0) out.acceptedVersion = version;
+    if (typeof s.error === 'string' && s.error) out.error = s.error;
+    scenes[id] = out;
+  }
+  const brief = kiroBrief(o.brief ?? o.input);
+  const opts = isObj(isObj(o.brief) ? o.brief.options : undefined) ? ((o.brief as Obj).options as Obj) : {};
+  const name = typeof opts.name === 'string' ? opts.name : '';
+  return {
+    schema: SCHEMA_VERSION,
+    id: o.job_id,
+    title: typeof o.title === 'string' && o.title ? o.title : name || o.job_id,
+    status,
+    brief,
+    storyboardVersion: typeof o.storyboard_version === 'number' ? o.storyboard_version : 0,
+    scenes,
+    requests: [],
+    thirdPartyOk: [],
+    createdAt: typeof o.created_at === 'string' ? o.created_at : '',
+    updatedAt: typeof o.updated_at === 'string' ? o.updated_at : '',
+    ...(typeof o.confirmed_storyboard_version === 'number' && o.confirmed_storyboard_version > 0 && typeof o.updated_at === 'string' ? { confirmedAt: o.updated_at } : {}),
+    ...(typeof o.error === 'string' && o.error ? { error: o.error } : {}),
+    counters: { request: 0 }
+  };
+}
+
+/** Kiro request {id: 1, type, scene_id, text, storyboard_version} as this extension's Request. Unknown types are dropped. */
+export function kiroRequests(raw: unknown, at: string): Request[] {
+  if (!Array.isArray(raw)) return [];
+  const out: Request[] = [];
+  for (const r of raw) {
+    if (!isObj(r) || typeof r.type !== 'string' || !(REQUEST_TYPES as readonly string[]).includes(r.type)) continue;
+    const req: Request = {
+      id: `r${typeof r.id === 'number' || typeof r.id === 'string' ? r.id : out.length + 1}`,
+      type: r.type as RequestType,
+      text: typeof r.text === 'string' ? r.text : '',
+      storyboardVersion: typeof r.storyboard_version === 'number' ? r.storyboard_version : 0,
+      at
+    };
+    if (typeof r.scene_id === 'string' && r.scene_id) req.sceneId = r.scene_id;
+    out.push(req);
+  }
+  return out;
+}
+
+function isKiroScene(o: Obj): boolean {
+  return 'narration_idea' in o || 'goal' in o || 'mask_regions' in o || 'duration' in o;
+}
+
+function kiroStep(s: unknown): unknown {
+  if (!isObj(s) || !('target' in s || 'value' in s)) return s;
+  const target = typeof s.target === 'string' ? s.target : '';
+  const value = s.value === undefined || s.value === null ? '' : String(s.value);
+  const num = Number(value);
+  switch (s.action) {
+    case 'goto':
+      return { action: 'goto', url: target };
+    case 'click':
+      return { action: 'click', selector: target };
+    case 'type':
+      return { action: 'type', selector: target, text: value };
+    case 'scroll':
+      return Number.isFinite(num) && value !== '' ? { action: 'scroll', y: num } : { action: 'scroll' };
+    case 'wait':
+      return Number.isFinite(num) && value !== '' ? { action: 'wait', ms: Math.min(120000, Math.max(0, num)) } : { action: 'wait' };
+    default:
+      return s;
+  }
+}
+
+/** A Kiro scene (narration_idea, goal, purpose, duration, steps with target/value) as this extension's scene shape. */
+function kiroScene(o: Obj): Obj {
+  const out: Obj = { ...o };
+  // Here `narration` is the idea the voice-over is written from; Kiro keeps that in narration_idea.
+  if (typeof o.narration_idea === 'string' && o.narration_idea) out.narration = o.narration_idea;
+  if (out.seconds === undefined && typeof o.duration === 'number') out.seconds = o.duration;
+  if (typeof out.seconds === 'number') out.seconds = Math.max(1, out.seconds);
+  if (!out.title && typeof o.goal === 'string') out.title = o.goal;
+  if (typeof o.purpose === 'string' && o.purpose && !o.notes) out.notes = o.purpose;
+  if (Array.isArray(o.steps)) out.steps = o.steps.map(kiroStep);
+  return out;
+}
+
 export function parseStep(v: unknown, path: string): Step {
   const o = obj(v, path);
   const step: Step = { action: oneOf(o, 'action', path, STEP_ACTIONS) };
@@ -321,7 +469,8 @@ export function parseStep(v: unknown, path: string): Step {
 }
 
 export function parseScene(v: unknown, path: string): Scene {
-  const o = obj(v, path);
+  const raw = obj(v, path);
+  const o = isKiroScene(raw) ? kiroScene(raw) : raw;
   const scene: Scene = {
     id: str(o, 'id', path, { required: true, max: 40 }),
     title: str(o, 'title', path, { required: true, max: 200 }),
@@ -393,7 +542,8 @@ export function parseSceneState(v: unknown, path: string): SceneState {
 }
 
 export function parseJobState(v: unknown, path = 'state'): JobState {
-  const o = obj(v, path);
+  const raw = obj(v, path);
+  const o = isKiroState(raw) ? kiroState(raw) : raw;
   const scenesObj = obj(o.scenes ?? {}, `${path}.scenes`);
   const scenes: Record<string, SceneState> = {};
   for (const [k, sv] of Object.entries(scenesObj)) scenes[k] = parseSceneState(sv, `${path}.scenes.${k}`);

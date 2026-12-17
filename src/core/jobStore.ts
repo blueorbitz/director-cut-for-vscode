@@ -12,6 +12,8 @@ import { assertJobId, assertSceneId } from './paths';
 import {
   JOB_STATUSES,
   SCHEMA_VERSION,
+  isKiroState,
+  kiroRequests,
   parseJobState,
   parseScenes,
   parseStoryboard,
@@ -191,11 +193,47 @@ export class JobStore {
   // ------------------------------------------------------------ raw state
 
   private async readState(id: string): Promise<JobState> {
-    return parseJobState(await readJsonFile(this.statePath(id)));
+    const raw = await readJsonFile(this.statePath(id));
+    const state = parseJobState(raw);
+    if (isKiroState(raw)) await this.enrichKiroState(id, state);
+    return state;
+  }
+
+  /** A job folder made by the Kiro Crew app: take the title from its storyboard and its queued requests from requests.json. */
+  private async enrichKiroState(id: string, state: JobState): Promise<void> {
+    try {
+      const sb = (await readJsonFile(this.storyboardPath(id))) as { title?: unknown };
+      if (typeof sb.title === 'string' && sb.title.trim()) state.title = sb.title.trim();
+    } catch {
+      // no storyboard yet: the job id or the video name stays the title
+    }
+    try {
+      state.requests = kiroRequests(await readJsonFile(path.join(this.jobDir(id), 'requests.json')), state.updatedAt);
+      state.counters.request = state.requests.reduce((n, r) => Math.max(n, Number(r.id.slice(1)) || 0), 0);
+    } catch {
+      // none queued
+    }
+  }
+
+  private readonly kiroChecked = new Set<string>();
+
+  /** The first time this extension writes a job made by the Kiro app, keeps the Kiro state.json as state.kiro.json. */
+  private async keepKiroOriginal(id: string): Promise<void> {
+    if (this.kiroChecked.has(id)) return;
+    this.kiroChecked.add(id);
+    try {
+      const raw = await readJsonFile(this.statePath(id));
+      if (!isKiroState(raw)) return;
+      const backup = path.join(this.jobDir(id), 'state.kiro.json');
+      if (!(await pathExists(backup))) await fsp.copyFile(this.statePath(id), backup);
+    } catch {
+      // nothing to keep
+    }
   }
 
   private async writeState(state: JobState): Promise<void> {
     state.updatedAt = this.clock.iso();
+    await this.keepKiroOriginal(state.id);
     await writeJsonAtomic(this.statePath(state.id), state);
   }
 

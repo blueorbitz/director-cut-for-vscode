@@ -141,6 +141,36 @@ describe('scene version selection (selectSceneVersion)', () => {
   });
 });
 
+describe('full New Video form: draft, save brief, Start', () => {
+  it('a draft waits; Start with a saved valid brief writes the storyboard', async () => {
+    const t = boot();
+    autoPilot(t.h.client);
+    const id = await t.svc.createDraft({ title: 'Full form', brief: makeBrief({ text: '', source: { type: 'none', value: '' } }) });
+    await t.svc.whenIdle(id);
+    expect((await t.h.store.get(id)).status).toBe('draft');
+    expect(t.h.client.calls).toHaveLength(0);
+    await expect(t.svc.startUnderstanding(id)).rejects.toThrow('Describe what the video should show');
+    expect((await t.h.store.get(id)).status).toBe('draft');
+
+    await t.svc.saveBrief(id, makeBrief({ text: 'Show the checkout', source: { type: 'none', value: '' } }));
+    expect((await t.h.store.get(id)).status).toBe('draft');
+    await t.svc.startUnderstanding(id);
+    await t.svc.whenIdle(id);
+    const s = await t.h.store.get(id);
+    expect(s.status).toBe('storyboard_review');
+    expect(s.brief.text).toBe('Show the checkout');
+    await expect(t.svc.startUnderstanding(id)).rejects.toThrow('already started');
+  });
+
+  it('Start on a third-party URL source waits for the user to allow it', async () => {
+    const t = boot();
+    const id = await t.svc.createDraft({ title: 'URL', brief: makeBrief({ text: 'Show the site', source: { type: 'url', value: 'https://example.com/' } }) });
+    await t.svc.startUnderstanding(id);
+    expect((await t.h.store.get(id)).status).toBe('awaiting_confirmation');
+    expect(t.events.some((e) => e.kind === 'needUrlConfirm')).toBe(true);
+  });
+});
+
 describe('events the UI waits for', () => {
   async function accepted(t: ReturnType<typeof boot>): Promise<string> {
     autoPilot(t.h.client);

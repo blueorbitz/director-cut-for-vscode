@@ -1,4 +1,4 @@
-﻿// Server-side render tests for every view and key state. No DOM needed.
+// Server-side render tests for every view and key state. No DOM needed.
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, expect, it } from 'vitest';
@@ -126,6 +126,17 @@ describe('brief view (T4.4)', () => {
   });
   it('has a Save brief button', () => {
     expect(has(html, 'Save brief')).toBe(true);
+  });
+  it('a draft shows Start, disabled until the saved brief is valid', () => {
+    expect(btn(html, 'Start').disabled).toBe(true);
+    expect(html).toContain('Fill in the brief and save it first.');
+    const f = FIXTURES['empty-brief'];
+    const ready = render({ ...f.job, brief: { ...f.job.brief, text: 'Show the checkout' } });
+    expect(btn(ready, 'Start').disabled).toBe(false);
+    expect(ready).toContain('Start lets the crew read the brief');
+  });
+  it('a job past draft has no Start button', () => {
+    expect(has(renderFixture('storyboard-review', { step: 'brief' }), 'Start')).toBe(false);
   });
   it('fills the form from the saved brief', () => {
     const filled = renderFixture('storyboard-review', { step: 'brief' });

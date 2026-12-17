@@ -187,6 +187,18 @@ export class FakeJobService implements JobServiceApi {
     return Promise.resolve(j.id);
   }
 
+  createDraft(input: CreateJobInput): Promise<string> {
+    this.rec('createDraft', input);
+    const j = this.addJob({ title: input.title, brief: input.brief, status: 'draft', step: 'brief', storyboardVersion: 0 });
+    this.emit({ jobId: j.id, kind: 'created' });
+    return Promise.resolve(j.id);
+  }
+  startUnderstanding(id: string, opts?: { model?: ChatModel }): Promise<void> {
+    this.rec('startUnderstanding', id, opts?.model);
+    this.set(id, { status: 'understanding' });
+    return Promise.resolve();
+  }
+
   private set(id: string, patch: Partial<FakeJob>, kind: JobEvent['kind'] = 'state'): void {
     Object.assign(this.job(id), patch);
     this.emit({ jobId: id, kind });

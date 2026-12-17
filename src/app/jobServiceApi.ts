@@ -89,6 +89,13 @@ export interface JobServiceApi {
 
   // ---- create and edit (not gates)
   createJob(input: CreateJobInput, opts?: { model?: ChatModel }): Promise<string>;
+  /** Creates a job that stays in `draft` (the full brief form). Nothing runs until startUnderstanding. */
+  createDraft(input: CreateJobInput): Promise<string>;
+  /**
+   * The user pressed Start on a draft: checks the saved brief, then the crew writes the first storyboard
+   * (or the job waits for a third-party URL to be allowed). Not a gate: it only starts reading the brief.
+   */
+  startUnderstanding(id: string, opts?: { model?: ChatModel }): Promise<void>;
   saveBrief(id: string, brief: Brief): Promise<void>;
   saveStoryboard(id: string, scenes: Scene[]): Promise<void>;
   askAi(id: string, text: string, sceneId?: string): Promise<void>;

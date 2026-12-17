@@ -102,6 +102,7 @@ export class WebviewSession implements vscode.Disposable {
         jobId: this.jobId,
         pushState: () => this.pushState(),
         chat: (t) => this.chat(t),
+        ...(this.deps.modelState.current ? { model: this.deps.modelState.current } : {}),
         saveStoryboard: this.extra.saveStoryboard
       },
       raw

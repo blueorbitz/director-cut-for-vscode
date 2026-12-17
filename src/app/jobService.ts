@@ -189,17 +189,36 @@ class JobServiceImpl implements JobService {
     if (!title) throw new JobUserError('Give the video a title.');
     const brief = parseBrief(this.ctx.redactor.redactDeep(input.brief));
     const state = await this.store.create({ title, brief });
-    const id = state.id;
+    await this.leaveDraft(state.id, brief, opts.model);
+    return state.id;
+  }
+
+  async createDraft(input: CreateJobInput): Promise<string> {
+    const title = input.title.trim();
+    if (!title) throw new JobUserError('Give the video a title.');
+    const brief = parseBrief(this.ctx.redactor.redactDeep(input.brief));
+    return (await this.store.create({ title, brief })).id;
+  }
+
+  async startUnderstanding(id: string, opts: { model?: ChatModel } = {}): Promise<void> {
+    const s = await this.store.get(id);
+    if (s.status !== 'draft') throw new JobUserError('The crew has already started on this job.');
+    const brief = parseBrief(s.brief);
+    if (brief.text.trim().length < 3) throw new JobUserError('Describe what the video should show, save the brief, then press Start.');
+    await this.leaveDraft(id, brief, opts.model);
+  }
+
+  /** From draft: wait for a third-party source URL to be allowed, or start the first storyboard. */
+  private async leaveDraft(id: string, brief: Brief, model?: ChatModel): Promise<void> {
     const src = brief.source;
     if (src.type === 'url' && this.needsConfirmation(src.value, brief, [])) {
       await this.store.transition(id, 'awaiting_confirmation', 'orchestrator');
       await setPendingUrl(this.ctx, id, src.value);
       this.ctx.emit(id, 'needUrlConfirm', src.value);
-      return id;
+      return;
     }
     await this.store.transition(id, 'understanding', 'orchestrator');
-    this.understand(id, opts.model);
-    return id;
+    this.understand(id, model);
   }
 
   private needsConfirmation(url: string, brief: Brief, allowed: readonly string[]): boolean {

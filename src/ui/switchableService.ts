@@ -40,6 +40,8 @@ export class SwitchableService implements JobServiceApi {
   sceneFile: JobServiceApi['sceneFile'] = (id, s, v) => this.target.sceneFile(id, s, v);
   getTypeIssues: JobServiceApi['getTypeIssues'] = (id, s) => this.target.getTypeIssues(id, s);
   createJob: JobServiceApi['createJob'] = (i, o) => this.target.createJob(i, o);
+  createDraft: JobServiceApi['createDraft'] = (i) => this.target.createDraft(i);
+  startUnderstanding: JobServiceApi['startUnderstanding'] = (id, o) => this.target.startUnderstanding(id, o);
   saveBrief: JobServiceApi['saveBrief'] = (id, b) => this.target.saveBrief(id, b);
   saveStoryboard: JobServiceApi['saveStoryboard'] = (id, s) => this.target.saveStoryboard(id, s);
   askAi: JobServiceApi['askAi'] = (id, t, s) => this.target.askAi(id, t, s);
@@ -92,6 +94,8 @@ export function unavailableService(reason: string): JobServiceApi {
     sceneFile: fail,
     getTypeIssues: () => Promise.resolve([]),
     createJob: failAsync,
+    createDraft: failAsync,
+    startUnderstanding: failAsync,
     saveBrief: failAsync,
     saveStoryboard: failAsync,
     askAi: failAsync,

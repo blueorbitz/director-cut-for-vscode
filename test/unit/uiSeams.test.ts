@@ -98,6 +98,19 @@ describe('scene version selection through the router and FakeJobService', () => 
   });
 });
 
+describe('startUnderstanding message', () => {
+  it('parses and routes to the service with the picked model', async () => {
+    const fake = new FakeJobService();
+    fake.addJob({ id: 'j1', status: 'draft', step: 'brief' });
+    const model = { id: 'm', vendor: 'v', name: 'M', family: 'f', maxInputTokens: 1, toolCalling: true };
+    const log: Logger = { debug: () => undefined, info: () => undefined, warn: () => undefined, error: () => undefined };
+    const ctx = { api: fake, actions: {} as PanelActions, log, jobId: 'j1', pushState: async () => undefined, chat: async () => undefined, model };
+    expect(await routeViewMessage(ctx, { t: 'startUnderstanding' })).toBe(true);
+    expect(fake.callsOf('startUnderstanding')[0]?.args).toEqual(['j1', model]);
+    expect(fake.jobs.get('j1')?.status).toBe('understanding');
+  });
+});
+
 describe('scene type diagnostics tracker (R11.5)', () => {
   const a = '/jobs/j1/scenes/s1/.building/Scene.tsx';
   const b = '/jobs/j1/scenes/s1/failed/Scene.tsx';

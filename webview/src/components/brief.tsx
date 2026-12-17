@@ -173,6 +173,11 @@ export function BriefView({ job, post, onDraft, initialForm, showErrors }: Brief
   const shown = (k: keyof BriefErrors): string | undefined => (tried ? errors[k] : undefined);
   const set = <K extends keyof BriefForm>(k: K, v: BriefForm[K]) => setForm((f) => ({ ...f, [k]: v }));
   const invalid = Object.keys(errors).length > 0;
+  // A draft job (the full New Video form) starts only when the saved brief is valid and the user presses Start.
+  const draft = job.status === 'draft';
+  const savedValid = Object.keys(validateForm(baseline)).length === 0;
+  const canStart = draft && !dirty && savedValid;
+  const startWhy = dirty ? 'Save the brief first.' : 'Fill in the brief and save it first.';
 
   const save = () => {
     setTried(true);
@@ -305,8 +310,22 @@ export function BriefView({ job, post, onDraft, initialForm, showErrors }: Brief
           </div>
         ) : null}
         <div className="actions">
-          <Btn onClick={save}>Save brief</Btn>
-          <span className="hint">{dirty ? 'You have unsaved changes.' : 'The crew gets the change and updates the storyboard.'}</span>
+          {draft ? (
+            <>
+              <Btn variant={canStart ? 'secondary' : 'primary'} onClick={save}>
+                Save brief
+              </Btn>
+              <Btn disabled={!canStart} title={canStart ? undefined : startWhy} onClick={() => post({ t: 'startUnderstanding' })}>
+                Start
+              </Btn>
+              <span className="hint">{canStart ? 'Start lets the crew read the brief and write a storyboard.' : startWhy}</span>
+            </>
+          ) : (
+            <>
+              <Btn onClick={save}>Save brief</Btn>
+              <span className="hint">{dirty ? 'You have unsaved changes.' : 'The crew gets the change and updates the storyboard.'}</span>
+            </>
+          )}
         </div>
       </form>
     </section>

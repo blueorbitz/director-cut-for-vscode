@@ -1,4 +1,4 @@
-﻿// @vitest-environment jsdom
+// @vitest-environment jsdom
 // Drives the real App in jsdom through a fake vscode api. Every message it posts must pass
 // parseViewMessage, and together the scenarios must cover every ViewToHost type.
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
@@ -11,7 +11,7 @@ import type { Mounted } from '../webview/dom';
 import { FIXTURES, makeJob } from '../webview/fixtures';
 
 const ALL: Record<ViewToHost['t'], true> = {
-  ready: true, setStep: true, saveBrief: true, saveStoryboard: true, askAi: true, keepAiChange: true, undoAiChange: true,
+  ready: true, setStep: true, saveBrief: true, startUnderstanding: true, saveStoryboard: true, askAi: true, keepAiChange: true, undoAiChange: true,
   restoreStoryboard: true, compareStoryboards: true, confirm: true, startBuilding: true, accept: true, unaccept: true,
   feedback: true, rebuild: true, editNarration: true, selectVersion: true, compareVersions: true, openSceneFile: true,
   pause: true, resume: true, cancel: true, finalCut: true, openOutput: true, revealOutput: true, copyOutput: true,
@@ -62,6 +62,19 @@ describe('host handshake', () => {
 });
 
 describe('brief messages', () => {
+  it('a draft with a saved valid brief posts startUnderstanding from Start; unsaved edits keep Start disabled', async () => {
+    const job = { ...FIXTURES['empty-brief'].job, brief: { ...FIXTURES['empty-brief'].job.brief, text: 'Show the checkout' } };
+    const m = await open(job);
+    m.api.clear();
+    await m.click('Start');
+    expect(checked(m)).toEqual([{ t: 'startUnderstanding' }]);
+    m.api.clear();
+    await m.type('What should the video show?', 'Show the checkout, then pay');
+    await m.click('Start');
+    expect(m.api.sent).toEqual([]);
+    expect(m.container.textContent).toContain('Save the brief first.');
+  });
+
   it('does not save an invalid brief and shows inline messages', async () => {
     const m = await open(FIXTURES['empty-brief'].job);
     m.api.clear();

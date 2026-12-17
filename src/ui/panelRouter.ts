@@ -2,6 +2,7 @@
 // dialogs and editors it needs come in through PanelActions, so every route is unit tested.
 // Gate messages (confirm, accept, pause, resume, cancel, finalCut, allowUrl) reach the service only from here,
 // and here is reached only from a webview this extension created (R14).
+import type { ChatModel } from '../agent/modelClient';
 import type { JobServiceApi } from '../app/jobServiceApi';
 import type { Logger } from '../core/ports';
 import { ProtocolError, parseViewMessage, type ViewToHost } from '../shared/protocol';
@@ -32,6 +33,8 @@ export interface RouterContext {
   pushState(): Promise<void>;
   /** Streams a chat turn to the webview. */
   chat(text: string): Promise<void>;
+  /** The model the user picked, if any (passed to the first storyboard run). */
+  model?: ChatModel;
   /** Replaces saveStoryboard (the storyboard editor writes the document instead). */
   saveStoryboard?: (scenes: Parameters<JobServiceApi['saveStoryboard']>[1]) => Promise<void>;
 }
@@ -82,6 +85,8 @@ async function dispatch(ctx: RouterContext, msg: ViewToHost): Promise<void> {
       return api.setStep(jobId, msg.step);
     case 'saveBrief':
       return api.saveBrief(jobId, msg.brief);
+    case 'startUnderstanding':
+      return api.startUnderstanding(jobId, ctx.model ? { model: ctx.model } : undefined);
     case 'saveStoryboard':
       return ctx.saveStoryboard ? ctx.saveStoryboard(msg.scenes) : api.saveStoryboard(jobId, msg.scenes);
     case 'askAi':

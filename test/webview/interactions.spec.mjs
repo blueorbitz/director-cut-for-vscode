@@ -1,7 +1,7 @@
 ﻿// Real clicks and keys in Chromium. Every posted message is validated with parseViewMessage.
 import assert from 'node:assert/strict';
 import { after, before, describe, it } from 'node:test';
-import { openFixture, startHarness } from './support.mjs';
+import { FIXTURES, openFixture, startHarness } from './support.mjs';
 
 let h;
 before(async () => {
@@ -49,6 +49,21 @@ describe('interactions in Chromium', () => {
       assert.equal(msgs[0].t, 'saveBrief');
       assert.equal(msgs[0].brief.lengthSeconds, 120);
       assert.equal(msgs[0].brief.look, 'real');
+    });
+  });
+
+  it('brief: a draft starts only after the brief is saved and valid', async () => {
+    await withFixture('empty-brief', {}, async (p, page) => {
+      const start = page.getByRole('button', { name: 'Start', exact: true });
+      assert.equal(await start.getAttribute('aria-disabled'), 'true');
+      await start.click({ force: true });
+      assert.deepEqual(await p.posted(), []);
+      // The host saved the brief and sends it back.
+      const job = FIXTURES['empty-brief'].job;
+      await p.push({ t: 'state', job: { ...job, brief: { ...job.brief, text: 'Show the checkout' } } });
+      await page.waitForFunction(() => [...document.querySelectorAll('vscode-button')].some((b) => b.textContent.trim() === 'Start' && !b.hasAttribute('disabled')));
+      await start.click();
+      assert.deepEqual(await p.posted(), [{ t: 'startUnderstanding' }]);
     });
   });
 

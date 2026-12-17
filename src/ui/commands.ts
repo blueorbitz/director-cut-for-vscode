@@ -133,9 +133,38 @@ export function registerCommands(d: CommandDeps): vscode.Disposable[] {
     };
   }
 
-  /** The fast path: three prompts. The webview form is the full path (R3). */
+  /** The full path (R3): a draft job with a title, opened on the Brief step. The crew starts when the user presses Start. */
+  async function fullFormFlow(source: Brief['source'], prefill: string, over: Partial<Brief>): Promise<void> {
+    const title = await vscode.window.showInputBox({
+      title: 'New video: title',
+      prompt: 'A short name for the video. You fill in the brief next.',
+      value: (prefill.split('\n')[0] ?? '').slice(0, 80),
+      ignoreFocusOut: true,
+      validateInput: (v) => (v.trim().length === 0 ? 'Give the video a title.' : undefined)
+    });
+    if (title === undefined) return;
+    const brief = briefFrom(over.text ?? prefill, source, over);
+    const id = await api.createDraft({ title: title.trim().slice(0, 80), brief });
+    await d.panels.open(id, 'brief');
+  }
+
+  /** Asks Quick (three prompts) or Full form, then runs it. */
   async function newVideoFlow(source: Brief['source'], prefill = '', over: Partial<Brief> = {}): Promise<void> {
     if (!requireTrust(TRUST_FEATURES.build)) return;
+    const how = await vscode.window.showQuickPick(
+      [
+        { label: 'Quick', description: 'Three questions, the crew starts at once', value: 'quick' as const },
+        { label: 'Full form', description: 'Every brief field in the panel; press Start when ready', value: 'full' as const }
+      ],
+      { title: 'New video', placeHolder: 'How do you want to describe the video?' }
+    );
+    if (!how) return;
+    if (how.value === 'full') return fullFormFlow(source, prefill, over);
+    await quickFlow(source, prefill, over);
+  }
+
+  /** The fast path: three prompts. */
+  async function quickFlow(source: Brief['source'], prefill: string, over: Partial<Brief>): Promise<void> {
     const text = await vscode.window.showInputBox({
       title: 'New video (1 of 3)',
       prompt: 'What should the video show?',

@@ -1,0 +1,3 @@
+#!/bin/sh
+# R22.7: typecheck, lint and unit tests must pass before a commit. Enabled by `npm install` (scripts/install-hooks.mjs).
+exec npm run check

@@ -1,3 +1,4 @@
+import { waitFor } from '../helpers/waitFor';
 import { promises as fsp } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -48,7 +49,7 @@ describe('JobService flow', () => {
     expect(view.steps).toEqual({ brief: 'reached', storyboard: 'current', scenes: 'locked', final: 'locked' });
     expect(view.storyboard?.scenes.map((s) => s.id)).toEqual(['s1', 's2', 's3']);
     expect(view.storyboard?.totalSeconds).toBe(24);
-    expect(view.storyboard?.estimate).toEqual({ modelCalls: 7, recordings: 0, voiceClips: 3 });
+    expect(view.storyboard?.estimate).toEqual({ modelCalls: 14, maxModelCalls: 400, recordings: 0, voiceClips: 3 });
     expect(view).toMatchObject({ canConfirm: true, canStartBuilding: false, canMakeFinalCut: false, storyboardLocked: false, requestsPending: 0 });
     expect(view.run).toMatchObject({ live: false, paused: false, interrupted: false });
 
@@ -188,8 +189,8 @@ describe('JobService flow', () => {
     h.ports.hold('scene.bundleAndStill');
     await a.svc.confirmStoryboard(id);
     await h.ports.waitForCalls('scene.bundleAndStill', 1);
+    // Release and hold in one tick: call 1 already passed its gate, call 2 cannot start before the hold is back.
     h.ports.release('scene.bundleAndStill');
-    await new Promise((r) => setTimeout(r, 30));
     h.ports.hold('scene.bundleAndStill');
     await h.ports.waitForCalls('scene.bundleAndStill', 2);
     // the window dies here: nothing is stopped cleanly, the owner lock stays on disk
@@ -253,7 +254,7 @@ describe('JobService flow', () => {
     t.h.ports.failNext('capture.capture', new PortError('LOGIN_REQUIRED', 'login'));
     const id = await created(t, brief({ run: { mode: 'task', task: 'dev' } }));
     await t.svc.confirmStoryboard(id);
-    await new Promise((r) => setTimeout(r, 200));
+    await waitFor(async () => (await t.svc.getJobView(id, uris)).run.needsSignIn === true, 'the sign-in hold');
     let view = await t.svc.getJobView(id, uris);
     expect(view.run).toMatchObject({ live: true, paused: true, needsSignIn: true });
     await t.svc.signIn(id);
@@ -274,7 +275,7 @@ describe('JobService flow', () => {
     const id = await created(t);
     t.h.client.enqueue(fail('consent', 'Allow the model first'));
     await t.svc.confirmStoryboard(id);
-    await new Promise((r) => setTimeout(r, 150));
+    await waitFor(async () => (await t.svc.getJobView(id, uris)).run.paused === true, 'the paused run');
     const view = await t.svc.getJobView(id, uris);
     expect(view.run.paused).toBe(true);
     expect(t.events.some((e) => e.kind === 'error' && e.message?.includes('permission'))).toBe(true);
@@ -333,7 +334,7 @@ describe('JobService: AI edits in review', () => {
     await expect(t.svc.saveStoryboard(id, sb.scenes.slice(0, 2))).rejects.toThrow('at least 3 scenes');
     t.h.client.enqueue({ kind: 'hang' });
     await t.svc.askAi(id, 'something slow');
-    await new Promise((r) => setTimeout(r, 30));
+    await waitFor(async () => (await t.svc.getJobView(id, uris)).canConfirm === false, 'the AI change to start');
     expect((await t.svc.getJobView(id, uris)).canConfirm).toBe(false);
     await expect(t.svc.confirmStoryboard(id)).rejects.toThrow('being changed');
     await t.svc.cancel(id);
@@ -379,7 +380,7 @@ describe('JobService: chat', () => {
     expect(prompt).toContain('Status: scenes_review');
     expect(prompt).toContain('- s2 "Scene 2" faux 8s: ready v1');
     expect(prompt).toContain('How is it going?');
-    await new Promise((r) => setTimeout(r, 20));
+    await waitFor(async () => (await t.svc.getChat(id)).some((e) => e.kind === 'run' && e.run?.role === 'chat' && e.run.status === 'done'), 'the chat run row');
     const entries = await t.svc.getChat(id);
     expect(entries.map((e) => e.kind)).toEqual(expect.arrayContaining(['user', 'assistant', 'run']));
     const runRows = entries.filter((e) => e.kind === 'run' && e.run?.role === 'chat');
@@ -411,8 +412,9 @@ describe('JobService: chat', () => {
     await t.svc.chatSend(id, 'hello');
     expect((await t.svc.getChat(id)).at(-1)).toMatchObject({ kind: 'note' });
     t.h.client.enqueue({ kind: 'hang' });
+    const callsBefore = t.h.client.calls.length;
     const p = t.svc.chatSend(id, 'again');
-    await new Promise((r) => setTimeout(r, 30));
+    await waitFor(() => t.h.client.calls.length > callsBefore, 'the chat model call');
     t.svc.chatStop(id);
     await p;
     expect((await t.svc.getChat(id)).at(-1)).toMatchObject({ kind: 'note', text: 'Stopped.' });

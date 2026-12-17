@@ -15,11 +15,18 @@ export interface Summary {
 }
 
 export interface Estimate {
-  /** Model calls for the first build, not counting retries. */
+  /** Fewest model requests for the first build: every run sends at least a call and a result. */
   modelCalls: number;
+  /** Most model requests: every run may use the step limit, and each scene may add the type-fix runs (R16.9, C-15). */
+  maxModelCalls: number;
   recordings: number;
   voiceClips: number;
 }
+
+/** shortcut: these mirror agent MAX_STEPS and app MAX_TYPE_FIXES (core cannot import them); a test keeps them equal. */
+export const STEP_LIMIT = 25;
+export const TYPE_FIX_RUNS = 3;
+const MIN_REQUESTS_PER_RUN = 2;
 
 /** Returns every problem with a scene list. Empty means valid. */
 export function validateScenes(scenes: readonly unknown[]): Issue[] {
@@ -55,7 +62,10 @@ export function summarize(scenes: readonly Scene[]): Summary {
 /** Rough cost of a first build: one narration and one scene-code call per scene, plus the director. */
 export function estimate(scenes: readonly Scene[]): Estimate {
   const recordings = scenes.filter((s) => s.kind === 'record').length;
-  return { modelCalls: 1 + scenes.length * 2, recordings, voiceClips: scenes.length };
+  // Runs: one director run, then per scene a voiceover run, a scene-builder run, and a capture run for 'record'.
+  const runs = 1 + scenes.length * 2 + recordings;
+  const maxRuns = runs + scenes.length * TYPE_FIX_RUNS;
+  return { modelCalls: runs * MIN_REQUESTS_PER_RUN, maxModelCalls: maxRuns * STEP_LIMIT, recordings, voiceClips: scenes.length };
 }
 
 // ------------------------------------------------------------------ edits (all return new arrays)

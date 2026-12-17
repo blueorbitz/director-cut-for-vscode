@@ -12,10 +12,11 @@ import { registerAllTools } from '../agent/tools';
 import type { AgentEvent, Fetcher, ToolEnv } from '../agent/tools/env';
 import { defaultFetcher } from '../agent/tools/exploreUrl';
 import { systemClock, type Clock } from '../core/clock';
-import { authStatePathOf, runtimeRootOf, type LoadedConfig } from '../core/config';
+import { authStatePathOf, dataRootOf, runtimeRootOf, type LoadedConfig } from '../core/config';
 import type { JobStore } from '../core/jobStore';
 import type { Logger } from '../core/ports';
 import { Redactor } from '../core/redact';
+import { classifyUrl } from '../core/urlSafety';
 import type { JobEvent, JobServiceDeps, Unsubscribe } from './jobServiceApi';
 import { ChatThread } from './chatThread';
 
@@ -77,6 +78,25 @@ export interface AppContext {
   emit(jobId: string, kind: JobEvent['kind'], message?: string, percent?: number): void;
 }
 
+/**
+ * The run URLs that may skip the third-party confirmation: loopback only (A-26). director-cut.yaml can come from a
+ * cloned repo, so a run.url on another host must be allowed by the user like any other site.
+ */
+export function trustedRunUrls(urls: ReadonlyArray<string | undefined>): string[] {
+  return urls.filter((u): u is string => !!u && classifyUrl(u).kind === 'local');
+}
+
+/** Hosts the user's own config names: the app under test and the sign-in page. Never filled from a model (A-01, A-26). */
+function ownHostsOfConfig(config: LoadedConfig): string[] {
+  return [config.config.run.url, config.config.auth.site].filter((u): u is string => !!u);
+}
+
+/** Paths the tools never read: the sign-in file itself, the auth folder, and the runtime (A-19). */
+function denyDirsOf(config: LoadedConfig, workspaceRoot: string): string[] {
+  const c = config.config;
+  return [authStatePathOf(c, workspaceRoot), path.join(dataRootOf(c, workspaceRoot), 'auth'), runtimeRootOf(c, workspaceRoot)];
+}
+
 export function describeModelError(err: unknown): string {
   if (err instanceof ModelError) {
     switch (err.kind) {
@@ -88,6 +108,8 @@ export function describeModelError(err: unknown): string {
         return `The model provider had a problem. ${err.message}`;
       case 'policy':
         return `The model refused the request. ${err.message}`;
+      case 'contextTooLong':
+        return `The request is longer than the model's context window. Pick a model with a larger window or shorten the brief, then resume. ${err.message}`;
       case 'noModel':
         return err.message;
       case 'noTools':
@@ -123,7 +145,8 @@ export function createAppContext(deps: JobServiceDeps, options: ServiceOptions =
     workspaceRoot: deps.workspaceRoot,
     redactor,
     fetcher: options.fetcher ?? defaultFetcher,
-    denyDirs: [path.dirname(authStatePathOf(deps.config.config, deps.workspaceRoot)), runtimeRootOf(deps.config.config, deps.workspaceRoot)],
+    denyDirs: denyDirsOf(deps.config, deps.workspaceRoot),
+    ownHosts: ownHostsOfConfig(deps.config),
     emit: (e) => {
       if (e.kind === 'needUrlConfirm') emit(e.jobId, 'needUrlConfirm', e.url ?? e.message);
       else if (e.kind === 'aiChange') emit(e.jobId, 'aiChange', e.message);
@@ -164,9 +187,10 @@ export function createAppContext(deps: JobServiceDeps, options: ServiceOptions =
   const setConfig = (next: LoadedConfig): void => {
     current = next;
     // New paths are denied to the tools at once; the old ones stay denied while a job still runs on them.
-    for (const d of [path.dirname(authStatePathOf(next.config, deps.workspaceRoot)), runtimeRootOf(next.config, deps.workspaceRoot)]) {
+    for (const d of denyDirsOf(next, deps.workspaceRoot)) {
       if (!toolEnv.denyDirs.includes(d)) toolEnv.denyDirs.push(d);
     }
+    toolEnv.ownHosts = ownHostsOfConfig(next);
   };
 
   return { deps, store: deps.store, log: deps.log, clock, redactor, picker, registry, runner, toolEnv, chat, bus, options, agentEvents, configOf, freezeConfig, releaseConfig, setConfig, emit };

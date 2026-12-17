@@ -115,7 +115,7 @@ export function StoryboardView({ job, draft, conflict, dispatch, post, showError
         Version {sb.version} by {sb.by === 'user' ? 'you' : 'the crew'} · {scenes.length} scenes · {fmtSeconds(total)}
       </p>
       <p className="estimate" data-testid="estimate">
-        Estimate: {sb.estimate.modelCalls} model calls, {sb.estimate.recordings} recordings, {sb.estimate.voiceClips} voice clips.
+        Estimate: {sb.estimate.modelCalls} to {sb.estimate.maxModelCalls} model requests, {sb.estimate.recordings} recordings, {sb.estimate.voiceClips} voice clips.
       </p>
 
       {conflict ? (

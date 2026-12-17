@@ -58,13 +58,12 @@ export class ChatThread {
 
   /** Writes or updates a run row from the agent runner. */
   async appendRun(row: RunRow): Promise<void> {
-    // RunRow carries the model name once the runner reports it; older rows have none.
-    const model = (row as { model?: unknown }).model;
+    const { model } = row;
     const entry: ChatEntryView = {
       id: row.runId,
       at: this.clock.iso(),
       kind: 'run',
-      run: { role: row.role, status: row.status, label: row.label, ...(row.sceneId ? { sceneId: row.sceneId } : {}), ...(row.detail ? { detail: row.detail } : {}), ...(typeof model === 'string' && model ? { model } : {}) }
+      run: { role: row.role, status: row.status, label: row.label, ...(row.sceneId ? { sceneId: row.sceneId } : {}), ...(row.detail ? { detail: row.detail } : {}), ...(model ? { model } : {}) }
     };
     await this.store.appendLog(row.jobId, 'chat.jsonl', entry);
     this.onChange(row.jobId);

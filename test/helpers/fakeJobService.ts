@@ -150,7 +150,7 @@ export class FakeJobService implements JobServiceApi {
         summary: 'First draft',
         scenes,
         totalSeconds: scenes.reduce((a, s) => a + s.seconds, 0),
-        estimate: { modelCalls: 3, recordings: 1, voiceClips: 3 }
+        estimate: { modelCalls: 3, maxModelCalls: 50, recordings: 1, voiceClips: 3 }
       },
       versions: [{ version: j.storyboardVersion, by: 'crew', at: '2026-01-01T00:00:00.000Z', summary: 'First draft' }],
       run: { live: false, paused: j.status === 'paused', interrupted: j.interrupted },

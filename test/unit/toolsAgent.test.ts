@@ -380,6 +380,53 @@ describe('storyboard tools', () => {
     expect(state.requests).toMatchObject([{ type: 'feedback', sceneId: 's1', text: 'bigger title' }]);
     expect(t.events.at(-1)?.kind).toBe('queued');
   });
+
+  it('queue_edit is refused while rendering and when done (B-12c)', async () => {
+    const t = await setup();
+    await inReview(t);
+    for (const status of ['rendering', 'done'] as const) {
+      const real = t.store.get.bind(t.store);
+      t.store.get = async (id: string) => ({ ...(await real(id)), status });
+      const r = await t.call('chat', 'queue_edit', { type: 'ai', text: 'change it' });
+      t.store.get = real;
+      expect(r.text).toContain(`cannot be used while the job is ${status}`);
+    }
+    expect((await t.store.get(t.jobId)).requests).toEqual([]);
+  });
+
+  it('two AI saves in one request keep the first fromVersion, so Undo reverts both (B-8)', async () => {
+    const t = await setup();
+    await inReview(t);
+    await t.call('director', 'edit_storyboard', { storyboardVersion: 1, ops: [{ op: 'update', sceneId: 's1', fields: { seconds: 7 } }] });
+    await t.call('director', 'edit_storyboard', { storyboardVersion: 2, ops: [{ op: 'update', sceneId: 's2', fields: { seconds: 8 } }] });
+    const marker = JSON.parse(await fsp.readFile(path.join(t.store.jobDir(t.jobId), 'ai-change.json'), 'utf8'));
+    expect(marker).toEqual({ fromVersion: 1, toVersion: 3 });
+    // a user save in between starts a new marker
+    await t.store.saveStoryboard(t.jobId, makeScenes(3), 'user');
+    await t.call('director', 'edit_storyboard', { storyboardVersion: 4, ops: [{ op: 'update', sceneId: 's1', fields: { seconds: 9 } }] });
+    expect(JSON.parse(await fsp.readFile(path.join(t.store.jobDir(t.jobId), 'ai-change.json'), 'utf8'))).toEqual({ fromVersion: 4, toVersion: 5 });
+  });
+
+  it('edit_storyboard and save_storyboard do not overwrite a save made in between (B-17)', async () => {
+    const t = await setup();
+    await inReview(t);
+    const real = t.store.saveStoryboard.bind(t.store);
+    let raced = false;
+    t.store.saveStoryboard = async (...args: Parameters<typeof real>) => {
+      if (!raced) {
+        raced = true;
+        await real(args[0], makeScenes(3), 'user', 'user edit');
+      }
+      return real(...args);
+    };
+    const r = await t.call('director', 'edit_storyboard', { storyboardVersion: 1, ops: [{ op: 'update', sceneId: 's1', fields: { seconds: 7 } }] });
+    expect(r.text).toContain('The storyboard changed');
+    expect((await t.store.get(t.jobId)).storyboardVersion).toBe(2);
+    raced = false;
+    const s = await t.call('director', 'save_storyboard', { scenes: makeScenes(4) });
+    expect(s.text).toContain('The storyboard changed');
+    expect((await t.store.get(t.jobId)).storyboardVersion).toBe(3);
+  });
 });
 
 describe('scene tools and scan', () => {

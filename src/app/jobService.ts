@@ -13,7 +13,7 @@ import { FAILED_DIR, TYPECHECK_FILE, type LastTypecheck, type TypecheckRecord } 
 import { parseBrief, parseScenes, type Brief, type Scene } from '../core/schemas';
 import type { SignInHandle } from '../core/ports';
 import type { ChatEntryView, JobView } from '../shared/protocol';
-import { createAppContext, describeModelError, runRole, type AppContext, type ServiceOptions } from './appContext';
+import { createAppContext, describeModelError, runRole, trustedRunUrls, type AppContext, type ServiceOptions } from './appContext';
 import { AI_CHANGE_FILE } from '../agent/tools/storyboardTools';
 import type { SaveStoryboardResult } from '../core/jobStore';
 import { clearPendingUrl, readPendingUrl, runAiRequest, runUnderstanding, setPendingUrl } from './director';
@@ -254,7 +254,7 @@ class JobServiceImpl implements JobService {
   }
 
   private needsConfirmation(url: string, brief: Brief, allowed: readonly string[], id = ''): boolean {
-    const own = [brief.run?.url, this.ctx.configOf(id).config.run.url].filter((x): x is string => !!x);
+    const own = trustedRunUrls([brief.run?.url, this.ctx.configOf(id).config.run.url]);
     const c = classifyUrl(url, own);
     return c.needsConfirmation && !allowed.includes(c.host);
   }

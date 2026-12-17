@@ -412,7 +412,7 @@ auth: { enabled: false, site: "", storage: ".director-cut/auth/state.json" }
 voice: { provider: piper|openai|elevenlabs|none, piper: { model: "" } }
 output: { copyFinalTo: "" }
 runtime: { folder: .director-cut/runtime, downloadFfmpeg: false }
-git: { keep: [config, storyboards, state], ignore: [media, auth] }
+git: { ignore: [media, auth] }
 ```
 
 ## 11. Security (R20, R14, R18.7)

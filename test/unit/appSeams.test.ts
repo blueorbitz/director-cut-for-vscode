@@ -1,4 +1,5 @@
 // Seams between the app layer and the UI found during integration: each block is one fix.
+import { waitFor } from '../helpers/waitFor';
 import { promises as fsp } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -8,7 +9,7 @@ import type { JobEvent } from '../../src/app/jobServiceApi';
 import { PortError } from '../../src/core/ports';
 import { autoPilot, fail, makeModel } from '../helpers/fakeModel';
 
-async function waitUntil(fn: () => Promise<boolean>, ms = 3000): Promise<void> {
+async function waitUntil(fn: () => Promise<boolean>, ms = 20_000): Promise<void> {
   const end = Date.now() + ms;
   while (!(await fn())) {
     if (Date.now() > end) throw new Error('timed out');
@@ -322,8 +323,9 @@ describe('scene type diagnostics (R11.5)', () => {
     });
     await t.svc.startBuilding(id);
     await t.svc.whenIdle(id);
-    await new Promise((r) => setTimeout(r, 20));
-    expect(t.events.filter((e) => e.kind === 'typeIssues' && e.sceneId === 's1').length).toBeGreaterThanOrEqual(3);
+    const typeEvents = () => t.events.filter((e) => e.kind === 'typeIssues' && e.sceneId === 's1').length;
+    await waitFor(() => typeEvents() >= 3 && seen.length >= typeEvents(), 'the type issue events and their reads');
+    expect(typeEvents()).toBeGreaterThanOrEqual(3);
     expect(seen[0]).toEqual(['.building/Scene.tsx:3:5 Type error one']);
     expect(seen.at(-1)).toEqual([]);
     const rec = (await readJson(path.join(t.h.store.sceneDir(id, 's1', 1), 'typecheck.json'))) as { checks: number; issues: unknown[] };

@@ -12,8 +12,9 @@ import { buildStack } from '../../src/ui/composition';
 import { outsidePathLines, refreshGitignores, ROOT_BLOCK_END, ROOT_BLOCK_START, withAuthIgnored, writeRootGitignore } from '../../src/ui/rootGitignore';
 import { parseRoleOverrides } from '../../src/ui/roleOverrides';
 import { pickTaskByLabel } from '../../src/ui/taskPick';
-import { isEnvFileName, loadStoredApiKeys, loadWorkspaceSecrets } from '../../src/ui/workspaceSecrets';
+import { isEnvFileName, loadStoredApiKeys, loadWorkspaceSecrets, refreshSecrets } from '../../src/ui/workspaceSecrets';
 import { FakeJobService } from '../helpers/fakeJobService';
+import { makeBrief } from '../helpers/fixtures';
 import { FakeModelClient } from '../helpers/fakeModel';
 import { FakePorts } from '../helpers/fakePorts';
 import { makeTempDir } from '../helpers/tmp';
@@ -33,7 +34,7 @@ function yaml(text: string): LoadedConfig {
   return loaded;
 }
 
-async function stack(over: { root?: string; trusted?: boolean; loaded?: LoadedConfig; secrets?: SecretStore; tools?: { ffmpegPath?: string; piperPath?: string }; redactor?: Redactor } = {}) {
+async function stack(over: { root?: string; trusted?: boolean; loaded?: LoadedConfig; secrets?: SecretStore; tools?: { ffmpegPath?: string; ffprobePath?: string; piperPath?: string }; redactor?: Redactor } = {}) {
   const root = over.root ?? makeTempDir('dc-comp-');
   let infra: InfraOptions | undefined;
   let deps: JobServiceDeps | undefined;
@@ -71,6 +72,9 @@ describe('tool paths from the settings (D-6)', () => {
     expect(a.infra().ffmpegPath).toBe('C:\\tools\\ffmpeg.exe');
     expect(a.infra().piperPath).toBe('D:\\piper\\piper.exe');
     a.s.dispose();
+    const c = await stack({ tools: { ffprobePath: 'C:\\tools\\ffprobe.exe' } });
+    expect(c.infra().ffprobePath).toBe('C:\\tools\\ffprobe.exe');
+    c.s.dispose();
     const b = await stack({ tools: {} });
     expect('ffmpegPath' in b.infra()).toBe(false);
     expect('piperPath' in b.infra()).toBe(false);
@@ -182,6 +186,19 @@ describe('secrets loaded at start-up (A-11)', () => {
     expect(await loadWorkspaceSecrets(path.join(root, 'missing'))).toEqual([]);
   });
 
+  it('refreshSecrets masks nested .env values and both stored keys, and picks up a changed file (A-11)', async () => {
+    const root = makeTempDir('dc-refresh-');
+    await fsp.mkdir(path.join(root, 'api'));
+    await fsp.writeFile(path.join(root, 'api', '.env'), 'TOKEN=first-secret-value-1\n');
+    const redactor = new Redactor();
+    const secrets = memorySecrets({ openai: 'sk-openai-key-123456', elevenlabs: 'eleven-key-7890123' });
+    await refreshSecrets({ root, redactor, secrets, trusted: true });
+    for (const v of ['first-secret-value-1', 'sk-openai-key-123456', 'eleven-key-7890123']) expect(redactor.redact(`x ${v} y`)).not.toContain(v);
+    await fsp.writeFile(path.join(root, 'api', '.env'), 'TOKEN=second-secret-value-2\n');
+    await refreshSecrets({ root, redactor, secrets, trusted: false });
+    expect(redactor.redact('x second-secret-value-2 y')).not.toContain('second-secret-value-2');
+  });
+
   it('a secret store that throws costs a warning, not the other key', async () => {
     const secrets: SecretStore = {
       get: async (k) => {
@@ -192,6 +209,22 @@ describe('secrets loaded at start-up (A-11)', () => {
       delete: async () => undefined
     };
     expect(await loadStoredApiKeys(secrets)).toEqual(['eleven-labs-key-123']);
+  });
+});
+
+describe('a bad director-cut.yaml (D-18, R2.5)', () => {
+  it('does not throw out of buildStack: jobs stay readable, nothing that starts work runs, the reason is returned', async () => {
+    const bad = parseConfigText('folder: .director-cut\ndefaults:\n  lengthSeconds: not-a-number\n', '/ws');
+    expect(bad.hasErrors).toBe(true);
+    const a = await stack({ loaded: bad });
+    expect(a.s.configError).toMatch(/director-cut\.yaml has errors \(line \d+: /);
+    await expect(a.s.service.listJobs()).resolves.toBeDefined();
+    await expect(a.s.service.createJob({ title: 'x', brief: makeBrief() })).rejects.toThrow(/director-cut\.yaml has errors/);
+    expect(a.deps().config.hasErrors).toBe(false);
+    a.s.dispose();
+    const ok = await stack();
+    expect(ok.s.configError).toBeUndefined();
+    ok.s.dispose();
   });
 });
 

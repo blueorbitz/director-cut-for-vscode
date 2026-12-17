@@ -46,6 +46,21 @@ async function installFakeRuntime(opts: SetupServiceOptions, withBrowser = true)
 
 const byId = (items: SetupItem[], id: string): SetupItem => items.find((i) => i.id === id)!;
 
+describe('ffprobePath (D-6)', () => {
+  it('names the configured ffprobe next to ffmpeg, and warns when the setting points nowhere', async () => {
+    const dir = makeTempDir('dc-tools-');
+    const ffmpeg = path.join(dir, 'ffmpeg.exe');
+    const ffprobe = path.join(dir, 'ffprobe.exe');
+    writeFileSync(ffmpeg, '');
+    writeFileSync(ffprobe, '');
+    const ok = await make({ ffmpegPath: ffmpeg, ffprobePath: ffprobe }).svc.check();
+    expect(byId(ok.items, 'ffmpeg')).toMatchObject({ state: 'pass', detail: `${ffmpeg} (ffprobe: ${ffprobe})` });
+    const missing = await make({ ffmpegPath: ffmpeg, ffprobePath: path.join(dir, 'nope.exe') }).svc.check();
+    expect(byId(missing.items, 'ffmpeg').state).toBe('warn');
+    expect(byId(missing.items, 'ffmpeg').detail).toContain('directorsCut.ffprobePath');
+  });
+});
+
 describe('SetupService.check', () => {
   it('lists all eight items and is not ready without the runtime', async () => {
     const { svc } = make();

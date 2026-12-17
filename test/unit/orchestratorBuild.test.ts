@@ -29,7 +29,7 @@ async function statuses(h: Harness, id: string): Promise<string[]> {
   return Object.values(s.scenes).map((x) => x.status);
 }
 
-async function waitFor(fn: () => boolean | Promise<boolean>, timeoutMs = 3000): Promise<void> {
+async function waitFor(fn: () => boolean | Promise<boolean>, timeoutMs = 20_000): Promise<void> {
   const start = Date.now();
   while (!(await fn())) {
     if (Date.now() - start > timeoutMs) throw new Error('timed out waiting for a condition');

@@ -30,6 +30,8 @@ export interface InfraOptions {
   nodePath?: string;
   /** From the setting directorsCut.ffmpegPath. */
   ffmpegPath?: string;
+  /** From the setting directorsCut.ffprobePath. */
+  ffprobePath?: string;
   /** From the setting directorsCut.voice.piperPath. */
   piperPath?: string;
 }
@@ -86,6 +88,7 @@ export function createInfra(opts: InfraOptions): Ports {
       log: opts.log,
       ...(opts.nodePath ? { nodePath: opts.nodePath } : {}),
       ...(opts.ffmpegPath ? { ffmpegPath: opts.ffmpegPath } : {}),
+      ...(opts.ffprobePath ? { ffprobePath: opts.ffprobePath } : {}),
       ...(opts.piperPath ? { piperPath: opts.piperPath } : {})
     })
   };

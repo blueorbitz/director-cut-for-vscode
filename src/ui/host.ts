@@ -21,7 +21,7 @@ import { SetupView } from './setupView';
 import { StatusBar } from './statusBar';
 import { STORYBOARD_EDITOR_TYPE, StoryboardEditorProvider } from './storyboardEditor';
 import { SwitchableService, unavailableService } from './switchableService';
-import { isTrusted } from './trust';
+import { isTrusted, requireTrust } from './trust';
 import { pickWorkspaceFolder, forgetWorkspaceFolder } from './workspaceFolder';
 import { TypeDiagnostics } from './typeDiagnostics';
 import { roleOverridesReader } from './roleOverrides';
@@ -91,7 +91,7 @@ export async function activateHost(context: vscode.ExtensionContext, factories: 
     unavailableReason: () => reason
   });
 
-  const chatParticipant = registerChatParticipant({ api: switchable, log, modelState, selectedJobId: () => tree.selectedJobId });
+  const chatParticipant = registerChatParticipant({ api: switchable, log, modelState, isTrusted, selectedJobId: () => tree.selectedJobId });
 
   context.subscriptions.push(
     modelState,
@@ -155,7 +155,11 @@ export async function activateHost(context: vscode.ExtensionContext, factories: 
         taskHost: taskHost(),
         isTrusted,
         pickModelUi,
-        roleOverrides
+        roleOverrides,
+        onBlocked: (b) => {
+          if (b.kind === 'untrusted') requireTrust(b.feature);
+          else void vscode.window.showWarningMessage(b.message, 'Check Setup').then((pick) => (pick ? vscode.commands.executeCommand('directorsCut.checkSetup') : undefined));
+        }
       });
       reason = undefined;
       lastNotified = undefined;

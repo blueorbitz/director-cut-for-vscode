@@ -17,6 +17,7 @@ import type { JobsTree } from './jobsTree';
 import { canCancel, canPause, canResume, STATUS_TEXT, versionFile } from './jobsTreeModel';
 import type { ModelState } from './modelState';
 import type { SetupView } from './setupView';
+import { BlockedError } from './serviceGuard';
 import { requireTrust, TRUST_FEATURES } from './trust';
 import { API_KEY_CHOICES, saveApiKey } from './apiKeys';
 
@@ -70,7 +71,7 @@ export function registerCommands(d: CommandDeps): vscode.Disposable[] {
         } catch (err) {
           const text = err instanceof Error ? err.message : String(err);
           d.log.error(`${id} failed: ${text}`);
-          void vscode.window.showErrorMessage(text);
+          if (!(err instanceof BlockedError && err.reported)) void vscode.window.showErrorMessage(text);
           return undefined;
         }
       })

@@ -38,6 +38,10 @@ export class Actions implements PanelActions {
     void show(text);
   }
 
+  requireTrust(feature: string): boolean {
+    return requireTrust(feature);
+  }
+
   async confirmThirdParty(_jobId: string, url: string): Promise<boolean> {
     const yes = 'Allow this URL';
     const pick = await vscode.window.showWarningMessage(

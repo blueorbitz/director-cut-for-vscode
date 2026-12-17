@@ -14,6 +14,7 @@ import { harvestEnvSecrets, type Redactor } from '../core/redact';
 import type { ChatModel } from '../agent/modelClient';
 import type { ModelRef, Role } from '../agent/modelPicker';
 import type { InfraOptions } from '../infra';
+import { guardService, type Blocked } from './serviceGuard';
 
 export interface Factories {
   createInfra(opts: InfraOptions): Ports;
@@ -35,6 +36,8 @@ export interface StackInput {
   pickModelUi: (models: ChatModel[]) => Promise<ChatModel | undefined>;
   /** Per-role models from the setting directorsCut.model.roleOverrides, read on every run (R16.6). */
   roleOverrides?: () => Partial<Record<Role, ModelRef>>;
+  /** Shows why a call did not start (untrusted workspace, failed setup check). Without it the thrown BlockedError carries the text. */
+  onBlocked?: (blocked: Blocked) => void;
 }
 
 export interface Stack {
@@ -100,7 +103,7 @@ export async function buildStack(input: StackInput): Promise<Stack> {
     isTrusted: input.isTrusted
   });
   const modelClient = factories.createModelClient();
-  const service = factories.createJobService({
+  const rawService = factories.createJobService({
     store,
     config: loaded,
     workspaceRoot,
@@ -111,6 +114,14 @@ export async function buildStack(input: StackInput): Promise<Stack> {
     log: input.log,
     secrets,
     ...(input.roleOverrides ? { roleOverrides: input.roleOverrides } : {})
+  });
+
+  // One guard for every entry point (commands, panel, chat): Workspace Trust and the setup preflight (A-06, A-07).
+  const service = guardService(rawService, {
+    isTrusted: input.isTrusted,
+    setup: () => ports.setup,
+    log: input.log,
+    ...(input.onBlocked ? { onBlocked: input.onBlocked } : {})
   });
 
   // Frozen copy: each job keeps the config it was created with, whatever happens to director-cut.yaml later (R2).
@@ -128,7 +139,7 @@ export async function buildStack(input: StackInput): Promise<Stack> {
     dataRoot,
     dispose: () => {
       offStore();
-      service.dispose();
+      rawService.dispose();
     }
   };
 }

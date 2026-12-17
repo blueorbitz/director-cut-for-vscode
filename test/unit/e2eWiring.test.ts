@@ -3,6 +3,8 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { createAppContext, trustedRunUrls } from '../../src/app/appContext';
 import { needsThirdPartyConfirmation } from '../../src/app/director';
+import { createJobService } from '../../src/app/jobService';
+import { fauxScenes, jobBuilding } from '../helpers/appHarness';
 import { authStatePathOf, dataRootOf, runtimeRootOf } from '../../src/core/config';
 import { makeHarness } from '../helpers/appHarness';
 
@@ -46,5 +48,22 @@ describe('run.url is trusted only on loopback (A-26)', () => {
   it('a non-loopback run.url still needs confirmation in the director', () => {
     expect(needsThirdPartyConfirmation('https://evil.example.org/', [], 'https://evil.example.org')).toBe(true);
     expect(needsThirdPartyConfirmation('http://localhost:5173/', [], 'http://localhost:5173')).toBe(false);
+  });
+});
+
+describe('sign-in handles (A-15)', () => {
+  it('a second signIn cancels the first browser, and dispose cancels the last one', async () => {
+    const h = makeHarness({ config: (c) => void (c.config.auth.site = 'http://localhost:3000/login') });
+    const svc = createJobService(h.deps, h.options);
+    const id = await jobBuilding(h, fauxScenes(3));
+    const count = (key: string) => h.ports.calls.filter((c) => c.key === key).length;
+    await svc.signIn(id);
+    expect(count('auth.cancel')).toBe(0);
+    await svc.signIn(id);
+    expect(count('auth.signIn')).toBe(2);
+    expect(count('auth.cancel')).toBe(1);
+    svc.dispose();
+    await new Promise((r) => setImmediate(r));
+    expect(count('auth.cancel')).toBe(2);
   });
 });

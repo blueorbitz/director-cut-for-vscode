@@ -135,6 +135,20 @@ describe('brief view (T4.4)', () => {
     expect(btn(ready, 'Start').disabled).toBe(false);
     expect(ready).toContain('Start lets the crew read the brief');
   });
+  it('a held run shows its reason with the right button: Resume for a model error, Allow for a URL, Sign in for a login', () => {
+    const model = renderFixture('held-model-error');
+    expect(model).toContain('The crew is waiting for you.');
+    expect(model).toContain('quota or rate limit');
+    expect(has(model, 'Resume')).toBe(true);
+    expect(has(model, 'Sign in')).toBe(false);
+    const url = renderFixture('held-url');
+    expect(url).toContain('https://pay.example.com/checkout');
+    expect(has(url, 'Allow')).toBe(true);
+    expect(url).not.toContain('The crew is waiting for you.');
+    const login = renderFixture('needs-sign-in');
+    expect(has(login, 'Sign in')).toBe(true);
+    expect(login).not.toContain('The crew is waiting for you.');
+  });
   it('a job past draft has no Start button', () => {
     expect(has(renderFixture('storyboard-review', { step: 'brief' }), 'Start')).toBe(false);
   });

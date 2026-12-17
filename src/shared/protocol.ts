@@ -65,6 +65,11 @@ export interface RunView {
   needsSignIn?: boolean;
   /** Third-party URL waiting for the user to allow it. */
   needsUrlConfirm?: string;
+  /**
+   * Why the run is held while the job stays 'building' (a login, a URL to allow, a model error). With
+   * neither needsSignIn nor needsUrlConfirm set, the user fixes the cause and presses Resume.
+   */
+  holdReason?: string;
 }
 
 export interface JobView {

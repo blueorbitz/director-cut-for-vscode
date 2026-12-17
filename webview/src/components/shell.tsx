@@ -111,6 +111,15 @@ export function Banners({ job, post }: { job: JobView; post: Post }) {
           <Btn onClick={() => post({ t: 'allowUrl' })}>Allow</Btn>
         </div>
       ) : null}
+      {run.holdReason && !run.needsSignIn && !run.needsUrlConfirm ? (
+        <div className="banner banner-warn" role="alert">
+          <Icon name="debug-pause" />
+          <div className="banner-text">
+            <strong>The crew is waiting for you.</strong> {run.holdReason}
+          </div>
+          <Btn onClick={() => post({ t: 'resume' })}>Resume</Btn>
+        </div>
+      ) : null}
       {job.status === 'building' && !run.live ? (
         <div className="banner banner-info">
           <Icon name="debug-start" />

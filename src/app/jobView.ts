@@ -133,6 +133,7 @@ export async function buildJobView(ctx: AppContext, id: string, uris: UriMapper,
     ...(inputs.orch.label ? { label: inputs.orch.label } : {}),
     ...(inputs.orch.progress !== undefined ? { progress: inputs.orch.progress } : {}),
     ...(inputs.orch.needsSignIn ? { needsSignIn: true } : {}),
+    ...(inputs.orch.holdMessage ? { holdReason: ctx.redactor.redact(inputs.orch.holdMessage) } : {}),
     ...(pendingUrl ? { needsUrlConfirm: pendingUrl } : {})
   };
 

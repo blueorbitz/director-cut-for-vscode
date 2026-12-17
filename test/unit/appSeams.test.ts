@@ -6,7 +6,15 @@ import { createJobService } from '../../src/app/jobService';
 import type { JobService } from '../../src/app/jobService';
 import type { JobEvent } from '../../src/app/jobServiceApi';
 import { PortError } from '../../src/core/ports';
-import { autoPilot, makeModel } from '../helpers/fakeModel';
+import { autoPilot, fail, makeModel } from '../helpers/fakeModel';
+
+async function waitUntil(fn: () => Promise<boolean>, ms = 3000): Promise<void> {
+  const end = Date.now() + ms;
+  while (!(await fn())) {
+    if (Date.now() > end) throw new Error('timed out');
+    await new Promise((r) => setTimeout(r, 10));
+  }
+}
 import { makeBrief } from '../helpers/fixtures';
 import { fauxScenes, jobBuilding, jobInReview, makeHarness } from '../helpers/appHarness';
 import type { Scene } from '../../src/core/schemas';
@@ -168,6 +176,45 @@ describe('full New Video form: draft, save brief, Start', () => {
     await t.svc.startUnderstanding(id);
     expect((await t.h.store.get(id)).status).toBe('awaiting_confirmation');
     expect(t.events.some((e) => e.kind === 'needUrlConfirm')).toBe(true);
+  });
+});
+
+describe("a held run stays 'building' and tells the view why (RunView.holdReason)", () => {
+  const uris = { toWebviewUri: (p: string) => p };
+
+  it('a model error: paused with the reason, no sign-in or URL flag; resume clears it', async () => {
+    const t = boot();
+    autoPilot(t.h.client);
+    const id = await jobBuilding(t.h, fauxScenes(3));
+    t.h.client.enqueue(fail('quota', 'Too many requests.'));
+    await t.svc.startBuilding(id);
+    await waitUntil(async () => (await t.svc.getJobView(id, uris)).run.holdReason !== undefined);
+    const view = await t.svc.getJobView(id, uris);
+    expect(view.status).toBe('building');
+    expect(view.run).toMatchObject({ live: true, paused: true });
+    expect(view.run.holdReason).toContain('quota or rate limit');
+    expect(view.run.needsSignIn).toBeUndefined();
+    expect(view.run.needsUrlConfirm).toBeUndefined();
+    await t.svc.resume(id);
+    await t.svc.whenIdle(id);
+    const after = await t.svc.getJobView(id, uris);
+    expect(after.status).toBe('scenes_review');
+    expect(after.run.holdReason).toBeUndefined();
+  });
+
+  it('a login: needsSignIn with the reason', async () => {
+    const t = boot();
+    autoPilot(t.h.client);
+    const rec: Scene = { id: 'r1', title: 'Rec', kind: 'record', seconds: 8, narration: 'x', url: 'http://localhost:3000/' };
+    const id = await jobBuilding(t.h, [rec, ...fauxScenes(2).map((s, i) => ({ ...s, id: `f${i}` }))], makeBrief({ source: { type: 'none', value: '' }, run: { mode: 'url', url: 'http://localhost:3000/' } }));
+    t.h.ports.failNext('capture.capture', new PortError('LOGIN_REQUIRED', 'login page'));
+    await t.svc.startBuilding(id);
+    await waitUntil(async () => (await t.svc.getJobView(id, uris)).run.needsSignIn === true);
+    const view = await t.svc.getJobView(id, uris);
+    expect(view.status).toBe('building');
+    expect(view.run.holdReason).toContain('Sign in');
+    await t.svc.cancel(id);
+    await t.svc.whenIdle(id);
   });
 });
 

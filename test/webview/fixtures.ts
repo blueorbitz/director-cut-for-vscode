@@ -203,6 +203,36 @@ const needsSignIn = withScenes(
   buildingScenes
 );
 
+/** The orchestrator holds the run (status stays building) because the model failed: reason plus Resume. */
+const heldModelError = withScenes(
+  makeJob({
+    status: 'building',
+    step: 'scenes',
+    steps: { brief: 'reached', storyboard: 'reached', scenes: 'current', final: 'locked' },
+    run: {
+      live: true,
+      paused: true,
+      interrupted: false,
+      sceneId: 's3',
+      holdReason: "The model's quota or rate limit was reached. Wait, or pick another model, then resume."
+    },
+    canConfirm: false
+  }),
+  buildingScenes
+);
+
+/** The run waits for a third-party URL the crew wants to record. */
+const heldUrl = withScenes(
+  makeJob({
+    status: 'building',
+    step: 'scenes',
+    steps: { brief: 'reached', storyboard: 'reached', scenes: 'current', final: 'locked' },
+    run: { live: true, paused: true, interrupted: false, sceneId: 's3', needsUrlConfirm: 'https://pay.example.com/checkout', holdReason: 'Allow pay.example.com before recording.' },
+    canConfirm: false
+  }),
+  buildingScenes
+);
+
 export type FixtureName =
   | 'empty-brief'
   | 'storyboard-review'
@@ -212,7 +242,9 @@ export type FixtureName =
   | 'scene-failed'
   | 'final-cut-done'
   | 'interrupted'
-  | 'needs-sign-in';
+  | 'needs-sign-in'
+  | 'held-model-error'
+  | 'held-url';
 
 export const FIXTURES: Record<FixtureName, Fixture> = {
   'empty-brief': { job: emptyBrief },
@@ -223,7 +255,9 @@ export const FIXTURES: Record<FixtureName, Fixture> = {
   'scene-failed': { job: sceneFailed },
   'final-cut-done': { job: finalCutDone },
   interrupted: { job: interrupted },
-  'needs-sign-in': { job: needsSignIn }
+  'needs-sign-in': { job: needsSignIn },
+  'held-model-error': { job: heldModelError },
+  'held-url': { job: heldUrl }
 };
 
 export const FIXTURE_NAMES = Object.keys(FIXTURES) as FixtureName[];

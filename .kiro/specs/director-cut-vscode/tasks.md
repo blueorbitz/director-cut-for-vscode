@@ -19,15 +19,15 @@ Reference path for copy-from: `C:\Users\PakWai\Documents\JsWorkspace\director-cu
 
 ## M0. Scaffold
 
-- [ ] **T0.1 Project skeleton.** `package.json`, `tsconfig.json` (strict), `.gitignore`, `.vscode/launch.json` (Extension Host), `.vscode/tasks.json`, MIT licence, README stub. Folders per D3.
+- [x] **T0.1 Project skeleton.** `package.json`, `tsconfig.json` (strict), `.gitignore`, `.vscode/launch.json` (Extension Host), `.vscode/tasks.json`, MIT licence, README stub. Folders per D3.
   Done when: `npm install` and `npm run build` succeed. (R22.7)
-- [ ] **T0.2 Build tooling.** `esbuild.mjs` for extension (CJS, `vscode` external) and webview (ESM). Scripts: `build`, `watch`, `check`, `test`, `test:int`, `package`.
+- [x] **T0.2 Build tooling.** `esbuild.mjs` for extension (CJS, `vscode` external) and webview (ESM). Scripts: `build`, `watch`, `check`, `test`, `test:int`, `package`.
   Done when: `dist/extension.js` is produced. (D3)
-- [ ] **T0.3 Lint and layer rules.** ESLint with import-boundary rule: `core` imports nothing above; `agent` imports `core`; `app` imports `core`, `agent`, `infra`; `ui` imports `app`; only `agent/vsCodeModelClient.ts` and `ui/*` may import `vscode`.
+- [x] **T0.3 Lint and layer rules.** ESLint with import-boundary rule: `core` imports nothing above; `agent` imports `core`; `app` imports `core`, `agent`, `infra`; `ui` imports `app`; only `agent/vsCodeModelClient.ts` and `ui/*` may import `vscode`.
   Done when: a deliberate bad import in a scratch file fails lint, then is removed. (D2, R22.1)
-- [ ] **T0.4 Test harness.** Vitest config, a temp-dir helper, a fake clock, one sample test. `@vscode/test-electron` runner with one smoke test that activates the extension.
+- [x] **T0.4 Test harness.** Vitest config, a temp-dir helper, a fake clock, one sample test. `@vscode/test-electron` runner with one smoke test that activates the extension.
   Done when: `npm test` and `npm run test:int` pass. (R22)
-- [ ] **T0.5 Empty extension activates.** `extension.ts` registers `directorsCut.showLog` and the `Director's Cut` log channel. Activation events per D10.1. `capabilities.untrustedWorkspaces: limited`.
+- [x] **T0.5 Empty extension activates.** `extension.ts` registers `directorsCut.showLog` and the `Director's Cut` log channel. Activation events per D10.1. `capabilities.untrustedWorkspaces: limited`.
   Done when: F5 shows the command and the log line. (R1.6, R18.5)
 
 ## M1. Core (no `vscode` import)

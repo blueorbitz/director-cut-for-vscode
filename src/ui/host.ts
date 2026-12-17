@@ -10,22 +10,29 @@ import { Actions } from './actions';
 import { registerChatParticipant } from './chatParticipant';
 import { registerCommands } from './commands';
 import { buildStack, type Factories, type Stack } from './composition';
+import { DeferredRestart, hasLiveWork } from './deferredRestart';
 import { ConfigHost } from './configHost';
 import { mementoStore, pickModelUi, secretStore, taskHost } from './hostServices';
 import { JOB_PANEL_TYPE, JobPanels, type WebviewDump } from './jobPanels';
 import { JobsTree } from './jobsTree';
 import type { TreeNode } from './jobsTreeModel';
-import { createLogger } from './logger';
+import { createLogger, parseLogLevel } from './logger';
 import { ModelState } from './modelState';
 import { SetupView } from './setupView';
 import { StatusBar } from './statusBar';
 import { STORYBOARD_EDITOR_TYPE, StoryboardEditorProvider } from './storyboardEditor';
 import { StoryboardSync } from './storyboardSync';
 import { SwitchableService, unavailableService } from './switchableService';
-import { isTrusted } from './trust';
+import { resolveRunSettings } from './briefChecks';
+import { askRunChoice } from './runChoice';
+import { isTrusted, requireTrust } from './trust';
 import { pickWorkspaceFolder, forgetWorkspaceFolder } from './workspaceFolder';
 import { TypeDiagnostics } from './typeDiagnostics';
+import { suggestYamlExtension } from './yamlHint';
 import { roleOverridesReader } from './roleOverrides';
+
+/** Settings that are read when the stack starts. The role overrides and the log level are read on every use. */
+const RESTART_SETTINGS = ['directorsCut.ffmpegPath', 'directorsCut.ffprobePath', 'directorsCut.voice.piperPath'];
 
 /** Returned from activate() in Test mode only, so integration tests can drive the UI with a fake service. */
 export interface TestApi {
@@ -55,7 +62,8 @@ export interface TestApi {
 export async function activateHost(context: vscode.ExtensionContext, factories: Factories): Promise<{ test?: TestApi }> {
   const channel = vscode.window.createOutputChannel("Director's Cut", { log: true });
   const redactor = new Redactor();
-  const log = createLogger(channel, redactor);
+  const settings = () => vscode.workspace.getConfiguration('directorsCut');
+  const log = createLogger(channel, redactor, () => parseLogLevel(settings().get<unknown>('logLevel')));
   context.subscriptions.push(channel);
   log.info(`Director's Cut active (VS Code ${vscode.version}).`);
 
@@ -97,7 +105,7 @@ export async function activateHost(context: vscode.ExtensionContext, factories: 
     unavailableReason: () => reason
   });
 
-  const chatParticipant = registerChatParticipant({ api: switchable, log, modelState, selectedJobId: () => tree.selectedJobId });
+  const chatParticipant = registerChatParticipant({ api: switchable, log, modelState, isTrusted, selectedJobId: () => tree.selectedJobId });
 
   context.subscriptions.push(
     modelState,
@@ -159,10 +167,21 @@ export async function activateHost(context: vscode.ExtensionContext, factories: 
         redactor,
         storage,
         secrets: secretStore(context.secrets),
-        taskHost: taskHost(),
+        taskHost: taskHost(() => host.folder),
         isTrusted,
-        pickModelUi,
-        roleOverrides
+        pickModelUi: async (models) => {
+          // A Quick Pick the service opens (nothing remembered yet) updates the status bar like Pick Model does.
+          const picked = await pickModelUi(models);
+          if (picked?.toolCalling) await modelState.set(picked);
+          return picked;
+        },
+        roleOverrides,
+        tools: toolPaths(),
+        resolveRun: (brief) => resolveRunSettings(brief, () => askRunChoice()),
+        onBlocked: (b) => {
+          if (b.kind === 'untrusted') requireTrust(b.feature);
+          else void vscode.window.showWarningMessage(b.message, 'Check Setup').then((pick) => (pick ? vscode.commands.executeCommand('directorsCut.checkSetup') : undefined));
+        }
       });
       reason = undefined;
       lastNotified = undefined;
@@ -197,8 +216,23 @@ export async function activateHost(context: vscode.ExtensionContext, factories: 
     }
   }
 
+  /** Tool paths from the user's settings (D-6). Empty means: look in the runtime, then on PATH. */
+  const toolPaths = (): { ffmpegPath?: string; piperPath?: string } => {
+    const ffmpegPath = settings().get<string>('ffmpegPath', '').trim();
+    const piperPath = settings().get<string>('voice.piperPath', '').trim();
+    return { ...(ffmpegPath ? { ffmpegPath } : {}), ...(piperPath ? { piperPath } : {}) };
+  };
+
   /** Serialises start-ups so two config saves in a row cannot build two stacks. */
   const restartStack = (): Promise<void> => (running = running.then(start, start));
+
+  // A config edit or a trust grant must not abort a running build or render (D-7): the restart waits for the work to end.
+  const deferred = new DeferredRestart({
+    isBusy: () => hasLiveWork(switchable),
+    restart: restartStack,
+    onDeferred: () => void vscode.window.showInformationMessage('The new settings apply when the running job stops. It keeps the settings it started with.')
+  });
+  context.subscriptions.push({ dispose: switchable.onDidChange(() => void deferred.recheck()) });
 
   try {
     const folder = await pickWorkspaceFolder(context.workspaceState);
@@ -207,6 +241,7 @@ export async function activateHost(context: vscode.ExtensionContext, factories: 
       context.subscriptions.push(configHost);
       const first = await configHost.reload();
       void vscode.commands.executeCommand('setContext', 'directorsCut.hasConfig', first.source === 'file');
+      if (first.source === 'file') void suggestYamlExtension(context.globalState);
       let applied = JSON.stringify(first);
       context.subscriptions.push(
         configHost.onDidChange((next) => {
@@ -214,10 +249,14 @@ export async function activateHost(context: vscode.ExtensionContext, factories: 
           const now = JSON.stringify(next);
           if (now === applied) return;
           applied = now;
-          // A running job keeps its frozen copy. New jobs use the new config (R2).
-          void restartStack();
+          // A running job keeps its frozen copy and is not stopped. New jobs use the new config once the stack restarts (R2).
+          void deferred.request();
         }),
-        vscode.workspace.onDidGrantWorkspaceTrust(() => void restartStack())
+        vscode.workspace.onDidGrantWorkspaceTrust(() => void deferred.request()),
+        // Tool paths are read when the stack starts, so a change restarts it, once the running job is done (D-6, D-7).
+        vscode.workspace.onDidChangeConfiguration((e) => {
+          if (RESTART_SETTINGS.some((k) => e.affectsConfiguration(k))) void deferred.request();
+        })
       );
     }
     await restartStack();

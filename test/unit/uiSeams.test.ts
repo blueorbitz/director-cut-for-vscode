@@ -30,11 +30,11 @@ describe('directorsCut.model.roleOverrides setting (R16.6)', () => {
 
   it('skips bad entries and warns once per problem across reads', () => {
     const warn = vi.fn();
-    const read = roleOverridesReader(() => ({ director: 'no-slash', capture: 'a/b', chat: 'a/b' }), warn);
+    const read = roleOverridesReader(() => ({ director: 'no-slash', recorder: 'a/b', chat: 'a/b' }), warn);
     expect(read()).toEqual({ chat: { vendor: 'a', id: 'b' } });
     expect(read()).toEqual({ chat: { vendor: 'a', id: 'b' } });
     expect(warn).toHaveBeenCalledTimes(2);
-    expect(warn.mock.calls.map((c) => String(c[0])).join('\n')).toMatch(/no-slash[\s\S]*unknown role "capture"|unknown role "capture"[\s\S]*no-slash/);
+    expect(warn.mock.calls.map((c) => String(c[0])).join('\n')).toMatch(/no-slash[\s\S]*unknown role "recorder"|unknown role "recorder"[\s\S]*no-slash/);
   });
 
   it('the stack passes the reader to the service, which reads it on every call', async () => {
@@ -83,7 +83,8 @@ describe('scene version selection through the router and FakeJobService', () => 
     copyOutput: noop,
     pickModel: noop,
     openStoryboardJson: noop,
-    notify: () => undefined
+    notify: () => undefined,
+    requireTrust: () => true
   };
 
   it('selectVersion asks the service and pushes state whose URIs point at the chosen version', async () => {
@@ -108,7 +109,7 @@ describe('startUnderstanding message', () => {
     fake.addJob({ id: 'j1', status: 'draft', step: 'brief' });
     const model = { id: 'm', vendor: 'v', name: 'M', family: 'f', maxInputTokens: 1, toolCalling: true };
     const log: Logger = { debug: () => undefined, info: () => undefined, warn: () => undefined, error: () => undefined };
-    const ctx = { api: fake, actions: {} as PanelActions, log, jobId: 'j1', pushState: async () => undefined, chat: async () => undefined, model };
+    const ctx = { api: fake, actions: { requireTrust: () => true } as unknown as PanelActions, log, jobId: 'j1', pushState: async () => undefined, chat: async () => undefined, model };
     expect(await routeViewMessage(ctx, { t: 'startUnderstanding' })).toBe(true);
     expect(fake.callsOf('startUnderstanding')[0]?.args).toEqual(['j1', model]);
     expect(fake.jobs.get('j1')?.status).toBe('understanding');

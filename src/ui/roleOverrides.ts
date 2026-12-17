@@ -1,10 +1,11 @@
-// The setting directorsCut.model.roleOverrides (R16.6): { director, sceneBuilder, voiceover, chat } -> "vendor/id".
+// The setting directorsCut.model.roleOverrides (R16.6): { director, capture, sceneBuilder, voiceover, chat } -> "vendor/id".
 // Pure, no `vscode` import, so the mapping is unit tested. The host reads the setting on every run.
 import type { ModelRef, Role } from '../agent/modelPicker';
 
 /** Setting keys and the crew role each one sets. */
 export const ROLE_OVERRIDE_KEYS: Readonly<Record<string, Role>> = {
   director: 'director',
+  capture: 'capture',
   sceneBuilder: 'scene-builder',
   voiceover: 'voiceover',
   chat: 'chat'

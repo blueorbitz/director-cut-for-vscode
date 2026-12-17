@@ -10,6 +10,7 @@ import type { Brief, Look } from '../core/schemas';
 import { LOOKS } from '../core/schemas';
 import type { StepName } from '../shared/protocol';
 import type { Actions } from './actions';
+import { suggestYamlExtension } from './yamlHint';
 import type { ConfigHost } from './configHost';
 import { briefTextFromRange, defaultBranchRange, readGitRange } from './gitRange';
 import type { JobPanels } from './jobPanels';
@@ -17,6 +18,9 @@ import type { JobsTree } from './jobsTree';
 import { canCancel, canPause, canResume, STATUS_TEXT, versionFile } from './jobsTreeModel';
 import type { ModelState } from './modelState';
 import type { SetupView } from './setupView';
+import { applySubjectAnswers, askSubjectQuestions, lacksSubject, resolveRunSettings } from './briefChecks';
+import { askRunChoice } from './runChoice';
+import { BlockedError } from './serviceGuard';
 import { requireTrust, TRUST_FEATURES } from './trust';
 import { API_KEY_CHOICES, saveApiKey } from './apiKeys';
 
@@ -70,7 +74,7 @@ export function registerCommands(d: CommandDeps): vscode.Disposable[] {
         } catch (err) {
           const text = err instanceof Error ? err.message : String(err);
           d.log.error(`${id} failed: ${text}`);
-          void vscode.window.showErrorMessage(text);
+          if (!(err instanceof BlockedError && err.reported)) void vscode.window.showErrorMessage(text);
           return undefined;
         }
       })
@@ -135,15 +139,23 @@ export function registerCommands(d: CommandDeps): vscode.Disposable[] {
 
   /** The full path (R3): a draft job with a title, opened on the Brief step. The crew starts when the user presses Start. */
   async function fullFormFlow(source: Brief['source'], prefill: string, over: Partial<Brief>): Promise<void> {
+    let brief = briefFrom(over.text ?? prefill, source, over);
+    // R3.4: no subject and no source: up to three short questions before the form opens.
+    if (lacksSubject(brief)) {
+      const answers = await askSubjectQuestions((q) =>
+        Promise.resolve(vscode.window.showInputBox({ title: q.title, prompt: q.prompt, ignoreFocusOut: true, validateInput: q.required ? (v) => (v.trim().length < 3 ? 'Write at least a few words.' : undefined) : undefined }))
+      );
+      if (!answers) return;
+      brief = applySubjectAnswers(brief, answers);
+    }
     const title = await vscode.window.showInputBox({
       title: 'New video: title',
       prompt: 'A short name for the video. You fill in the brief next.',
-      value: (prefill.split('\n')[0] ?? '').slice(0, 80),
+      value: ((brief.text || prefill).split('\n')[0] ?? '').slice(0, 80),
       ignoreFocusOut: true,
       validateInput: (v) => (v.trim().length === 0 ? 'Give the video a title.' : undefined)
     });
     if (title === undefined) return;
-    const brief = briefFrom(over.text ?? prefill, source, over);
     const id = await api.createDraft({ title: title.trim().slice(0, 80), brief });
     await d.panels.open(id, 'brief');
   }
@@ -181,7 +193,10 @@ export function registerCommands(d: CommandDeps): vscode.Disposable[] {
     const look = await vscode.window.showQuickPick(looks, { title: 'New video (3 of 3)', placeHolder: 'Real product, staged screens, or auto?' });
     if (!look) return;
     const brief = briefFrom(over.text ?? (prefill ? `${text}\n\n${prefill.split('\n').slice(1).join('\n')}`.trim() : text), source, { ...over, lengthSeconds: length.value, look: look.value as Look });
-    const id = await api.createJob({ title: text.slice(0, 80), brief }, d.modelState.current ? { model: d.modelState.current } : undefined);
+    // R3.5: the real product was asked for, but nothing says how to run it. Ask, or switch to staged on request.
+    const resolved = await resolveRunSettings(brief, () => askRunChoice());
+    if (!resolved) return;
+    const id = await api.createJob({ title: text.slice(0, 80), brief: resolved }, d.modelState.current ? { model: d.modelState.current } : undefined);
     await d.panels.open(id, 'brief');
   }
 
@@ -358,6 +373,7 @@ export function registerCommands(d: CommandDeps): vscode.Disposable[] {
     const host = d.config();
     if (!host) return void vscode.window.showWarningMessage('Open a folder first.');
     await host.createConfig();
+    void suggestYamlExtension(d.context.globalState);
   }, false);
   reg('chooseProjectFolder', () => d.restart(), false);
   reg('pickModel', () => d.actions.pickModel(), false);

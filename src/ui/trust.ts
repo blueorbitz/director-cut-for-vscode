@@ -1,12 +1,8 @@
 // One place for Workspace Trust (R18.7). Running apps, recording, installing and model calls need a trusted workspace.
 import * as vscode from 'vscode';
+import { TRUST_FEATURES, untrustedText } from './trustText';
 
-export const TRUST_FEATURES = {
-  run: 'Running your app and recording it',
-  install: 'Installing the runtime',
-  build: 'Building scenes and rendering',
-  signIn: 'Signing in to a site'
-} as const;
+export { TRUST_FEATURES };
 
 export function isTrusted(): boolean {
   return vscode.workspace.isTrusted;
@@ -20,7 +16,7 @@ export function requireTrust(feature: string): boolean {
   if (vscode.workspace.isTrusted) return true;
   void vscode.window
     .showWarningMessage(
-      `${feature} is off because this workspace is not trusted. Director's Cut runs your project's tasks and tools, so it needs trust. You can still browse existing jobs.`,
+      untrustedText(feature),
       'Manage Workspace Trust'
     )
     .then((pick) => {

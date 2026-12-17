@@ -26,6 +26,7 @@ function makeActions(over: Partial<PanelActions> = {}): PanelActions & { log: st
     pickModel: rec('pickModel'),
     openStoryboardJson: rec('openStoryboardJson'),
     notify: (l, t) => void log.push(`notify:${l}:${t}`),
+    requireTrust: () => true,
     ...over
   };
 }

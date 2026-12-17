@@ -6,6 +6,7 @@ import type { JobServiceApi, JobSummary } from '../app/jobServiceApi';
 import type { Logger } from '../core/ports';
 import { STATUS_TEXT } from './jobsTreeModel';
 import type { ModelState } from './modelState';
+import { TRUST_FEATURES, untrustedText } from './trustText';
 
 export const PARTICIPANT_ID = 'directorscut.director';
 
@@ -13,6 +14,8 @@ export interface ChatDeps {
   api: JobServiceApi;
   log: Logger;
   modelState: ModelState;
+  /** Workspace Trust. An untrusted workspace gets one message instead of a model call. */
+  isTrusted: () => boolean;
   /** Job selected in the tree, if any. */
   selectedJobId: () => string | undefined;
 }
@@ -114,6 +117,10 @@ export function registerChatParticipant(deps: ChatDeps): vscode.Disposable & { h
       abort.abort();
       api.chatStop(job.id);
     });
+    if (!deps.isTrusted()) {
+      stream.markdown(untrustedText(TRUST_FEATURES.model));
+      return {};
+    }
     stream.progress('Asking the crew...');
     try {
       await api.chatSend(job.id, text, {
@@ -131,6 +138,11 @@ export function registerChatParticipant(deps: ChatDeps): vscode.Disposable & { h
     return {};
   };
 
+  // A host without the chat API must not take the panel Chat tab down with it (C-14).
+  if (typeof vscode.chat?.createChatParticipant !== 'function') {
+    log.warn('This host has no chat API, so the @director participant is not registered. The panel Chat tab still works.');
+    return { handler, dispose: () => undefined };
+  }
   const participant = vscode.chat.createChatParticipant(PARTICIPANT_ID, handler);
   participant.iconPath = new vscode.ThemeIcon('device-camera-video');
   return Object.assign(participant, { handler });

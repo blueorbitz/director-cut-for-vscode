@@ -15,13 +15,17 @@
   ],
   "main": "./dist/extension.js",
   "activationEvents": [
-    "workspaceContains:director-cut.yaml",
+    "onLanguage:yaml",
     "onView:directorscut.jobs"
   ],
   "capabilities": {
     "untrustedWorkspaces": {
       "supported": "limited",
       "description": "In an untrusted workspace you can browse existing jobs. Running apps, recording and installing the runtime are disabled."
+    },
+    "virtualWorkspaces": {
+      "supported": false,
+      "description": "Director's Cut runs local tools and keeps its files on disk, so it needs a real folder."
     }
   },
   "contributes": {
@@ -364,6 +368,110 @@
         {
           "command": "directorsCut.restoreStoryboardVersion",
           "when": "false"
+        },
+        {
+          "command": "directorsCut.newVideo",
+          "when": "workspaceFolderCount > 0"
+        },
+        {
+          "command": "directorsCut.newVideoFromProject",
+          "when": "workspaceFolderCount > 0"
+        },
+        {
+          "command": "directorsCut.newVideoFromGitRange",
+          "when": "workspaceFolderCount > 0"
+        },
+        {
+          "command": "directorsCut.openJob",
+          "when": "directorsCut.hasJobs"
+        },
+        {
+          "command": "directorsCut.resume",
+          "when": "directorsCut.hasJobs"
+        },
+        {
+          "command": "directorsCut.pause",
+          "when": "directorsCut.hasJobs"
+        },
+        {
+          "command": "directorsCut.cancel",
+          "when": "directorsCut.hasJobs"
+        },
+        {
+          "command": "directorsCut.confirmStoryboard",
+          "when": "directorsCut.hasJobs"
+        },
+        {
+          "command": "directorsCut.acceptScene",
+          "when": "directorsCut.hasJobs"
+        },
+        {
+          "command": "directorsCut.rebuildScene",
+          "when": "directorsCut.hasJobs"
+        },
+        {
+          "command": "directorsCut.makeFinalCut",
+          "when": "directorsCut.hasJobs"
+        },
+        {
+          "command": "directorsCut.revealOutput",
+          "when": "directorsCut.hasJobs"
+        },
+        {
+          "command": "directorsCut.checkSetup",
+          "when": "workspaceFolderCount > 0"
+        },
+        {
+          "command": "directorsCut.createConfig",
+          "when": "workspaceFolderCount > 0"
+        },
+        {
+          "command": "directorsCut.signIn",
+          "when": "directorsCut.hasJobs"
+        },
+        {
+          "command": "directorsCut.forgetSession",
+          "when": "workspaceFolderCount > 0"
+        },
+        {
+          "command": "directorsCut.openChat",
+          "when": "workspaceFolderCount > 0"
+        },
+        {
+          "command": "directorsCut.deleteJob",
+          "when": "directorsCut.hasJobs"
+        },
+        {
+          "command": "directorsCut.removeRuntime",
+          "when": "workspaceFolderCount > 0"
+        },
+        {
+          "command": "directorsCut.setApiKey",
+          "when": "workspaceFolderCount > 0"
+        },
+        {
+          "command": "directorsCut.pickModel",
+          "when": "workspaceFolderCount > 0"
+        },
+        {
+          "command": "directorsCut.chooseProjectFolder",
+          "when": "workspaceFolderCount > 1"
+        },
+        {
+          "command": "directorsCut.refresh",
+          "when": "workspaceFolderCount > 0"
+        },
+        {
+          "command": "directorsCut.revealJobFolder",
+          "when": "directorsCut.hasJobs"
+        },
+        {
+          "command": "directorsCut.openStoryboardEditor",
+          "when": "directorsCut.hasJobs"
+        },
+        {
+          "command": "directorsCut.openStoryboardJson",
+          "when": "directorsCut.hasJobs"
         }
       ],
       "editor/title": [
@@ -430,6 +538,11 @@
               "pattern": "^$|^[^/]+/.+$",
               "description": "Model for the director (storyboard): vendor/id."
             },
+            "capture": {
+              "type": "string",
+              "pattern": "^$|^[^/]+/.+$",
+              "description": "Model for the capture planner (recording steps): vendor/id."
+            },
             "sceneBuilder": {
               "type": "string",
               "pattern": "^$|^[^/]+/.+$",
@@ -451,16 +564,19 @@
         "directorsCut.voice.piperPath": {
           "type": "string",
           "default": "",
+          "scope": "machine",
           "markdownDescription": "Path to the Piper executable. Empty uses the installed runtime."
         },
         "directorsCut.ffmpegPath": {
           "type": "string",
           "default": "",
+          "scope": "machine",
           "markdownDescription": "Path to `ffmpeg`. Empty looks on PATH."
         },
         "directorsCut.ffprobePath": {
           "type": "string",
           "default": "",
+          "scope": "machine",
           "markdownDescription": "Path to `ffprobe`. Empty looks on PATH."
         },
         "directorsCut.logLevel": {

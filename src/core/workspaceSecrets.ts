@@ -1,4 +1,4 @@
-﻿// Rebuilds the literal secrets to mask from the workspace's .env files. Call it on every activation
+// Rebuilds the literal secrets to mask from the workspace's .env files. Call it on every activation
 // (and after a .env change) so a reload does not forget values that only exist in files.
 import { promises as fsp } from 'node:fs';
 import path from 'node:path';

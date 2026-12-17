@@ -1,4 +1,4 @@
-﻿// Secret redaction for everything that leaves the machine or lands in a file:
+// Secret redaction for everything that leaves the machine or lands in a file:
 // model prompts, job files, logs, narration, scene code.
 // Port of Kiro Crew's safety.redact, extended with more key shapes and literal secrets.
 

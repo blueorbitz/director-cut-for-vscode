@@ -260,3 +260,14 @@ Out of this plan, decided later: Marketplace publishing (R23.3), Remote/WSL supp
 ## Counts and order of risk
 
 6 checkpoints, 7 milestones with code before the first model call. Highest-risk tasks, to be done early inside their milestone: T3.3 (runtime install on Windows), T5.2 (model adapter), T7.7 (Playwright capture), T7.11 (scene code quality), T8.1 (render).
+
+## Status (2026-12-17 night)
+
+Built and tested: M0 to M10 code paths. 742+ unit tests, 35 integration tests in a real VS Code, 97 browser tests for the webview, the VSIX installs and activates in a clean profile, and one full run in a real VS Code (brief to final.mp4 with a scripted model, real Remotion render, real recording of a fixture app) passes.
+
+Not done:
+- End-to-end variants: pause/resume, cancel leaves no processes, kill and resume, feedback on one scene, login wall, third-party URL, untrusted workspace, model without tools, storyboard editor path. See test/e2e/STATUS.md.
+- Never tried with a real model (Copilot, gateway, NIM, Bedrock), a real login, real Piper download, or the cloud voices.
+- Piper checksums were pinned from one download. Verify before sharing.
+- Open review items: see docs/REVIEW.md (S3 items and a few S2 left).
+- Marketplace publishing, Remote/WSL, macOS and Linux testing: out of scope.

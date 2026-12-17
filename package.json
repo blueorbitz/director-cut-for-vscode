@@ -23,14 +23,22 @@
       "description": "In an untrusted workspace you can browse existing jobs. Running apps, recording and installing the runtime are disabled."
     }
   },
-  "contributes": {},
+  "contributes": {
+    "commands": [
+      {
+        "command": "directorsCut.showLog",
+        "title": "Show Log",
+        "category": "Director's Cut"
+      }
+    ]
+  },
   "scripts": {
     "build": "node esbuild.mjs",
     "watch": "node esbuild.mjs --watch",
     "typecheck": "tsc --noEmit",
     "lint": "eslint .",
     "test": "vitest run",
-    "test:int": "node test/integration/run.mjs",
+    "test:int": "npm run build && node test/integration/run.mjs",
     "check": "npm run typecheck && npm run lint && npm test",
     "package": "npm run build && vsce package --allow-missing-repository --no-dependencies"
   },

@@ -56,12 +56,28 @@ async function toolTest(model, token) {
         new vscode.LanguageModelToolResultPart(call.callId, [new vscode.LanguageModelTextPart(String(sum))])
       ])
     );
-    const res2 = await model.sendRequest(messages, { tools: [TOOL] }, token);
-    let text2 = '';
-    for await (const part of res2.stream) {
-      if (part instanceof vscode.LanguageModelTextPart) text2 += part.value;
+    const readText = async (res) => {
+      let t = '';
+      for await (const part of res.stream) {
+        if (part instanceof vscode.LanguageModelTextPart) t += part.value;
+      }
+      return t;
+    };
+    let text2;
+    try {
+      // Variant A: the follow-up message holds only the tool result.
+      text2 = await readText(await model.sendRequest(messages, { tools: [TOOL] }, token));
+      add('follow-up with tool result only', text2.includes('42'), `final text: ${text2.trim().slice(0, 120)}`);
+    } catch (e) {
+      add('follow-up with tool result only', false, `${e && e.message ? e.message : e}`);
+      // Variant B: tool result plus a short text part in the same user message.
+      messages[messages.length - 1] = vscode.LanguageModelChatMessage.User([
+        new vscode.LanguageModelToolResultPart(call.callId, [new vscode.LanguageModelTextPart(String(sum))]),
+        new vscode.LanguageModelTextPart('Here is the tool result. Reply with only the number.')
+      ]);
+      text2 = await readText(await model.sendRequest(messages, { tools: [TOOL] }, token));
+      add('follow-up with tool result + text part', text2.includes('42'), `final text: ${text2.trim().slice(0, 120)}`);
     }
-    add('model uses the tool result', text2.includes('42'), `final text: ${text2.trim().slice(0, 120)}`);
   } catch (e) {
     const code = e && e.code ? ` code=${e.code}` : '';
     add('request completed without error', false, `${e && e.message ? e.message : e}${code}`);

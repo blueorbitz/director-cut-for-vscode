@@ -2,7 +2,7 @@
   "name": "dc-model-spike",
   "displayName": "DC Model Spike (throwaway)",
   "description": "Throwaway test: does a Copilot or Bedrock/OpenAI-compatible model from the Chat picker work with an extension?",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "publisher": "pakwai-spike",
   "engines": { "vscode": "^1.104.0" },
   "categories": ["Other"],

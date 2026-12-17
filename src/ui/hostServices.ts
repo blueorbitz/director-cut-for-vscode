@@ -1,4 +1,4 @@
-﻿// Adapters from VS Code to the host-side ports the app and infra layers need.
+// Adapters from VS Code to the host-side ports the app and infra layers need.
 import * as vscode from 'vscode';
 import type { ChatModel } from '../agent/modelClient';
 import type { KeyValueStore, SecretStore, TaskHandle, TaskHost } from '../core/ports';

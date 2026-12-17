@@ -4,7 +4,7 @@ import path from 'node:path';
 import * as vscode from 'vscode';
 import { parseScenes, type Scene } from '../core/schemas';
 import type { JobView } from '../shared/protocol';
-import { storyboardSpans } from './diagnosticsModel';
+import { samePath, storyboardSpans } from './diagnosticsModel';
 import { renderWebviewHtml, WebviewSession, webviewOptions, type PanelDeps } from './jobPanels';
 
 export const STORYBOARD_EDITOR_TYPE = 'directorscut.storyboard';
@@ -14,7 +14,7 @@ export function jobIdOfStoryboard(file: string, jobDirOf: (id: string) => string
   if (path.basename(file) !== 'storyboard.json') return undefined;
   const id = path.basename(path.dirname(file));
   try {
-    return path.resolve(jobDirOf(id)) === path.resolve(path.dirname(file)) ? id : undefined;
+    return samePath(jobDirOf(id), path.dirname(file)) ? id : undefined;
   } catch {
     return undefined;
   }

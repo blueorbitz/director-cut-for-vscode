@@ -1,7 +1,10 @@
 // Extension lifecycle: picks the folder, loads config, builds the stack, registers every UI piece.
 // Activation never throws: when the stack cannot start, commands stay registered and explain why (R1).
 import * as vscode from 'vscode';
+import type { ModelClient } from '../agent/modelClient';
 import type { JobServiceApi } from '../app/jobServiceApi';
+import type { Scene } from '../core/schemas';
+import type { HostToView } from '../shared/protocol';
 import { Redactor } from '../core/redact';
 import { Actions } from './actions';
 import { registerChatParticipant } from './chatParticipant';
@@ -11,6 +14,7 @@ import { ConfigHost } from './configHost';
 import { mementoStore, pickModelUi, secretStore, taskHost } from './hostServices';
 import { JOB_PANEL_TYPE, JobPanels } from './jobPanels';
 import { JobsTree } from './jobsTree';
+import type { TreeNode } from './jobsTreeModel';
 import { createLogger } from './logger';
 import { ModelState } from './modelState';
 import { SetupView } from './setupView';
@@ -25,6 +29,12 @@ export interface TestApi {
   setService(service: JobServiceApi): void;
   reason(): string | undefined;
   modelState: ModelState;
+  treeRoots(): Promise<TreeNode[]>;
+  treeChildren(node: TreeNode): Promise<TreeNode[]>;
+  panelMessages(jobId: string): readonly HostToView[];
+  applyScenes(doc: vscode.TextDocument, scenes: Scene[]): Promise<void>;
+  chatHandler: vscode.ChatRequestHandler;
+  models(): ModelClient | undefined;
 }
 
 export async function activateHost(context: vscode.ExtensionContext, factories: Factories): Promise<{ test?: TestApi }> {
@@ -43,6 +53,8 @@ export async function activateHost(context: vscode.ExtensionContext, factories: 
   let fallbackModels: ReturnType<Factories['createModelClient']> | undefined;
   let lastNotified: string | undefined;
   let running = Promise.resolve();
+  /** Set when an integration test injected its own service; start-ups then leave it in place. */
+  let testService: JobServiceApi | undefined;
 
   const models = () => {
     if (stack) return stack.modelClient;
@@ -67,6 +79,8 @@ export async function activateHost(context: vscode.ExtensionContext, factories: 
     unavailableReason: () => reason
   });
 
+  const chatParticipant = registerChatParticipant({ api: switchable, log, modelState, selectedJobId: () => tree.selectedJobId });
+
   context.subscriptions.push(
     modelState,
     switchable,
@@ -77,7 +91,7 @@ export async function activateHost(context: vscode.ExtensionContext, factories: 
     setupView,
     vscode.window.registerWebviewPanelSerializer(JOB_PANEL_TYPE, panels),
     vscode.window.registerCustomEditorProvider(STORYBOARD_EDITOR_TYPE, editor, { supportsMultipleEditorsPerDocument: false, webviewOptions: { retainContextWhenHidden: false } }),
-    registerChatParticipant({ api: switchable, log, modelState, selectedJobId: () => tree.selectedJobId }),
+    chatParticipant,
     { dispose: () => stack?.dispose() },
     ...registerCommands({
       context,
@@ -106,6 +120,7 @@ export async function activateHost(context: vscode.ExtensionContext, factories: 
   context.subscriptions.push(tree.view);
 
   async function start(): Promise<void> {
+    if (testService) return;
     stack?.dispose();
     stack = undefined;
     const host = configHost;
@@ -196,11 +211,18 @@ export async function activateHost(context: vscode.ExtensionContext, factories: 
   return {
     test: {
       setService: (service) => {
+        testService = service;
         reason = undefined;
         switchable.set(service);
       },
       reason: () => reason,
-      modelState
+      modelState,
+      treeRoots: () => tree.getChildren(),
+      treeChildren: (n) => tree.getChildren(n),
+      panelMessages: (id) => panels.messagesOf(id),
+      applyScenes: (doc, scenes) => editor.applyScenes(doc, scenes),
+      chatHandler: chatParticipant.handler,
+      models
     }
   };
 }

@@ -1,4 +1,4 @@
-﻿// Builds the real stack: config -> JobStore -> Ports (infra) -> ModelClient -> JobService.
+// Builds the real stack: config -> JobStore -> Ports (infra) -> ModelClient -> JobService.
 // The agent, infra and app factories are passed in (by src/extension.ts, which is not layer-restricted),
 // so the ui layer never imports those layers' code and tests can pass fakes.
 import { promises as fsp } from 'node:fs';

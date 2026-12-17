@@ -1,6 +1,13 @@
 // Maps config and storyboard problems to editor ranges. Pure, no `vscode` import.
+import path from 'node:path';
 import type { ConfigDiagnostic } from '../core/config';
 import { SchemaError, parseStoryboard } from '../core/schemas';
+
+/** Path equality as the OS sees it: case-insensitive on Windows (drive letters differ between APIs). */
+export function samePath(a: string, b: string, platform: NodeJS.Platform = process.platform): boolean {
+  const norm = (p: string) => (platform === 'win32' ? path.win32.resolve(p).toLowerCase() : path.resolve(p));
+  return norm(a) === norm(b);
+}
 
 export interface Span {
   severity: 'error' | 'warning';

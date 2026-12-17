@@ -56,7 +56,7 @@ function openButton(stream: vscode.ChatResponseStream, title: string, jobId: str
   stream.button({ command: 'directorsCut.openJob', title, arguments: step ? [jobId, step] : [jobId] });
 }
 
-export function registerChatParticipant(deps: ChatDeps): vscode.Disposable {
+export function registerChatParticipant(deps: ChatDeps): vscode.Disposable & { handler: vscode.ChatRequestHandler } {
   const { api, log } = deps;
   const handler: vscode.ChatRequestHandler = async (request, _ctx, stream, token) => {
     // The model the user chose in the Chat picker is the one we use (R16).
@@ -133,5 +133,5 @@ export function registerChatParticipant(deps: ChatDeps): vscode.Disposable {
 
   const participant = vscode.chat.createChatParticipant(PARTICIPANT_ID, handler);
   participant.iconPath = new vscode.ThemeIcon('device-camera-video');
-  return participant;
+  return Object.assign(participant, { handler });
 }

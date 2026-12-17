@@ -1,4 +1,4 @@
-﻿// Picks the workspace folder Director's Cut works in. One folder: used. Several: ask once, remember per window (R2).
+// Picks the workspace folder Director's Cut works in. One folder: used. Several: ask once, remember per window (R2).
 import * as vscode from 'vscode';
 
 const KEY = 'directorsCut.workspaceFolder';

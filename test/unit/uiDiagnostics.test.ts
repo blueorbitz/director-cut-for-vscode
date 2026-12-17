@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseConfigText } from '../../src/core/config';
-import { configSpans, storyboardSpans } from '../../src/ui/diagnosticsModel';
+import { configSpans, samePath, storyboardSpans } from '../../src/ui/diagnosticsModel';
 
 describe('config diagnostics mapping', () => {
   it('maps config errors to a span on the offending value', () => {
@@ -59,5 +59,13 @@ describe('storyboard diagnostics', () => {
     const spans = storyboardSpans(text);
     expect(spans).toHaveLength(1);
     expect(text.split('\n')[spans[0]!.startLine]).toContain('"s2"');
+  });
+});
+
+describe('samePath', () => {
+  it('ignores case and drive-letter case on Windows only', () => {
+    expect(samePath('C:\\Ws\\a.yaml', 'c:\\ws\\A.yaml', 'win32')).toBe(true);
+    expect(samePath('/ws/a', '/ws/A', 'linux')).toBe(false);
+    expect(samePath('/ws/x/../a', '/ws/a', 'linux')).toBe(true);
   });
 });

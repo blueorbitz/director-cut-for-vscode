@@ -1,4 +1,4 @@
-﻿# Pick a model
+# Pick a model
 
 The crew uses a language model from any provider you have in VS Code, for example GitHub Copilot.
 

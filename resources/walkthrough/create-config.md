@@ -1,4 +1,4 @@
-﻿# Create the project config
+# Create the project config
 
 **Create Config** writes a small `director-cut.yaml` in your project folder. It says where Director's Cut keeps its files and how to start your app:
 

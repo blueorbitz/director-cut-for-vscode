@@ -1,4 +1,4 @@
-﻿# Check your setup
+# Check your setup
 
 Director's Cut records your running app, speaks the narration, and renders the video on your machine.
 

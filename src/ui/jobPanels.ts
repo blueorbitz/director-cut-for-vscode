@@ -82,7 +82,12 @@ export class WebviewSession implements vscode.Disposable {
     this.off = deps.api.onDidChange((e) => this.onEvent(e));
   }
 
+  /** The last messages sent to the webview. Read by integration tests and when debugging. */
+  readonly sent: HostToView[] = [];
+
   post(msg: HostToView): Thenable<boolean> {
+    this.sent.push(msg);
+    if (this.sent.length > 100) this.sent.shift();
     return this.webview.postMessage(msg);
   }
 
@@ -228,6 +233,11 @@ export class JobPanels implements vscode.WebviewPanelSerializer, vscode.Disposab
       return;
     }
     this.attach(panel, jobId);
+  }
+
+  /** Messages recently sent to the webview of a job panel. */
+  messagesOf(jobId: string): readonly HostToView[] {
+    return this.panels.get(jobId)?.session.sent ?? [];
   }
 
   close(jobId: string): void {

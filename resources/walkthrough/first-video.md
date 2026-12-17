@@ -1,4 +1,4 @@
-﻿# Make your first video
+# Make your first video
 
 1. Run **New Video** and say what to show.
 2. The crew reads your project and writes a **storyboard**. Edit it as you like.

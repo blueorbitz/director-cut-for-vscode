@@ -1,9 +1,9 @@
-﻿// Loads director-cut.yaml for the chosen folder, watches it, and publishes diagnostics to the Problems panel (R2).
+// Loads director-cut.yaml for the chosen folder, watches it, and publishes diagnostics to the Problems panel (R2).
 import { promises as fsp } from 'node:fs';
 import path from 'node:path';
 import * as vscode from 'vscode';
 import { defaultLoaded, parseConfigText, starterConfigYaml, type LoadedConfig } from '../core/config';
-import { configSpans } from './diagnosticsModel';
+import { configSpans, samePath } from './diagnosticsModel';
 
 export const CONFIG_FILE = 'director-cut.yaml';
 
@@ -35,9 +35,13 @@ export class ConfigHost implements vscode.Disposable {
       watcher.onDidChange(() => void this.reload()),
       watcher.onDidCreate(() => void this.reload()),
       watcher.onDidDelete(() => void this.reload()),
+      // Saving in VS Code reloads at once, without waiting for the file watcher.
+      vscode.workspace.onDidSaveTextDocument((d) => {
+        if (samePath(d.uri.fsPath, this.file)) void this.reload();
+      }),
       // Live feedback while typing, before the file is saved.
       vscode.workspace.onDidChangeTextDocument((e) => {
-        if (e.document.uri.fsPath === this.file) this.publish(e.document.getText());
+        if (samePath(e.document.uri.fsPath, this.file)) this.publish(e.document.getText());
       })
     );
   }

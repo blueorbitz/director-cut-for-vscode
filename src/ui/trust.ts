@@ -1,4 +1,4 @@
-﻿// One place for Workspace Trust (R18.7). Running apps, recording, installing and model calls need a trusted workspace.
+// One place for Workspace Trust (R18.7). Running apps, recording, installing and model calls need a trusted workspace.
 import * as vscode from 'vscode';
 
 export const TRUST_FEATURES = {

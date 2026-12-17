@@ -1,0 +1,200 @@
+// The agent loop (design 7.2): send, run the tool calls the model asked for, send the results
+// back, repeat until the model answers with text only or maxSteps is reached.
+import { ModelError } from './modelClient';
+import type { ChatModel, ModelClient, Msg, MsgPart } from './modelClient';
+import type { Role } from './modelPicker';
+import type { ContextBuilder, ContextInput } from './contextBuilder';
+import type { ToolRegistry } from './toolRegistry';
+import type { JobStore } from '../core/jobStore';
+import type { Logger } from '../core/ports';
+import type { Clock } from '../core/clock';
+import { systemClock } from '../core/clock';
+
+export const MAX_STEPS = 25;
+export const RESULTS_NOTE = 'Tool results above. Continue.';
+const BACKOFF_MS = [1000, 2000, 4000];
+
+export interface RunRow {
+  runId: string;
+  role: Role;
+  sceneId?: string;
+  status: 'running' | 'done' | 'failed';
+  label: string;
+  detail?: string;
+}
+
+export interface RunnerDeps {
+  client: ModelClient;
+  registry: ToolRegistry;
+  context: ContextBuilder;
+  store: JobStore;
+  log: Logger;
+  redact: (text: string) => string;
+  /** Rows for the chat thread. */
+  onRow?: (row: RunRow) => void;
+  /** Waits `ms`, rejects when the signal aborts. Tests inject an instant version. */
+  sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
+  clock?: Clock;
+  maxSteps?: number;
+}
+
+export interface RunRequest {
+  role: Role;
+  /** What the model must do now. */
+  task: string;
+  jobId: string;
+  sceneId?: string;
+  model: ChatModel;
+  signal: AbortSignal;
+  /** Role prompt with skills. */
+  rolePrompt: string;
+  context?: Omit<ContextInput, 'rolePrompt' | 'task'>;
+  /** Short label for the chat row, for example "Writing the storyboard". */
+  label?: string;
+  /** Streams the assistant text as it arrives. */
+  onText?: (text: string) => void;
+}
+
+export interface RunResult {
+  status: 'done' | 'maxSteps';
+  text: string;
+  steps: number;
+  toolCalls: number;
+  /** Tool calls that came back with ok:false. */
+  toolFailures: number;
+}
+
+function defaultSleep(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) return reject(new ModelError('cancelled', 'cancelled'));
+    const t = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = (): void => {
+      clearTimeout(t);
+      reject(new ModelError('cancelled', 'cancelled'));
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
+let runCounter = 0;
+
+export class AgentRunner {
+  constructor(private readonly deps: RunnerDeps) {}
+
+  async run(req: RunRequest): Promise<RunResult> {
+    const { deps } = this;
+    const clock = deps.clock ?? systemClock;
+    const maxSteps = deps.maxSteps ?? MAX_STEPS;
+    const runId = `run-${Date.now().toString(36)}-${++runCounter}`;
+    const label = req.label ?? `Running ${req.role}`;
+    const row = (status: RunRow['status'], detail?: string): void => {
+      const r: RunRow = { runId, role: req.role, status, label };
+      if (req.sceneId) r.sceneId = req.sceneId;
+      if (detail) r.detail = deps.redact(detail);
+      deps.onRow?.(r);
+    };
+    const startedAt = clock.iso();
+    row('running');
+
+    let ctxFiles: string[] = [];
+    let steps = 0;
+    let toolCalls = 0;
+    let toolFailures = 0;
+    let text = '';
+    let status: RunResult['status'] | 'error' = 'done';
+    let errorText: string | undefined;
+    try {
+      const built = await deps.context.build(req.model, { ...(req.context ?? {}), rolePrompt: req.rolePrompt, task: req.task });
+      ctxFiles = built.files;
+      const messages: Msg[] = [{ role: 'user', parts: [{ type: 'text', text: built.text }] }];
+      const tools = deps.registry.specsFor(req.role);
+
+      for (;;) {
+        if (req.signal.aborted) throw new ModelError('cancelled', 'cancelled');
+        if (steps >= maxSteps) {
+          status = 'maxSteps';
+          break;
+        }
+        steps += 1;
+        const { text: stepText, calls } = await this.sendWithRetry(req, messages, tools);
+        text = stepText;
+        if (stepText) req.onText?.(stepText);
+        if (calls.length === 0) break;
+
+        const assistantParts: MsgPart[] = [];
+        if (stepText) assistantParts.push({ type: 'text', text: stepText });
+        for (const c of calls) assistantParts.push({ type: 'toolCall', id: c.id, name: c.name, input: c.input });
+        messages.push({ role: 'assistant', parts: assistantParts });
+
+        const resultParts: MsgPart[] = [];
+        for (const c of calls) {
+          toolCalls += 1;
+          const ctx = { actor: 'agent' as const, role: req.role, jobId: req.jobId, signal: req.signal, ...(req.sceneId ? { sceneId: req.sceneId } : {}) };
+          const r = await deps.registry.invoke(c.name, c.input, ctx);
+          if (!r.ok) toolFailures += 1;
+          resultParts.push({ type: 'toolResult', id: c.id, text: r.text });
+        }
+        // Copilot Auto needs a text part next to the tool results.
+        resultParts.push({ type: 'text', text: RESULTS_NOTE });
+        messages.push({ role: 'user', parts: resultParts });
+      }
+      return { status: status === 'maxSteps' ? 'maxSteps' : 'done', text, steps, toolCalls, toolFailures };
+    } catch (err) {
+      status = 'error';
+      errorText = (err as Error).message;
+      throw err;
+    } finally {
+      const failed = status === 'error' || status === 'maxSteps';
+      row(failed ? 'failed' : 'done', status === 'maxSteps' ? `Stopped after ${maxSteps} steps.` : errorText);
+      try {
+        await deps.store.appendLog(req.jobId, 'agent-runs.jsonl', {
+          runId,
+          at: startedAt,
+          endedAt: clock.iso(),
+          role: req.role,
+          sceneId: req.sceneId,
+          model: { id: req.model.id, vendor: req.model.vendor },
+          steps,
+          toolCalls,
+          toolFailures,
+          result: status === 'error' ? 'error' : status,
+          error: errorText ? deps.redact(errorText) : undefined,
+          contextFiles: ctxFiles
+        });
+      } catch (logErr) {
+        deps.log.warn(`Could not write the run log: ${(logErr as Error).message}`);
+      }
+    }
+  }
+
+  private async sendWithRetry(
+    req: RunRequest,
+    messages: Msg[],
+    tools: ReturnType<ToolRegistry['specsFor']>
+  ): Promise<{ text: string; calls: Array<{ id: string; name: string; input: Record<string, unknown> }> }> {
+    const sleep = this.deps.sleep ?? defaultSleep;
+    for (let attempt = 0; ; attempt++) {
+      let text = '';
+      const calls: Array<{ id: string; name: string; input: Record<string, unknown> }> = [];
+      try {
+        for await (const ev of this.deps.client.send(req.model, messages, tools, req.signal)) {
+          if (ev.type === 'text') text += ev.value;
+          else calls.push({ id: ev.id, name: ev.name, input: ev.input });
+        }
+        return { text, calls };
+      } catch (err) {
+        if (req.signal.aborted) throw new ModelError('cancelled', 'cancelled', err);
+        if (err instanceof ModelError && err.kind === 'provider' && attempt < BACKOFF_MS.length) {
+          this.deps.log.warn(`Model provider error, retrying in ${BACKOFF_MS[attempt]} ms: ${this.deps.redact(err.message)}`);
+          await sleep(BACKOFF_MS[attempt] ?? 1000, req.signal);
+          continue;
+        }
+        if (err instanceof ModelError) throw err;
+        throw new ModelError('unknown', (err as Error).message, err);
+      }
+    }
+  }
+}

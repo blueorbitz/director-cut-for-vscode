@@ -1,6 +1,537 @@
-// Stub. Replaced by the app worker. Signature is the contract (see jobServiceApi.ts).
-import type { CreateJobService } from './jobServiceApi';
+// The facade the UI talks to (see jobServiceApi.ts). Every gate here passes actor 'ui'; the objects
+// given to models (tool registry, hooks) have no path to these methods.
+import { readdirSync, promises as fsp } from 'node:fs';
+import path from 'node:path';
+import type { ChatModel } from '../agent/modelClient';
+import { classifyUrl, hostOf } from '../core/urlSafety';
+import { authStatePathOf } from '../core/config';
+import { pathExists } from '../core/fsAtomic';
+import { parseBrief, parseScenes, type Brief, type Scene } from '../core/schemas';
+import type { SignInHandle } from '../core/ports';
+import type { ChatEntryView, JobView } from '../shared/protocol';
+import { createAppContext, describeModelError, runRole, type AppContext, type ServiceOptions } from './appContext';
+import { AI_CHANGE_FILE } from '../agent/tools/storyboardTools';
+import { clearPendingUrl, readPendingUrl, runAiRequest, runUnderstanding, setPendingUrl } from './director';
+import { copyOutputs } from './finalCut';
+import { buildJobView, readAiChange } from './jobView';
+import type { ChatTurnOptions, CreateJobInput, JobEvent, JobServiceApi, JobServiceDeps, JobSummary, UriMapper, Unsubscribe } from './jobServiceApi';
+import { Orchestrator } from './orchestrator';
 
-export const createJobService: CreateJobService = () => {
-  throw new Error('createJobService is not implemented yet');
-};
+/** What the extension gets back. The extra `whenIdle` is for tests and for a clean shutdown. */
+export interface JobService extends JobServiceApi {
+  /** Resolves when no run, first storyboard, AI edit or chat turn is working (for one job, or all). */
+  whenIdle(id?: string): Promise<void>;
+}
+
+interface Work {
+  abort: AbortController;
+  promise: Promise<void>;
+}
+
+export class JobUserError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'JobUserError';
+  }
+}
+
+export function createJobService(deps: JobServiceDeps, options: ServiceOptions = {}): JobService {
+  return new JobServiceImpl(deps, options);
+}
+
+class JobServiceImpl implements JobService {
+  private readonly ctx: AppContext;
+  private readonly orch: Orchestrator;
+  /** First storyboard and AI edits in review, per job. */
+  private readonly understanding = new Map<string, Work>();
+  private readonly chats = new Map<string, Work>();
+  private readonly signIns = new Map<string, SignInHandle>();
+  private readonly unsubscribe: () => void;
+
+  constructor(
+    private readonly deps: JobServiceDeps,
+    options: ServiceOptions
+  ) {
+    this.ctx = createAppContext(deps, options);
+    this.orch = new Orchestrator(this.ctx);
+    this.unsubscribe = deps.store.onDidChange((e) => this.ctx.emit(e.jobId, e.kind === 'created' ? 'created' : e.kind === 'removed' ? 'removed' : e.kind === 'storyboard' ? 'storyboard' : e.kind === 'scene' ? 'scene' : 'state'));
+  }
+
+  private get store() {
+    return this.deps.store;
+  }
+
+  onDidChange(listener: (e: JobEvent) => void): Unsubscribe {
+    return this.ctx.bus.on(listener);
+  }
+
+  // ------------------------------------------------------------------ read
+
+  private live(id: string): boolean {
+    return this.orch.isLive(id) || this.understanding.has(id);
+  }
+
+  async listJobs(): Promise<{ jobs: JobSummary[]; invalid: Array<{ id: string; error: string }> }> {
+    const { jobs, invalid } = await this.store.list();
+    const out: JobSummary[] = [];
+    for (const s of jobs) {
+      const sb = s.storyboardVersion > 0 ? await this.store.getStoryboard(s.id).catch(() => undefined) : undefined;
+      out.push({
+        id: s.id,
+        title: s.title,
+        status: s.status,
+        interrupted: this.store.isInterrupted(s) && !this.live(s.id),
+        updatedAt: s.updatedAt,
+        scenes: (sb?.scenes ?? []).map((sc) => ({ id: sc.id, title: sc.title, status: s.scenes[sc.id]?.status ?? 'pending', version: s.scenes[sc.id]?.version ?? 0 })),
+        storyboardVersion: s.storyboardVersion,
+        hasOutput: await pathExists(path.join(this.store.outDir(s.id), 'final.mp4'))
+      });
+    }
+    return { jobs: out, invalid };
+  }
+
+  async getJobView(id: string, uris: UriMapper): Promise<JobView> {
+    return buildJobView(this.ctx, id, uris, { serviceBusy: this.understanding.has(id), orch: this.orch.runView(id) });
+  }
+
+  getChat(id: string): Promise<ChatEntryView[]> {
+    return this.ctx.chat.list(id);
+  }
+
+  jobDir(id: string): string {
+    return this.store.jobDir(id);
+  }
+
+  sceneFile(id: string, sceneId: string, version?: number): string {
+    let v = version;
+    if (v === undefined) {
+      try {
+        v = Math.max(1, ...readdirSync(this.store.sceneRoot(id, sceneId)).map((n) => Number(/^v(\d+)$/.exec(n)?.[1] ?? 0)));
+      } catch {
+        v = 1;
+      }
+    }
+    return path.join(this.store.sceneDir(id, sceneId, v), 'Scene.tsx');
+  }
+
+  // ------------------------------------------------------------------ create and edit
+
+  async createJob(input: CreateJobInput, opts: { model?: ChatModel } = {}): Promise<string> {
+    const title = input.title.trim();
+    if (!title) throw new JobUserError('Give the video a title.');
+    const brief = parseBrief(this.ctx.redactor.redactDeep(input.brief));
+    const state = await this.store.create({ title, brief });
+    const id = state.id;
+    const src = brief.source;
+    if (src.type === 'url' && this.needsConfirmation(src.value, brief, [])) {
+      await this.store.transition(id, 'awaiting_confirmation', 'orchestrator');
+      await setPendingUrl(this.ctx, id, src.value);
+      this.ctx.emit(id, 'needUrlConfirm', src.value);
+      return id;
+    }
+    await this.store.transition(id, 'understanding', 'orchestrator');
+    this.understand(id, opts.model);
+    return id;
+  }
+
+  private needsConfirmation(url: string, brief: Brief, allowed: readonly string[]): boolean {
+    const own = [brief.run?.url, this.deps.config.config.run.url].filter((x): x is string => !!x);
+    const c = classifyUrl(url, own);
+    return c.needsConfirmation && !allowed.includes(c.host);
+  }
+
+  /** First storyboard, in the background. */
+  private understand(id: string, model?: ChatModel): void {
+    if (this.understanding.has(id)) return;
+    const abort = new AbortController();
+    const work: Work = { abort, promise: Promise.resolve() };
+    this.understanding.set(id, work);
+    work.promise = (async () => {
+      const outcome = await runUnderstanding(this.ctx, id, abort.signal, model ? { model } : {});
+      if (outcome === 'storyboard') {
+        this.ctx.emit(id, 'storyboard', 'The storyboard is ready for review.');
+        await this.drainReview(id, abort.signal, model);
+      } else if (outcome === 'needsUrl') {
+        const url = await readPendingUrl(this.ctx, id);
+        this.ctx.emit(id, 'needUrlConfirm', url);
+      }
+    })()
+      .catch((err: Error) => this.ctx.log.error(`Storyboard run for ${id} stopped: ${err.message}`))
+      .finally(() => {
+        this.understanding.delete(id);
+        this.ctx.emit(id, 'state');
+      });
+  }
+
+  /** Runs queued `ai` requests while the job waits for review. The orchestrator is not running then. */
+  private async drainReview(id: string, signal: AbortSignal, model?: ChatModel): Promise<void> {
+    for (;;) {
+      if (signal.aborted) return;
+      const s = await this.store.get(id);
+      const req = s.requests[0];
+      if (s.status !== 'storyboard_review' || !req) return;
+      if (req.type !== 'ai') {
+        await this.store.completeRequest(id, req.id);
+        continue;
+      }
+      try {
+        const reply = await runAiRequest(this.ctx, id, req, signal, model);
+        if (reply.trim()) await this.ctx.chat.say(id, 'assistant', reply);
+        await this.store.completeRequest(id, req.id);
+      } catch (err) {
+        if (signal.aborted) return;
+        const text = describeModelError(err);
+        await this.ctx.chat.say(id, 'note', `The storyboard change did not run. ${text}`);
+        await this.store.completeRequest(id, req.id);
+        this.ctx.emit(id, 'error', text);
+        return;
+      }
+    }
+  }
+
+  async saveBrief(id: string, briefIn: Brief): Promise<void> {
+    const brief = parseBrief(this.ctx.redactor.redactDeep(briefIn));
+    const before = await this.store.get(id);
+    if (this.understanding.has(id)) throw new JobUserError('The storyboard is being written. Wait for it to finish.');
+    await this.store.updateBrief(id, brief);
+    if (before.status === 'storyboard_review') {
+      await this.store.transition(id, 'understanding', 'ui');
+      this.understand(id);
+    }
+  }
+
+  private assertEditable(status: string): void {
+    if (status === 'rendering') throw new JobUserError('The storyboard is locked while the final cut renders.');
+    if (status === 'understanding' || status === 'draft' || status === 'awaiting_confirmation') throw new JobUserError('There is no storyboard to edit yet.');
+    if (status === 'done') throw new JobUserError('Reopen the finished job before editing it.');
+  }
+
+  /** After a storyboard change: scenes that need building put a reviewed job back to building. */
+  private async afterStoryboardChange(id: string): Promise<void> {
+    const s = await this.store.get(id);
+    const pending = Object.values(s.scenes).some((x) => x.status === 'pending');
+    if (s.status === 'scenes_review' && pending) {
+      await this.store.transition(id, 'building', 'ui');
+      this.orch.start(id);
+    } else if (s.status === 'building' && pending) {
+      this.orch.start(id);
+    }
+  }
+
+  async saveStoryboard(id: string, scenes: Scene[]): Promise<void> {
+    const s = await this.store.get(id);
+    this.assertEditable(s.status);
+    parseScenes(scenes);
+    await this.store.saveStoryboard(id, this.ctx.redactor.redactDeep(scenes), 'user');
+    await this.afterStoryboardChange(id);
+  }
+
+  async restoreStoryboard(id: string, version: number): Promise<void> {
+    this.assertEditable((await this.store.get(id)).status);
+    await this.store.restoreStoryboard(id, version, 'user');
+    await this.afterStoryboardChange(id);
+  }
+
+  async askAi(id: string, text: string, sceneId?: string): Promise<void> {
+    const clean = text.trim();
+    if (!clean) throw new JobUserError('Say what to change.');
+    const s = await this.store.get(id);
+    this.assertEditable(s.status);
+    await this.store.enqueue(id, { type: 'ai', text: this.ctx.redactor.redact(clean), ...(sceneId ? { sceneId } : {}) });
+    await this.kick(id);
+  }
+
+  async keepAiChange(id: string): Promise<void> {
+    await fsp.rm(path.join(this.store.jobDir(id), AI_CHANGE_FILE), { force: true });
+    this.ctx.emit(id, 'aiChange');
+  }
+
+  async undoAiChange(id: string): Promise<void> {
+    const marker = await readAiChange(this.ctx, id);
+    if (!marker) throw new JobUserError('There is no AI change to undo.');
+    this.assertEditable((await this.store.get(id)).status);
+    await this.store.restoreStoryboard(id, marker.fromVersion, 'user');
+    await fsp.rm(path.join(this.store.jobDir(id), AI_CHANGE_FILE), { force: true });
+    this.ctx.emit(id, 'aiChange');
+    await this.afterStoryboardChange(id);
+  }
+
+  async feedback(id: string, sceneId: string, text: string): Promise<void> {
+    await this.queueScene(id, 'feedback', sceneId, text);
+  }
+
+  async rebuild(id: string, sceneId: string): Promise<void> {
+    await this.queueScene(id, 'rebuild', sceneId, '');
+  }
+
+  async editNarration(id: string, sceneId: string, text: string): Promise<void> {
+    await this.queueScene(id, 'narration', sceneId, text);
+  }
+
+  private async queueScene(id: string, type: 'feedback' | 'rebuild' | 'narration', sceneId: string, text: string): Promise<void> {
+    const s = await this.store.get(id);
+    this.assertEditable(s.status);
+    if (type !== 'rebuild' && !text.trim()) throw new JobUserError('Write what to change.');
+    const sb = await this.store.getStoryboard(id);
+    if (!sb?.scenes.some((x) => x.id === sceneId)) throw new JobUserError(`There is no scene ${sceneId}.`);
+    await this.store.enqueue(id, { type, sceneId, text: this.ctx.redactor.redact(text.trim()) });
+    await this.kick(id);
+  }
+
+  /** Starts whatever the queue needs, according to the status. Paused jobs keep their queue. */
+  private async kick(id: string): Promise<void> {
+    const s = await this.store.get(id);
+    if (s.requests.length === 0) return;
+    if (s.status === 'storyboard_review') {
+      if (!this.understanding.has(id)) {
+        const abort = new AbortController();
+        const work: Work = { abort, promise: Promise.resolve() };
+        this.understanding.set(id, work);
+        work.promise = this.drainReview(id, abort.signal)
+          .catch((err: Error) => this.ctx.log.error(`AI edit for ${id} stopped: ${err.message}`))
+          .finally(() => {
+            this.understanding.delete(id);
+            this.ctx.emit(id, 'state');
+          });
+        this.ctx.emit(id, 'progress', 'Editing the storyboard');
+      }
+    } else if (s.status === 'scenes_review') {
+      await this.store.transition(id, 'building', 'ui');
+      this.orch.start(id);
+    } else if (s.status === 'building') {
+      this.orch.start(id);
+    }
+  }
+
+  async setStep(id: string, step: JobView['step']): Promise<void> {
+    await this.store.setLastStep(id, step);
+  }
+
+  // ------------------------------------------------------------------ gates (the user did it in the UI)
+
+  async allowThirdParty(id: string, url: string): Promise<void> {
+    await this.store.allowThirdParty(id, url, 'ui');
+    const pending = await readPendingUrl(this.ctx, id);
+    if (pending && hostOf(pending) === hostOf(url)) await clearPendingUrl(this.ctx, id);
+    const s = await this.store.get(id);
+    if (s.status === 'awaiting_confirmation') {
+      await this.store.transition(id, 'understanding', 'ui');
+      this.understand(id);
+    } else if (s.status === 'understanding' && !this.understanding.has(id)) {
+      this.understand(id);
+    } else if (s.status === 'building' || s.status === 'paused') {
+      if (this.orch.hasHold(id)) this.orch.resume(id);
+    }
+    this.ctx.emit(id, 'state');
+  }
+
+  async confirmStoryboard(id: string): Promise<void> {
+    const s = await this.store.get(id);
+    if (s.status !== 'storyboard_review') throw new JobUserError('The storyboard is not waiting for confirmation.');
+    if (this.understanding.has(id)) throw new JobUserError('The storyboard is being changed. Wait for it to finish.');
+    if (s.storyboardVersion === 0) throw new JobUserError('There is no storyboard to confirm.');
+    if (s.requests.length > 0) throw new JobUserError('A change is still queued. Wait for it to finish.');
+    await this.store.transition(id, 'building', 'ui');
+    this.orch.start(id);
+  }
+
+  async startBuilding(id: string): Promise<void> {
+    const s = await this.store.get(id);
+    if (s.status !== 'building') throw new JobUserError('The job is not building.');
+    this.orch.start(id);
+  }
+
+  async acceptScene(id: string, sceneId: string): Promise<void> {
+    await this.store.acceptScene(id, sceneId, 'ui');
+  }
+
+  async unacceptScene(id: string, sceneId: string): Promise<void> {
+    await this.store.setSceneStatus(id, sceneId, 'ready', 'ui');
+  }
+
+  async pause(id: string): Promise<void> {
+    await this.store.transition(id, 'paused', 'ui');
+    this.orch.pause(id);
+  }
+
+  async resume(id: string): Promise<void> {
+    const s = await this.store.get(id);
+    if (s.status === 'paused') {
+      await this.store.transition(id, 'building', 'ui');
+      if (this.orch.isLive(id)) this.orch.resume(id);
+      else this.orch.start(id);
+    } else if (s.status === 'building') {
+      if (this.orch.isLive(id)) this.orch.resume(id);
+      else this.orch.start(id);
+    } else if (s.status === 'understanding') {
+      if (!this.understanding.has(id)) this.understand(id);
+    } else if (s.status === 'rendering') {
+      if (!this.orch.isLive(id)) this.orch.startFinalCut(id);
+    } else {
+      throw new JobUserError(`A ${s.status.replace('_', ' ')} job cannot be resumed.`);
+    }
+  }
+
+  async cancel(id: string): Promise<void> {
+    const s = await this.store.get(id);
+    this.understanding.get(id)?.abort.abort();
+    this.chats.get(id)?.abort.abort();
+    await this.orch.cancel(id);
+    await this.understanding.get(id)?.promise;
+    if (s.status === 'rendering') return; // the render goes back to scenes_review by itself
+    const now = await this.store.get(id);
+    if (now.status === 'rendering') return;
+    await this.store.transition(id, 'cancelled', 'ui');
+  }
+
+  async makeFinalCut(id: string): Promise<void> {
+    const s = await this.store.get(id);
+    if (s.status !== 'scenes_review') throw new JobUserError('Review the scenes first.');
+    const sb = await this.store.getStoryboard(id);
+    if (!sb || !sb.scenes.every((x) => s.scenes[x.id]?.status === 'accepted')) throw new JobUserError('Accept every scene before the final cut.');
+    await this.store.transition(id, 'rendering', 'ui');
+    this.orch.startFinalCut(id);
+  }
+
+  async reopen(id: string): Promise<void> {
+    const s = await this.store.get(id);
+    switch (s.status) {
+      case 'done':
+        await this.store.transition(id, 'scenes_review', 'ui');
+        return;
+      case 'cancelled':
+        await this.store.transition(id, 'draft', 'ui');
+        await this.store.transition(id, 'understanding', 'ui');
+        if (s.storyboardVersion > 0) await this.store.transition(id, 'storyboard_review', 'orchestrator');
+        else this.understand(id);
+        return;
+      case 'failed': {
+        const built = Object.values(s.scenes).some((x) => x.version > 0);
+        if (s.storyboardVersion === 0) {
+          await this.store.transition(id, 'understanding', 'ui');
+          this.understand(id);
+        } else if (built) {
+          await this.store.transition(id, 'scenes_review', 'ui');
+        } else {
+          await this.store.transition(id, 'building', 'ui');
+          this.orch.start(id);
+        }
+        return;
+      }
+      case 'scenes_review':
+        await this.store.transition(id, 'storyboard_review', 'ui');
+        return;
+      default:
+        throw new JobUserError(`A ${s.status.replace('_', ' ')} job cannot be reopened.`);
+    }
+  }
+
+  // ------------------------------------------------------------------ sign-in
+
+  async signIn(id: string): Promise<void> {
+    const s = await this.store.get(id);
+    const site = s.brief.authSite || this.deps.config.config.auth.site;
+    if (!site) throw new JobUserError('Set the login page in the brief or in director-cut.yaml (auth.site).');
+    const handle = this.deps.ports.auth.signIn(site, authStatePathOf(this.deps.config.config, this.deps.workspaceRoot));
+    this.signIns.set(id, handle);
+    await handle.ready;
+  }
+
+  async confirmSignedIn(id: string): Promise<void> {
+    const handle = this.signIns.get(id);
+    if (!handle) throw new JobUserError('No sign-in is open. Start it again.');
+    await handle.save();
+    this.signIns.delete(id);
+    if (this.orch.hasHold(id)) this.orch.resume(id);
+    this.ctx.emit(id, 'state', 'Signed in');
+  }
+
+  async forgetSession(): Promise<void> {
+    await this.deps.ports.auth.forget(authStatePathOf(this.deps.config.config, this.deps.workspaceRoot));
+  }
+
+  // ------------------------------------------------------------------ chat
+
+  async chatSend(id: string, text: string, opts: ChatTurnOptions = {}): Promise<void> {
+    const clean = text.trim();
+    if (!clean) return;
+    if (this.chats.has(id)) throw new JobUserError('The assistant is still answering. Stop it or wait.');
+    const abort = new AbortController();
+    const outer = opts.signal;
+    if (outer) outer.addEventListener('abort', () => abort.abort(), { once: true });
+    const work: Work = { abort, promise: Promise.resolve() };
+    this.chats.set(id, work);
+    const turn = (async () => {
+      await this.ctx.chat.say(id, 'user', clean);
+      const state = await this.store.get(id);
+      const sb = state.storyboardVersion > 0 ? await this.store.getStoryboard(id) : undefined;
+      const view = this.orch.runView(id);
+      const snapshot = this.ctx.chat.snapshot({
+        state,
+        scenes: (sb?.scenes ?? []).map((x) => ({ id: x.id, title: x.title, kind: x.kind, seconds: x.seconds })),
+        run: { live: this.live(id), paused: view.paused, interrupted: this.store.isInterrupted(state) && !this.live(id), ...(view.sceneId ? { sceneId: view.sceneId } : {}), ...(view.label ? { label: view.label } : {}) }
+      });
+      const lines = (await this.ctx.chat.recentLines(id, 11)).slice(0, -1);
+      try {
+        const result = await runRole(this.ctx, {
+          role: 'chat',
+          jobId: id,
+          signal: abort.signal,
+          task: `The user wrote:\n${this.ctx.redactor.redact(clean)}`,
+          label: 'Answering',
+          snapshot,
+          chatLines: lines,
+          ...(opts.model ? { model: opts.model } : {}),
+          ...(opts.onDelta ? { onText: opts.onDelta } : {})
+        });
+        const reply = result.text.trim() || (result.toolCalls > 0 ? 'Done.' : 'I have nothing to add.');
+        await this.ctx.chat.say(id, 'assistant', reply);
+      } catch (err) {
+        if (!abort.signal.aborted) await this.ctx.chat.say(id, 'note', describeModelError(err));
+        else await this.ctx.chat.say(id, 'note', 'Stopped.');
+      }
+      await this.kick(id);
+    })()
+      .catch((err: Error) => this.ctx.log.error(`Chat turn for ${id} stopped: ${err.message}`))
+      .finally(() => this.chats.delete(id));
+    work.promise = turn;
+    await turn;
+  }
+
+  chatStop(id: string): void {
+    this.chats.get(id)?.abort.abort();
+  }
+
+  // ------------------------------------------------------------------ housekeeping
+
+  async findInterrupted(): Promise<string[]> {
+    const { jobs } = await this.store.list();
+    return jobs.filter((s) => this.store.isInterrupted(s) && !this.live(s.id)).map((s) => s.id);
+  }
+
+  async copyOutput(id: string): Promise<string | undefined> {
+    return copyOutputs(this.store.outDir(id), this.deps.workspaceRoot, this.deps.config.config.output.copyFinalTo, id);
+  }
+
+  async whenIdle(id?: string): Promise<void> {
+    for (;;) {
+      const work = [...this.understanding.entries(), ...this.chats.entries()].filter(([k]) => !id || k === id).map(([, w]) => w.promise);
+      await this.orch.whenIdle(id);
+      if (work.length === 0) {
+        if (!this.orch.isLive(id ?? '') && (id ? !this.understanding.has(id) && !this.chats.has(id) : this.understanding.size === 0 && this.chats.size === 0)) return;
+        continue;
+      }
+      await Promise.all(work);
+    }
+  }
+
+  dispose(): void {
+    this.unsubscribe();
+    for (const w of [...this.understanding.values(), ...this.chats.values()]) w.abort.abort();
+    for (const [id, h] of this.signIns) {
+      void h.cancel().catch(() => undefined);
+      this.signIns.delete(id);
+    }
+    void this.store.list().then(({ jobs }) => jobs.forEach((j) => void this.orch.cancel(j.id))).catch(() => undefined);
+  }
+}

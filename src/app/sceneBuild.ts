@@ -12,7 +12,7 @@ import { pathExists, readJsonFile, writeAtomic, writeJsonAtomic } from '../core/
 import { PortError } from '../core/ports';
 import type { TypeIssue } from '../core/ports';
 import type { Scene, Step } from '../core/schemas';
-import { sceneCues } from '../core/subtitles';
+import { sceneCues, toVtt, type Cue } from '../core/subtitles';
 import { classifyUrl } from '../core/urlSafety';
 import { describeModelError, runRole, type AppContext } from './appContext';
 import { VIDEO } from './finalCut';
@@ -510,6 +510,8 @@ export class SceneBuilder {
   private async finishStep(s: Session): Promise<void> {
     const { ports } = this.ctx.deps;
     this.h.onPhase(s.jobId, s.scene.id, `Rendering ${s.scene.title}`);
+    const cues = (await pathExists(path.join(s.tmpDir, 'cues.json'))) ? ((await readJsonFile(path.join(s.tmpDir, 'cues.json'))) as Cue[]) : [];
+    if (cues.length > 0) await writeAtomic(path.join(s.tmpDir, 'captions.vtt'), toVtt(cues));
     try {
       await this.h.renderSem.run(async () => {
         await ports.scene.bundleAndStill(s.tmpDir, s.signal);

@@ -52,7 +52,7 @@ export interface RunRequest {
   context?: Omit<ContextInput, 'rolePrompt' | 'task'>;
   /** Short label for the chat row, for example "Writing the storyboard". */
   label?: string;
-  /** Streams the assistant text as it arrives. */
+  /** Called with each piece of assistant text as it arrives. */
   onText?: (text: string) => void;
 }
 
@@ -122,7 +122,6 @@ export class AgentRunner {
         steps += 1;
         const { text: stepText, calls } = await this.sendWithRetry(req, messages, tools);
         text = stepText;
-        if (stepText) req.onText?.(stepText);
         if (calls.length === 0) break;
 
         const assistantParts: MsgPart[] = [];
@@ -182,7 +181,10 @@ export class AgentRunner {
       const calls: Array<{ id: string; name: string; input: Record<string, unknown> }> = [];
       try {
         for await (const ev of this.deps.client.send(req.model, messages, tools, req.signal)) {
-          if (ev.type === 'text') text += ev.value;
+          if (ev.type === 'text') {
+            text += ev.value;
+            req.onText?.(ev.value);
+          }
           else calls.push({ id: ev.id, name: ev.name, input: ev.input });
         }
         return { text, calls };

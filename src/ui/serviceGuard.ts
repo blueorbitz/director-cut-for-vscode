@@ -5,6 +5,8 @@
 // No `vscode` import: the toasts come in through `onBlocked`, so every rule is unit tested.
 import type { JobServiceApi } from '../app/jobServiceApi';
 import type { Logger, SetupItem, SetupPort } from '../core/ports';
+import type { Brief } from '../core/schemas';
+import { needsRunChoice } from './briefChecks';
 import { TRUST_FEATURES, untrustedText } from './trustText';
 
 /** Why a call did not start. `reported` is true when `onBlocked` already showed the reason, so callers must not show it again. */
@@ -27,6 +29,11 @@ export interface GuardDeps {
   /** Shows the reason to the user (one toast). When absent the BlockedError carries the text for the caller to show. */
   onBlocked?(blocked: Blocked): void;
   log: Logger;
+  /**
+   * R3.5: called with a draft's brief when look is eal and nothing says how to run the app. Returns the brief to use,
+   * or undefined when the user cancelled (the job stays a draft).
+   */
+  resolveRun?(brief: Brief): Promise<Brief | undefined>;
 }
 
 /** Methods that call a model, run a runtime script or run a task, and the feature name the user reads. */
@@ -79,6 +86,15 @@ export function guardService(target: JobServiceApi, deps: GuardDeps): JobService
     if (first) block({ kind: 'setup', message: setupBlockedText(first), item: first });
   }
 
+  async function chooseRun(id: string): Promise<void> {
+    if (!deps.resolveRun) return;
+    const { brief } = await target.getJobView(id, { toWebviewUri: (p) => p });
+    if (!needsRunChoice(brief)) return;
+    const next = await deps.resolveRun(brief);
+    if (!next) throw new BlockedError('The video was not started. Add run settings or switch to staged screens, then press Start.', false);
+    if (next !== brief) await target.saveBrief(id, next);
+  }
+
   return new Proxy(target, {
     get(t, prop) {
       const value: unknown = Reflect.get(t, prop, t);
@@ -90,6 +106,7 @@ export function guardService(target: JobServiceApi, deps: GuardDeps): JobService
       return async (...args: unknown[]): Promise<unknown> => {
         if (feature && !deps.isTrusted()) block({ kind: 'untrusted', feature, message: untrustedText(feature) });
         if (needsSetup) await preflight(prop, args);
+        if (prop === 'startUnderstanding') await chooseRun(typeof args[0] === 'string' ? args[0] : '');
         return call(...args);
       };
     }

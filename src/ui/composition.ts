@@ -10,6 +10,7 @@ import { writeJsonAtomic } from '../core/fsAtomic';
 import { writeDataGitignore } from '../core/gitignore';
 import { JobStore } from '../core/jobStore';
 import type { KeyValueStore, Logger, Ports, SecretStore, TaskHost } from '../core/ports';
+import type { Brief } from '../core/schemas';
 import { harvestEnvSecrets, type Redactor } from '../core/redact';
 import type { ChatModel } from '../agent/modelClient';
 import type { ModelRef, Role } from '../agent/modelPicker';
@@ -38,6 +39,8 @@ export interface StackInput {
   roleOverrides?: () => Partial<Record<Role, ModelRef>>;
   /** Shows why a call did not start (untrusted workspace, failed setup check). Without it the thrown BlockedError carries the text. */
   onBlocked?: (blocked: Blocked) => void;
+  /** R3.5: asks what to do when look is real and there is no way to run the app. */
+  resolveRun?: (brief: Brief) => Promise<Brief | undefined>;
 }
 
 export interface Stack {
@@ -121,7 +124,8 @@ export async function buildStack(input: StackInput): Promise<Stack> {
     isTrusted: input.isTrusted,
     setup: () => ports.setup,
     log: input.log,
-    ...(input.onBlocked ? { onBlocked: input.onBlocked } : {})
+    ...(input.onBlocked ? { onBlocked: input.onBlocked } : {}),
+    ...(input.resolveRun ? { resolveRun: input.resolveRun } : {})
   });
 
   // Frozen copy: each job keeps the config it was created with, whatever happens to director-cut.yaml later (R2).

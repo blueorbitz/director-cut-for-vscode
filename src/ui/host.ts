@@ -21,6 +21,8 @@ import { SetupView } from './setupView';
 import { StatusBar } from './statusBar';
 import { STORYBOARD_EDITOR_TYPE, StoryboardEditorProvider } from './storyboardEditor';
 import { SwitchableService, unavailableService } from './switchableService';
+import { resolveRunSettings } from './briefChecks';
+import { askRunChoice } from './runChoice';
 import { isTrusted, requireTrust } from './trust';
 import { pickWorkspaceFolder, forgetWorkspaceFolder } from './workspaceFolder';
 import { TypeDiagnostics } from './typeDiagnostics';
@@ -156,6 +158,7 @@ export async function activateHost(context: vscode.ExtensionContext, factories: 
         isTrusted,
         pickModelUi,
         roleOverrides,
+        resolveRun: (brief) => resolveRunSettings(brief, () => askRunChoice()),
         onBlocked: (b) => {
           if (b.kind === 'untrusted') requireTrust(b.feature);
           else void vscode.window.showWarningMessage(b.message, 'Check Setup').then((pick) => (pick ? vscode.commands.executeCommand('directorsCut.checkSetup') : undefined));

@@ -16,6 +16,7 @@ const BACKOFF_MS = [1000, 2000, 4000];
 
 export interface RunRow {
   runId: string;
+  jobId: string;
   role: Role;
   sceneId?: string;
   status: 'running' | 'done' | 'failed';
@@ -91,7 +92,7 @@ export class AgentRunner {
     const runId = `run-${Date.now().toString(36)}-${++runCounter}`;
     const label = req.label ?? `Running ${req.role}`;
     const row = (status: RunRow['status'], detail?: string): void => {
-      const r: RunRow = { runId, role: req.role, status, label };
+      const r: RunRow = { runId, jobId: req.jobId, role: req.role, status, label };
       if (req.sceneId) r.sceneId = req.sceneId;
       if (detail) r.detail = deps.redact(detail);
       deps.onRow?.(r);

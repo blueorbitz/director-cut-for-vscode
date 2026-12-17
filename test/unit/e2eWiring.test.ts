@@ -40,6 +40,17 @@ describe('appContext wiring', () => {
   });
 });
 
+describe('run rows name the model (C-16)', () => {
+  it('a real runner row reaches the chat thread with the model name', async () => {
+    const h = makeHarness();
+    const ctx = createAppContext(h.deps, h.options);
+    const id = await jobBuilding(h, fauxScenes(3));
+    await ctx.chat.appendRun({ runId: 'r1', jobId: id, role: 'chat', status: 'done', label: 'Chat', model: 'Test Model' });
+    const rows = (await ctx.chat.list(id)).filter((e) => e.kind === 'run');
+    expect(rows.at(-1)?.run?.model).toBe('Test Model');
+  });
+});
+
 describe('run.url is trusted only on loopback (A-26)', () => {
   it('keeps loopback and drops other hosts', () => {
     expect(trustedRunUrls(['http://localhost:5173', 'https://evil.example.org', undefined, 'http://127.0.0.1:3000'])).toEqual(['http://localhost:5173', 'http://127.0.0.1:3000']);

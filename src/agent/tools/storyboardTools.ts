@@ -1,9 +1,11 @@
 // save_storyboard, edit_storyboard, queue_edit. Validation errors go back to the model as text with the
 // field path (for example `scenes[2].kind: must be one of record, faux, card`).
+import { promises as fsp } from 'node:fs';
 import path from 'node:path';
 import type { ToolEnv } from './env';
 import { writeJsonAtomic } from '../../core/fsAtomic';
-import { SchemaError, parseScenes, type Scene } from '../../core/schemas';
+import { StoryboardConflictError, type SaveStoryboardResult } from '../../core/jobStore';
+import { JOB_STATUSES, SchemaError, parseScenes, type Scene } from '../../core/schemas';
 import { addScene, moveScene, removeScene, updateScene } from '../../core/storyboardOps';
 import { ToolError, type ToolDef } from '../toolRegistry';
 
@@ -50,9 +52,31 @@ function asToolError(err: unknown): ToolError {
   return new ToolError((err as Error).message);
 }
 
+/** A save made while the storyboard moved under the tool (B-17): the model must read it again. */
+async function saveChecked(env: ToolEnv, jobId: string, scenes: Scene[], summary: string | undefined, expectedVersion: number): Promise<SaveStoryboardResult> {
+  try {
+    return await env.store.saveStoryboard(jobId, scenes, 'crew', summary, { expectedVersion });
+  } catch (err) {
+    if (err instanceof StoryboardConflictError) throw new ToolError(`${err.message} Call get_job and try again.`);
+    throw err;
+  }
+}
+
+/**
+ * Writes the Keep or Undo marker. While a marker ends at the version this change started from, its first `fromVersion`
+ * stays, so Undo reverts every AI save of the request and not only the last one (B-8).
+ */
 async function markAiChange(env: ToolEnv, jobId: string, from: number, to: number): Promise<void> {
-  const marker: AiChangeMarker = { fromVersion: from, toVersion: to };
-  await writeJsonAtomic(path.join(env.store.jobDir(jobId), AI_CHANGE_FILE), marker);
+  const file = path.join(env.store.jobDir(jobId), AI_CHANGE_FILE);
+  let fromVersion = from;
+  try {
+    const previous = JSON.parse(await fsp.readFile(file, 'utf8')) as Partial<AiChangeMarker>;
+    if (previous.toVersion === from && typeof previous.fromVersion === 'number' && previous.fromVersion < from) fromVersion = previous.fromVersion;
+  } catch {
+    // no marker yet, or an unreadable one: start a new one
+  }
+  const marker: AiChangeMarker = { fromVersion, toVersion: to };
+  await writeJsonAtomic(file, marker);
 }
 
 export function saveStoryboardTool(env: ToolEnv): ToolDef {
@@ -77,7 +101,7 @@ export function saveStoryboardTool(env: ToolEnv): ToolDef {
       }
       const before = await env.store.get(ctx.jobId);
       const summary = typeof input.summary === 'string' ? input.summary : undefined;
-      const saved = await env.store.saveStoryboard(ctx.jobId, scenes, 'crew', summary);
+      const saved = await saveChecked(env, ctx.jobId, scenes, summary, before.storyboardVersion);
       const version = saved.storyboard.version;
       if (before.status === 'understanding') {
         await env.store.transition(ctx.jobId, 'storyboard_review', 'agent');
@@ -183,7 +207,7 @@ export function editStoryboardTool(env: ToolEnv): ToolDef {
         throw asToolError(err);
       }
       const summary = typeof input.summary === 'string' ? input.summary : undefined;
-      const saved = await env.store.saveStoryboard(ctx.jobId, scenes, 'crew', summary);
+      const saved = await saveChecked(env, ctx.jobId, scenes, summary, current.version);
       await markAiChange(env, ctx.jobId, current.version, saved.storyboard.version);
       env.emit({ jobId: ctx.jobId, kind: 'aiChange', message: saved.storyboard.summary });
       env.emit({ jobId: ctx.jobId, kind: 'storyboard', message: `Storyboard version ${saved.storyboard.version} saved` });
@@ -209,6 +233,8 @@ export function queueEditTool(env: ToolEnv): ToolDef {
       additionalProperties: false
     },
     roles: ['chat'],
+    // Not while the final cut renders or after it is done: the request would sit unread (B-12).
+    statuses: JOB_STATUSES.filter((s) => s !== 'rendering' && s !== 'done'),
     async handler(input, ctx) {
       const type = input.type as 'ai' | 'feedback' | 'rebuild' | 'narration';
       const text = typeof input.text === 'string' ? input.text.trim() : '';

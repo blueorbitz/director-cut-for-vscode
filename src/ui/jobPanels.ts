@@ -7,6 +7,7 @@ import type { Scene } from '../core/schemas';
 import type { HostToView, JobView, StepName } from '../shared/protocol';
 import type { ModelState } from './modelState';
 import { routeViewMessage, type PanelActions } from './panelRouter';
+import { jobFolderGone } from './refreshModel';
 import { appHtml, makeNonce, type WebviewMode } from './webviewHtml';
 
 export const JOB_PANEL_TYPE = 'directorscut.jobPanel';
@@ -187,8 +188,15 @@ export class WebviewSession implements vscode.Disposable {
           await this.post({ t: 'state', job, model: this.deps.modelState.current?.name });
           await this.pushChat();
         } catch (err) {
-          this.deps.log.warn(`Could not read job ${this.jobId}: ${err instanceof Error ? err.message : String(err)}`);
-          this.onGone?.();
+          const text = err instanceof Error ? err.message : String(err);
+          this.deps.log.warn(`Could not read job ${this.jobId}: ${text}`);
+          // A half-written or invalid state.json (the user is editing it) must not close the panel and lose its view.
+          // Close only when the job folder itself is gone; a 'removed' event closes it too.
+          if (jobFolderGone(this.deps.api, this.jobId)) {
+            this.onGone?.();
+            return;
+          }
+          void this.post({ t: 'toast', level: 'error', text: `Could not read this job right now: ${text}` });
           return;
         }
       } while (this.dirty);

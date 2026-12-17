@@ -1,4 +1,12 @@
 // Turns the absolute percentages of JobEvent progress into the increments vscode.Progress.report wants.
+/** How an output file of a job opens: text in the editor, the video in the system player, anything else not at all (D-18). */
+export function outputOpenMode(name: string): 'editor' | 'external' | 'none' {
+  const ext = /\.([^.\\/]+)$/.exec(name)?.[1]?.toLowerCase();
+  if (ext === 'srt' || ext === 'vtt') return 'editor';
+  if (ext === 'mp4') return 'external';
+  return 'none';
+}
+
 export class ProgressIncrements {
   private last = 0;
 

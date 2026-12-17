@@ -10,7 +10,7 @@ import type { PanelActions } from './panelRouter';
 import { pickModelUi } from './hostServices';
 import type { ModelState } from './modelState';
 import { versionFile } from './jobsTreeModel';
-import { ProgressIncrements } from './progressModel';
+import { outputOpenMode, ProgressIncrements } from './progressModel';
 import { requireTrust, TRUST_FEATURES } from './trust';
 
 export interface ActionsDeps {
@@ -139,8 +139,10 @@ export class Actions implements PanelActions {
       this.notify('warn', `${name} is not there yet.`);
       return;
     }
-    if (/\.(srt|vtt|json|txt|md)$/i.test(name)) await vscode.window.showTextDocument(file);
-    else await vscode.env.openExternal(file);
+    const how = outputOpenMode(name);
+    if (how === 'editor') await vscode.window.showTextDocument(file);
+    else if (how === 'external') await vscode.env.openExternal(file);
+    else this.notify('warn', `${name} is not a file Director's Cut opens. Use Reveal Output to find it.`);
   }
 
   async revealOutput(jobId: string): Promise<void> {

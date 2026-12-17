@@ -177,10 +177,15 @@ export async function activateHost(context: vscode.ExtensionContext, factories: 
     }
   }
 
+  const announced = new Set<string>();
   async function announceInterrupted(): Promise<void> {
     try {
-      const ids = await switchable.findInterrupted();
+      // Once per interrupted job: a config edit or a trust grant restarts the stack but is no news to the user.
+      const all = await switchable.findInterrupted();
+      for (const id of [...announced]) if (!all.includes(id)) announced.delete(id);
+      const ids = all.filter((id) => !announced.has(id));
       if (ids.length === 0) return;
+      for (const id of ids) announced.add(id);
       const pick = await vscode.window.showWarningMessage(
         ids.length === 1 ? 'A job was interrupted when VS Code closed.' : `${ids.length} jobs were interrupted when VS Code closed.`,
         'Resume',

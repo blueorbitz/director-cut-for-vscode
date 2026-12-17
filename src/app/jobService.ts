@@ -607,7 +607,12 @@ class JobServiceImpl implements JobService {
   }
 
   async deleteJob(id: string, opts: { trash?: (dir: string) => Promise<void> } = {}): Promise<void> {
-    await this.store.get(id);
+    try {
+      await this.store.get(id);
+    } catch (err) {
+      // A job whose state.json cannot be read (listed as invalid) can still be deleted, as long as its folder is there.
+      if (!(await pathExists(this.store.jobDir(id)))) throw err;
+    }
     if (this.live(id) || this.chats.has(id)) throw new JobUserError('Pause or cancel the job before deleting it.');
     const handle = this.signIns.get(id);
     if (handle) {

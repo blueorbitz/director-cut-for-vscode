@@ -1,5 +1,6 @@
 // Pure helpers that keep the jobs tree and the status bar from re-reading every job on every service event (D-14).
-import type { JobEventKind } from '../app/jobServiceApi';
+import { existsSync } from 'node:fs';
+import type { JobEventKind, JobServiceApi } from '../app/jobServiceApi';
 
 /** Event kinds that cannot change a job's row in the tree or the status bar text. */
 const LIST_NEUTRAL: ReadonlySet<JobEventKind> = new Set<JobEventKind>(['progress', 'chat', 'typeIssues', 'warning', 'aiChange', 'needUrlConfirm']);
@@ -36,3 +37,12 @@ export class Debounced {
 }
 
 export const REFRESH_DEBOUNCE_MS = 150;
+
+/** True when the job's folder is not on disk (or the service cannot name it). Decides whether a failed state read closes the panel (D-16). */
+export function jobFolderGone(api: Pick<JobServiceApi, 'jobDir'>, jobId: string): boolean {
+  try {
+    return !existsSync(api.jobDir(jobId));
+  } catch {
+    return true;
+  }
+}

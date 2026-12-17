@@ -32,12 +32,12 @@ export class ConfigHost implements vscode.Disposable {
       this.emitter,
       this.diagnostics,
       watcher,
-      watcher.onDidChange(() => void this.reload()),
-      watcher.onDidCreate(() => void this.reload()),
-      watcher.onDidDelete(() => void this.reload()),
+      watcher.onDidChange(() => this.reloadQuietly()),
+      watcher.onDidCreate(() => this.reloadQuietly()),
+      watcher.onDidDelete(() => this.reloadQuietly()),
       // Saving in VS Code reloads at once, without waiting for the file watcher.
       vscode.workspace.onDidSaveTextDocument((d) => {
-        if (samePath(d.uri.fsPath, this.file)) void this.reload();
+        if (samePath(d.uri.fsPath, this.file)) this.reloadQuietly();
       }),
       // Live feedback while typing, before the file is saved.
       vscode.workspace.onDidChangeTextDocument((e) => {
@@ -60,6 +60,11 @@ export class ConfigHost implements vscode.Disposable {
     const loaded = parseConfigText(text, this.root);
     this.diagnostics.set(vscode.Uri.file(this.file), toDiagnostics(configSpans(loaded.diagnostics, text)));
     return loaded;
+  }
+
+  /** Reload from a watcher or a save: a read error (EBUSY, EPERM) keeps the last config instead of an unhandled rejection. */
+  private reloadQuietly(): void {
+    this.reload().catch(() => undefined);
   }
 
   /** Reads the file from disk. A missing file means defaults and no diagnostics. */

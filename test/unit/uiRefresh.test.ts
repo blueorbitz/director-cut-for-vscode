@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { createJobService } from '../../src/app/jobService';
-import { affectsJobList, Debounced } from '../../src/ui/refreshModel';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { affectsJobList, Debounced, jobFolderGone } from '../../src/ui/refreshModel';
 import { makeHarness } from '../helpers/appHarness';
 import { makeBrief } from '../helpers/fixtures';
 
@@ -37,5 +40,14 @@ describe('tree and status refresh (D-14)', () => {
     const { jobs } = await svc.listJobs();
     expect(jobs).toHaveLength(50);
     expect(Date.now() - t0).toBeLessThan(1000);
+  });
+});
+
+describe('panel survives a failed state read (D-16)', () => {
+  it('closes only when the job folder is gone', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'dc-gone-'));
+    expect(jobFolderGone({ jobDir: () => dir }, 'j')).toBe(false);
+    expect(jobFolderGone({ jobDir: () => path.join(dir, 'missing') }, 'j')).toBe(true);
+    expect(jobFolderGone({ jobDir: () => { throw new Error('still starting'); } }, 'j')).toBe(true);
   });
 });

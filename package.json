@@ -547,6 +547,7 @@
     "check": "npm run typecheck && npm run lint && npm test",
     "package": "npm run build && vsce package --allow-missing-repository --no-dependencies",
     "test:webview": "node scripts/webview-test.mjs",
+    "test:vsix": "node test/vsix/run.mjs",
     "build:webview": "node esbuild.mjs"
   },
   "devDependencies": {

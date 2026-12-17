@@ -186,3 +186,17 @@ One commit per task, per your usual rule.
 - Which agent mode do you want the chat to run in: our own loop (the extension calls the picked model itself) or VS Code's agent mode (Copilot Chat drives, our tools are called as language model tools)? Recommendation: our own loop for build work, because it needs fixed order and gates; VS Code agent mode can still call the same tools.
 - Whether the Chat view needs Copilot Chat installed. The native Chat view comes with VS Code, but some features depend on the Copilot extension. To be checked against your VS Code version in the spec phase.
 - Minimum VS Code version (language model provider API is recent).
+## 14. Model requirement: Copilot at work, own provider for personal
+
+Requirement (user, 2026-12-17): at work use Copilot models. For personal use, other models connected to the VS Code Chat view through an external provider (Manage Language Models, bring your own key, or an extension-provided provider). The extension must work with both, with no Copilot-only code path.
+
+Design rules:
+- Never hard-code `vendor: 'copilot'`. Use the model the user picked in the Chat picker (`request.model` in the `@director` handler). For panel buttons, remember the last model used by `@director`, with a Quick Pick when none is known.
+- Model discovery uses `vscode.lm.selectChatModels()` with no vendor filter, so any provider in the picker is listed.
+- Check `capabilities.toolCalling` of the chosen model before a build. If false, show a clear message and offer another model.
+- No system messages in the VS Code model API: instructions go in as the first user message.
+- Handle consent, quota and "BYOK disabled by policy" errors (`LanguageModelError`) with a readable message.
+- Work vs personal: use VS Code Profiles (one profile with Copilot, one with the external provider). The extension stores nothing model-specific in the project, so `director-cut.yaml` is the same for both.
+- Own provider (Anthropic, OpenAI, OpenRouter, Ollama) via `registerLanguageModelChatProvider` stays as a fallback, only if the spike below fails.
+
+Spike (first task of the spec, before any other code): a 50-line test extension, run with (a) a Copilot model and (b) a BYOK model from Manage Language Models. Confirm for each: it is visible to `selectChatModels`, it arrives as `request.model` in a chat participant, and tool calling works through `sendRequest`. The outcome decides if the fallback provider is needed.

@@ -1,0 +1,120 @@
+// A JobServiceApi that forwards to a replaceable target. The UI holds this one object for its whole life, so the
+// service can be rebuilt (config change), replaced in tests, or be an "unavailable" stand-in when start-up failed.
+import type { JobEvent, JobServiceApi, JobSummary } from '../app/jobServiceApi';
+
+export class SwitchableService implements JobServiceApi {
+  private target: JobServiceApi;
+  private unsubscribe: () => void;
+  private readonly listeners = new Set<(e: JobEvent) => void>();
+
+  constructor(initial: JobServiceApi) {
+    this.target = initial;
+    this.unsubscribe = initial.onDidChange((e) => this.fire(e));
+  }
+
+  private fire(e: JobEvent): void {
+    for (const l of [...this.listeners]) l(e);
+  }
+
+  /** Swaps the target and tells listeners to refresh. The caller disposes the old target. */
+  set(next: JobServiceApi): void {
+    this.unsubscribe();
+    this.target = next;
+    this.unsubscribe = next.onDidChange((e) => this.fire(e));
+    this.fire({ jobId: '', kind: 'created' });
+  }
+
+  get current(): JobServiceApi {
+    return this.target;
+  }
+
+  onDidChange(listener: (e: JobEvent) => void): () => void {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  listJobs = (): ReturnType<JobServiceApi['listJobs']> => this.target.listJobs();
+  getJobView: JobServiceApi['getJobView'] = (id, uris) => this.target.getJobView(id, uris);
+  getChat: JobServiceApi['getChat'] = (id) => this.target.getChat(id);
+  jobDir: JobServiceApi['jobDir'] = (id) => this.target.jobDir(id);
+  sceneFile: JobServiceApi['sceneFile'] = (id, s, v) => this.target.sceneFile(id, s, v);
+  createJob: JobServiceApi['createJob'] = (i, o) => this.target.createJob(i, o);
+  saveBrief: JobServiceApi['saveBrief'] = (id, b) => this.target.saveBrief(id, b);
+  saveStoryboard: JobServiceApi['saveStoryboard'] = (id, s) => this.target.saveStoryboard(id, s);
+  askAi: JobServiceApi['askAi'] = (id, t, s) => this.target.askAi(id, t, s);
+  keepAiChange: JobServiceApi['keepAiChange'] = (id) => this.target.keepAiChange(id);
+  undoAiChange: JobServiceApi['undoAiChange'] = (id) => this.target.undoAiChange(id);
+  restoreStoryboard: JobServiceApi['restoreStoryboard'] = (id, v) => this.target.restoreStoryboard(id, v);
+  feedback: JobServiceApi['feedback'] = (id, s, t) => this.target.feedback(id, s, t);
+  rebuild: JobServiceApi['rebuild'] = (id, s) => this.target.rebuild(id, s);
+  editNarration: JobServiceApi['editNarration'] = (id, s, t) => this.target.editNarration(id, s, t);
+  setStep: JobServiceApi['setStep'] = (id, s) => this.target.setStep(id, s);
+  allowThirdParty: JobServiceApi['allowThirdParty'] = (id, u) => this.target.allowThirdParty(id, u);
+  confirmStoryboard: JobServiceApi['confirmStoryboard'] = (id) => this.target.confirmStoryboard(id);
+  startBuilding: JobServiceApi['startBuilding'] = (id) => this.target.startBuilding(id);
+  acceptScene: JobServiceApi['acceptScene'] = (id, s) => this.target.acceptScene(id, s);
+  unacceptScene: JobServiceApi['unacceptScene'] = (id, s) => this.target.unacceptScene(id, s);
+  pause: JobServiceApi['pause'] = (id) => this.target.pause(id);
+  resume: JobServiceApi['resume'] = (id) => this.target.resume(id);
+  cancel: JobServiceApi['cancel'] = (id) => this.target.cancel(id);
+  makeFinalCut: JobServiceApi['makeFinalCut'] = (id) => this.target.makeFinalCut(id);
+  reopen: JobServiceApi['reopen'] = (id) => this.target.reopen(id);
+  signIn: JobServiceApi['signIn'] = (id) => this.target.signIn(id);
+  confirmSignedIn: JobServiceApi['confirmSignedIn'] = (id) => this.target.confirmSignedIn(id);
+  forgetSession: JobServiceApi['forgetSession'] = () => this.target.forgetSession();
+  chatSend: JobServiceApi['chatSend'] = (id, t, o) => this.target.chatSend(id, t, o);
+  chatStop: JobServiceApi['chatStop'] = (id) => this.target.chatStop(id);
+  findInterrupted: JobServiceApi['findInterrupted'] = () => this.target.findInterrupted();
+  copyOutput: JobServiceApi['copyOutput'] = (id) => this.target.copyOutput(id);
+
+  /** Stops forwarding. Disposing the target is the owner's job (the stack). */
+  dispose(): void {
+    this.unsubscribe();
+    this.listeners.clear();
+  }
+}
+
+/** Stand-in used when the real service could not start. Reads are empty, every action explains why. */
+export function unavailableService(reason: string): JobServiceApi {
+  const fail = (): never => {
+    throw new Error(`Director's Cut could not start: ${reason}`);
+  };
+  const failAsync = (): Promise<never> => Promise.reject(new Error(`Director's Cut could not start: ${reason}`));
+  return {
+    onDidChange: () => () => undefined,
+    listJobs: (): Promise<{ jobs: JobSummary[]; invalid: Array<{ id: string; error: string }> }> => Promise.resolve({ jobs: [], invalid: [] }),
+    getJobView: failAsync,
+    getChat: () => Promise.resolve([]),
+    jobDir: fail,
+    sceneFile: fail,
+    createJob: failAsync,
+    saveBrief: failAsync,
+    saveStoryboard: failAsync,
+    askAi: failAsync,
+    keepAiChange: failAsync,
+    undoAiChange: failAsync,
+    restoreStoryboard: failAsync,
+    feedback: failAsync,
+    rebuild: failAsync,
+    editNarration: failAsync,
+    setStep: failAsync,
+    allowThirdParty: failAsync,
+    confirmStoryboard: failAsync,
+    startBuilding: failAsync,
+    acceptScene: failAsync,
+    unacceptScene: failAsync,
+    pause: failAsync,
+    resume: failAsync,
+    cancel: failAsync,
+    makeFinalCut: failAsync,
+    reopen: failAsync,
+    signIn: failAsync,
+    confirmSignedIn: failAsync,
+    forgetSession: failAsync,
+    chatSend: failAsync,
+    chatStop: () => undefined,
+    findInterrupted: () => Promise.resolve([]),
+    copyOutput: failAsync,
+    dispose: () => undefined
+  };
+}

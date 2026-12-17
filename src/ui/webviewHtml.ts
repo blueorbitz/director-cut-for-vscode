@@ -38,6 +38,7 @@ export interface AppHtmlOptions {
 const PLACEHOLDER_SCRIPT = `
 const vscode = acquireVsCodeApi();
 const out = document.getElementById('out');
+vscode.setState({ jobId: document.body.dataset.jobId });
 window.addEventListener('message', (e) => {
   out.textContent = JSON.stringify(e.data, null, 2);
   document.title = 'received ' + (e.data && e.data.t);

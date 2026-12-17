@@ -1,18 +1,19 @@
-import * as vscode from 'vscode';
+// Entry point. Wires the layers together; all VS Code behaviour lives in src/ui.
+// This file is the only place that imports the agent, infra and app implementations for the UI.
+import type * as vscode from 'vscode';
+import { VsCodeModelClient } from './agent/vsCodeModelClient';
+import { createJobService } from './app/jobService';
+import { createInfra } from './infra';
+import { activateHost, type TestApi } from './ui/host';
 
-let log: vscode.LogOutputChannel | undefined;
-
-export function activate(context: vscode.ExtensionContext): void {
-  log = vscode.window.createOutputChannel("Director's Cut", { log: true });
-  context.subscriptions.push(log);
-  context.subscriptions.push(
-    vscode.commands.registerCommand('directorsCut.showLog', () => {
-      log?.show(true);
-    })
-  );
-  log.info(`Director's Cut active (VS Code ${vscode.version}).`);
+export async function activate(context: vscode.ExtensionContext): Promise<{ test?: TestApi }> {
+  return activateHost(context, {
+    createInfra,
+    createJobService,
+    createModelClient: () => new VsCodeModelClient()
+  });
 }
 
 export function deactivate(): void {
-  log = undefined;
+  // Everything is disposed through context.subscriptions.
 }

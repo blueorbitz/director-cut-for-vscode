@@ -13,6 +13,8 @@ export interface ModelRef {
 }
 
 export const REMEMBERED_MODEL_KEY = 'directorsCut.model.current';
+/** The key the Pick Model command, the status bar and the panel chat use (ModelState). It wins over the older key (C-1). */
+export const SELECTED_MODEL_KEY = 'ui.selectedModel';
 
 export interface ModelPickerDeps {
   client: ModelClient;
@@ -54,8 +56,8 @@ export class ModelPicker {
 
   /** The model shown in the status bar, without asking the user anything. */
   async currentIfKnown(): Promise<ChatModel | undefined> {
-    const ref = this.deps.storage.get<unknown>(REMEMBERED_MODEL_KEY);
-    if (!isRef(ref)) return undefined;
+    const ref = this.rememberedRef();
+    if (!ref) return undefined;
     return (await this.deps.client.list()).find((m) => same(m, ref));
   }
 
@@ -74,8 +76,8 @@ export class ModelPicker {
       return requestModel;
     }
     if (models.length === 0) throw new ModelError('noModel', 'No language models are available. Sign in to Copilot or install a model provider.');
-    const ref = this.deps.storage.get<unknown>(REMEMBERED_MODEL_KEY);
-    if (isRef(ref)) {
+    const ref = this.rememberedRef();
+    if (ref) {
       const found = models.find((m) => same(m, ref));
       if (found) return found;
     }
@@ -97,7 +99,17 @@ export class ModelPicker {
     return found;
   }
 
+  /** The model the user picked last: the Pick Model / status bar choice first, then what @director remembered. */
+  private rememberedRef(): ModelRef | undefined {
+    const selected = this.deps.storage.get<unknown>(SELECTED_MODEL_KEY);
+    if (isRef(selected)) return selected;
+    const remembered = this.deps.storage.get<unknown>(REMEMBERED_MODEL_KEY);
+    return isRef(remembered) ? remembered : undefined;
+  }
+
+  /** Writes both keys, so the two places that pick a model can never disagree. */
   private async remember(m: ChatModel): Promise<void> {
     await this.deps.storage.set(REMEMBERED_MODEL_KEY, { id: m.id, vendor: m.vendor } satisfies ModelRef);
+    await this.deps.storage.set(SELECTED_MODEL_KEY, m);
   }
 }

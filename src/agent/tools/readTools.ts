@@ -13,6 +13,7 @@ const SKIP_LIST = new Set(['node_modules', '.git', '.director-cut', 'dist', 'bui
 export function getJobTool(env: ToolEnv): ToolDef {
   return {
     name: 'get_job',
+    untrusted: true,
     description: 'Returns the job: status, brief, storyboard version, every scene with its state, pending requests and allowed third-party hosts.',
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     roles: ['director', 'capture', 'voiceover', 'scene-builder', 'chat'],
@@ -39,6 +40,7 @@ export function getJobTool(env: ToolEnv): ToolDef {
 export function readFileTool(env: ToolEnv): ToolDef {
   return {
     name: 'read_file',
+    untrusted: true,
     description: 'Reads a text file inside the workspace (path relative to the workspace root). Large files are cut. Secret files are refused.',
     inputSchema: {
       type: 'object',
@@ -47,9 +49,10 @@ export function readFileTool(env: ToolEnv): ToolDef {
       additionalProperties: false
     },
     roles: ['director', 'capture', 'voiceover', 'scene-builder'],
-    async handler(input) {
+    async handler(input, ctx) {
       const rel = String(input.path);
       const abs = resolveWorkspacePath(env, rel);
+      ctx.reads?.add(path.relative(env.workspaceRoot, abs).split(path.sep).join('/'));
       if (isSecretFile(path.relative(env.workspaceRoot, abs))) throw new ToolError(`path: ${rel} may hold secrets and is not shared`);
       let st;
       try {
@@ -99,6 +102,7 @@ async function listDir(root: string, rel: string, depth: number, out: string[]):
 export function listFilesTool(env: ToolEnv): ToolDef {
   return {
     name: 'list_files',
+    untrusted: true,
     description: 'Lists files and folders under a workspace folder (default the root), up to 3 levels deep. Skips node_modules, .git and build output.',
     inputSchema: {
       type: 'object',
@@ -106,9 +110,10 @@ export function listFilesTool(env: ToolEnv): ToolDef {
       additionalProperties: false
     },
     roles: ['director', 'scene-builder'],
-    async handler(input) {
+    async handler(input, ctx) {
       const rel = typeof input.path === 'string' ? input.path : '.';
       const abs = resolveWorkspacePath(env, rel);
+      ctx.reads?.add(`${path.relative(env.workspaceRoot, abs).split(path.sep).join('/') || '.'}/`);
       let st;
       try {
         st = await fsp.stat(abs);

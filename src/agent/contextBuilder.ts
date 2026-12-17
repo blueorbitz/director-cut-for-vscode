@@ -2,6 +2,7 @@
 // role, so the role prompt goes first. When the text does not fit the model, the lowest
 // priority sections are cut first. The role prompt and the task are never cut.
 import type { ChatModel, ModelClient } from './modelClient';
+import { fenceUntrusted } from './toolRegistry';
 
 export interface ContextFile {
   /** Workspace-relative or job-relative path, recorded in the run log (R20.2). */
@@ -78,7 +79,7 @@ export class ContextBuilder {
     const render = (): string => {
       const parts = [fixedHead];
       // keep a stable reading order: snapshot, files, chat
-      for (const s of [...sections].sort((a, b) => order(a) - order(b))) parts.push(`${s.head}\n${s.body}`);
+      for (const s of [...sections].sort((a, b) => order(a) - order(b))) parts.push(`${s.head}\n${s.file ? fenceUntrusted('file', s.body) : s.body}`);
       return parts.join('\n\n');
     };
 

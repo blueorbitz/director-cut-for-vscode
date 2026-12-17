@@ -79,7 +79,7 @@ function parseOrigin(url: string): Origin | undefined {
 
 const defaultPort = (scheme: string): string => (scheme === 'https' ? '443' : '80');
 
-/** An own-host entry matches on host AND port (and scheme when it names one). pp.test does not authorise pp.test:6379. */
+/** An own-host entry matches on host AND port (and scheme when it names one). `app.test` does not authorise `app.test:6379`. */
 function isOwn(candidate: string, host: string, ownHosts: Iterable<string>): boolean {
   const c = parseOrigin(candidate);
   if (!c) return false;

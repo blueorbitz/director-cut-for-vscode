@@ -4,10 +4,9 @@
 //  - an assistant message carries LanguageModelToolCallPart, the next user message carries LanguageModelToolResultPart;
 //  - a user message with tool results also keeps a text part, because Copilot Auto refuses a result-only message.
 import * as vscode from 'vscode';
-import { ModelError, type ChatModel, type ModelClient, type Msg, type StreamEvent, type ToolSpec } from './modelClient';
+import { ModelError, classifyModelMessage, type ChatModel, type ModelClient, type Msg, type StreamEvent, type ToolSpec } from './modelClient';
 
 const RESULT_HINT = 'Here is the tool result. Continue with the task.';
-const MAX_RETRIES = 2;
 
 const keyOf = (m: { vendor: string; id: string }): string => `${m.vendor}\u0000${m.id}`;
 
@@ -69,21 +68,10 @@ export function mapModelError(err: unknown, aborted: boolean): ModelError {
         break;
     }
   }
-  if (/quota|rate.?limit|too many requests|429|exceeded/i.test(message)) return new ModelError('quota', message, err);
+  const byText = classifyModelMessage(message);
+  if (byText) return new ModelError(byText, byText === 'contextTooLong' ? `The request is longer than the model accepts. ${message}` : message, err);
   if (err instanceof vscode.LanguageModelError) return new ModelError('provider', message, err);
   return new ModelError('unknown', message, err);
-}
-
-function sleep(ms: number, signal: AbortSignal): Promise<void> {
-  return new Promise((resolve) => {
-    const t = setTimeout(done, ms);
-    signal.addEventListener('abort', done, { once: true });
-    function done() {
-      clearTimeout(t);
-      signal.removeEventListener('abort', done);
-      resolve();
-    }
-  });
 }
 
 export class VsCodeModelClient implements ModelClient {
@@ -118,25 +106,17 @@ export class VsCodeModelClient implements ModelClient {
       const options: vscode.LanguageModelChatRequestOptions = {
         tools: tools.map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema }))
       };
-      for (let attempt = 0; ; attempt++) {
-        let started = false;
-        try {
-          const res = await lm.sendRequest(vsMessages, options, cts.token);
-          for await (const part of res.stream) {
-            started = true;
-            if (part instanceof vscode.LanguageModelTextPart) yield { type: 'text', value: part.value };
-            else if (part instanceof vscode.LanguageModelToolCallPart) {
-              yield { type: 'toolCall', id: part.callId, name: part.name, input: part.input as Record<string, unknown> };
-            }
+      // One request, no retry here: the agent runner owns the retry policy (backoff, and never after output).
+      try {
+        const res = await lm.sendRequest(vsMessages, options, cts.token);
+        for await (const part of res.stream) {
+          if (part instanceof vscode.LanguageModelTextPart) yield { type: 'text', value: part.value };
+          else if (part instanceof vscode.LanguageModelToolCallPart) {
+            yield { type: 'toolCall', id: part.callId, name: part.name, input: part.input as Record<string, unknown> };
           }
-          return;
-        } catch (err) {
-          const mapped = mapModelError(err, signal.aborted || cts.token.isCancellationRequested);
-          // Retry provider errors only, and only before anything was streamed (a retry would repeat text).
-          if (mapped.kind !== 'provider' || started || attempt >= MAX_RETRIES) throw mapped;
-          await sleep(400 * 2 ** attempt, signal);
-          if (signal.aborted) throw new ModelError('cancelled', 'The request was cancelled.');
         }
+      } catch (err) {
+        throw mapModelError(err, signal.aborted || cts.token.isCancellationRequested);
       }
     } finally {
       signal.removeEventListener('abort', onAbort);

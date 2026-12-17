@@ -308,6 +308,7 @@ export async function analyzeProject(root: string, gitRange?: GitRangeInput, ski
 export function analyzeProjectTool(env: ToolEnv): ToolDef {
   return {
     name: 'analyze_project',
+    untrusted: true,
     description:
       'Scans the job source locally: README headings, dev server command and URL, pages, routes and features. For a git range source it also lists commit subjects and changed files. Read-only, no network.',
     inputSchema: { type: 'object', properties: { path: { type: 'string' } }, additionalProperties: false },
@@ -317,6 +318,7 @@ export function analyzeProjectTool(env: ToolEnv): ToolDef {
       const src = state.brief.source;
       const rel = typeof input.path === 'string' && input.path.trim() ? input.path : src.type === 'folder' && src.value ? src.value : '.';
       const abs = resolveWorkspacePath(env, rel);
+      ctx.reads?.add(`${path.relative(env.workspaceRoot, abs).split(path.sep).join('/') || '.'}/ (analyzed)`);
       let gitRange: GitRangeInput | undefined;
       if (src.type === 'gitRange') {
         const file = path.join(env.store.jobDir(ctx.jobId), 'git-range.json');

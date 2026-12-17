@@ -302,6 +302,7 @@ function portOf(url: string): string {
 export function exploreUrlTool(env: ToolEnv, now: () => string = () => new Date().toISOString()): ToolDef {
   return {
     name: 'explore_url',
+    untrusted: true,
     description:
       'Reads a web app read-only: page titles, headings, nav links, forms (fields only, credential fields flagged) and buttons, following same-origin nav links. Only http and https. A third-party URL needs the user to allow it first.',
     inputSchema: {

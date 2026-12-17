@@ -13,6 +13,8 @@ export interface ToolContext {
   jobId: string;
   sceneId?: string;
   signal: AbortSignal;
+  /** Paths the run has read through tools, collected for the run log (R20.2). */
+  reads?: Set<string>;
 }
 
 /** Thrown by a handler to send a readable message back to the model. */
@@ -31,6 +33,8 @@ export interface ToolDef {
   roles: readonly Role[];
   /** When set, the tool works only while the job is in one of these statuses. */
   statuses?: readonly JobStatus[];
+  /** The result carries text from files, pages or git. It is handed to the model inside an <untrusted> fence. */
+  untrusted?: boolean;
   handler(input: Record<string, unknown>, ctx: ToolContext): Promise<string>;
 }
 
@@ -44,6 +48,12 @@ export interface ToolRegistryDeps {
   redact(text: string): string;
   /** Longest tool result handed back to a model, in characters. */
   maxResultChars?: number;
+}
+
+/** Marks tool output as data. A closing tag inside the text is defanged so the content cannot end the fence. */
+export function fenceUntrusted(source: string, text: string): string {
+  const safe = text.replace(/<(\/?)\s*untrusted/gi, '<\u200b$1untrusted');
+  return `<untrusted source="${source}">\n${safe}\n</untrusted>`;
 }
 
 const ALLOWED_ACTORS: readonly Actor[] = ['agent', 'orchestrator'];
@@ -90,7 +100,8 @@ export class ToolRegistry {
     }
     try {
       const text = await def.handler((input ?? {}) as Record<string, unknown>, ctx);
-      return { ok: true, text: this.clip(this.deps.redact(text)) };
+      const clipped = this.clip(this.deps.redact(text));
+      return { ok: true, text: def.untrusted ? fenceUntrusted(def.name, clipped) : clipped };
     } catch (err) {
       if (err instanceof ToolError) return this.fail(err.message);
       if (ctx.signal.aborted) throw err;

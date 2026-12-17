@@ -34,7 +34,7 @@ export type StreamEvent =
   | { type: 'text'; value: string }
   | { type: 'toolCall'; id: string; name: string; input: Record<string, unknown> };
 
-export type ModelErrorKind = 'consent' | 'quota' | 'provider' | 'policy' | 'cancelled' | 'noModel' | 'noTools' | 'unknown';
+export type ModelErrorKind = 'consent' | 'quota' | 'provider' | 'policy' | 'cancelled' | 'contextTooLong' | 'noModel' | 'noTools' | 'unknown';
 
 export class ModelError extends Error {
   constructor(
@@ -45,6 +45,13 @@ export class ModelError extends Error {
     super(message);
     this.name = 'ModelError';
   }
+}
+
+/** Kind of error a provider message describes, when the text says. Context length is checked before quota: "context length exceeded" is not a quota error. */
+export function classifyModelMessage(message: string): 'contextTooLong' | 'quota' | undefined {
+  if (/context[ _-]?(length|window)|maximum context|input (is )?too long|prompt is too long|too many tokens|token limit|max(imum)? (input )?tokens/i.test(message)) return 'contextTooLong';
+  if (/quota|rate.?limit|too many requests|\b429\b/i.test(message)) return 'quota';
+  return undefined;
 }
 
 export interface ModelClient {

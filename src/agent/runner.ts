@@ -22,6 +22,8 @@ export interface RunRow {
   status: 'running' | 'done' | 'failed';
   label: string;
   detail?: string;
+  /** Display name of the model that ran it (C-16). */
+  model?: string;
 }
 
 export interface RunnerDeps {
@@ -82,6 +84,55 @@ function defaultSleep(ms: number, signal: AbortSignal): Promise<void> {
 
 let runCounter = 0;
 
+/** Share of the model window a request may fill. The rest is for the answer. */
+const WINDOW_SHARE = 0.85;
+const STUB = '[earlier tool result removed to fit the model window]';
+const KEEP_RECENT_RESULT_MESSAGES = 2;
+const LAST_RESORT_CHARS = 2000;
+
+function estimateTokens(messages: readonly Msg[]): number {
+  let chars = 0;
+  for (const m of messages) {
+    for (const p of m.parts) {
+      if (p.type === 'text') chars += p.text.length;
+      else if (p.type === 'toolResult') chars += p.text.length;
+      else chars += p.name.length + JSON.stringify(p.input).length;
+    }
+  }
+  return Math.ceil(chars / 4);
+}
+
+/**
+ * Keeps a request inside the model window (C-7). Old tool results are replaced by a stub, oldest first,
+ * then the newest ones are cut. The first message (role prompt and task) is never cut: when it alone
+ * does not fit, the run stops with a clear error instead of a provider failure.
+ */
+export function fitToWindow(messages: Msg[], maxInputTokens: number): void {
+  const limit = Math.floor(maxInputTokens * WINDOW_SHARE);
+  if (estimateTokens(messages) <= limit) return;
+  const resultMessages = messages.map((m, i) => (i > 0 && m.parts.some((p) => p.type === 'toolResult') ? i : -1)).filter((i) => i >= 0);
+  const stubUntil = Math.max(0, resultMessages.length - KEEP_RECENT_RESULT_MESSAGES);
+  const pass = (indexes: number[], cutTo: (text: string) => string): void => {
+    for (const i of indexes) {
+      for (const p of messages[i]?.parts ?? []) {
+        if (p.type !== 'toolResult') continue;
+        const next = cutTo(p.text);
+        if (next.length < p.text.length) p.text = next;
+        if (estimateTokens(messages) <= limit) return;
+      }
+      if (estimateTokens(messages) <= limit) return;
+    }
+  };
+  pass(resultMessages.slice(0, stubUntil), () => STUB);
+  if (estimateTokens(messages) > limit) pass(resultMessages.slice(stubUntil), (t) => (t.length > LAST_RESORT_CHARS ? `${t.slice(0, LAST_RESORT_CHARS)}\n[cut to fit the model window]` : t));
+  if (estimateTokens(messages) > limit) {
+    throw new ModelError(
+      'contextTooLong',
+      'The instructions and task for this step are longer than the model window allows. Pick a model with a larger context window, or shorten the brief.'
+    );
+  }
+}
+
 export class AgentRunner {
   constructor(private readonly deps: RunnerDeps) {}
 
@@ -92,7 +143,7 @@ export class AgentRunner {
     const runId = `run-${Date.now().toString(36)}-${++runCounter}`;
     const label = req.label ?? `Running ${req.role}`;
     const row = (status: RunRow['status'], detail?: string): void => {
-      const r: RunRow = { runId, jobId: req.jobId, role: req.role, status, label };
+      const r: RunRow = { runId, jobId: req.jobId, role: req.role, status, label, model: req.model.name };
       if (req.sceneId) r.sceneId = req.sceneId;
       if (detail) r.detail = deps.redact(detail);
       deps.onRow?.(r);
@@ -101,6 +152,7 @@ export class AgentRunner {
     row('running');
 
     let ctxFiles: string[] = [];
+    const reads = new Set<string>();
     let steps = 0;
     let toolCalls = 0;
     let toolFailures = 0;
@@ -120,6 +172,7 @@ export class AgentRunner {
           break;
         }
         steps += 1;
+        fitToWindow(messages, req.model.maxInputTokens);
         const { text: stepText, calls } = await this.sendWithRetry(req, messages, tools);
         text = stepText;
         if (calls.length === 0) break;
@@ -132,7 +185,7 @@ export class AgentRunner {
         const resultParts: MsgPart[] = [];
         for (const c of calls) {
           toolCalls += 1;
-          const ctx = { actor: 'agent' as const, role: req.role, jobId: req.jobId, signal: req.signal, ...(req.sceneId ? { sceneId: req.sceneId } : {}) };
+          const ctx = { actor: 'agent' as const, role: req.role, jobId: req.jobId, signal: req.signal, reads, ...(req.sceneId ? { sceneId: req.sceneId } : {}) };
           const r = await deps.registry.invoke(c.name, c.input, ctx);
           if (!r.ok) toolFailures += 1;
           resultParts.push({ type: 'toolResult', id: c.id, text: r.text });
@@ -162,7 +215,8 @@ export class AgentRunner {
           toolFailures,
           result: status === 'error' ? 'error' : status,
           error: errorText ? deps.redact(errorText) : undefined,
-          contextFiles: ctxFiles
+          contextFiles: ctxFiles,
+          toolReads: [...reads]
         });
       } catch (logErr) {
         deps.log.warn(`Could not write the run log: ${(logErr as Error).message}`);
@@ -178,19 +232,21 @@ export class AgentRunner {
     const sleep = this.deps.sleep ?? defaultSleep;
     for (let attempt = 0; ; attempt++) {
       let text = '';
+      let produced = false;
       const calls: Array<{ id: string; name: string; input: Record<string, unknown> }> = [];
       try {
         for await (const ev of this.deps.client.send(req.model, messages, tools, req.signal)) {
+          produced = true;
           if (ev.type === 'text') {
             text += ev.value;
             req.onText?.(ev.value);
-          }
-          else calls.push({ id: ev.id, name: ev.name, input: ev.input });
+          } else calls.push({ id: ev.id, name: ev.name, input: ev.input });
         }
         return { text, calls };
       } catch (err) {
         if (req.signal.aborted) throw new ModelError('cancelled', 'cancelled', err);
-        if (err instanceof ModelError && err.kind === 'provider' && attempt < BACKOFF_MS.length) {
+        // A retry after output repeats the streamed text in the chat, so only an empty attempt is retried.
+        if (err instanceof ModelError && err.kind === 'provider' && !produced && attempt < BACKOFF_MS.length) {
           this.deps.log.warn(`Model provider error, retrying in ${BACKOFF_MS[attempt]} ms: ${this.deps.redact(err.message)}`);
           await sleep(BACKOFF_MS[attempt] ?? 1000, req.signal);
           continue;

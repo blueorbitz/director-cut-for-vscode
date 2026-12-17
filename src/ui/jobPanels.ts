@@ -7,6 +7,7 @@ import type { Scene } from '../core/schemas';
 import type { HostToView, JobView, StepName } from '../shared/protocol';
 import type { ModelState } from './modelState';
 import { routeViewMessage, type PanelActions } from './panelRouter';
+import { jobFolderGone } from './refreshModel';
 import { appHtml, makeNonce, type WebviewMode } from './webviewHtml';
 
 export const JOB_PANEL_TYPE = 'directorscut.jobPanel';
@@ -17,6 +18,8 @@ export interface PanelDeps {
   actions: PanelActions;
   log: Logger;
   modelState: ModelState;
+  /** Settles when the service has had its first start-up attempt. Restored panels wait for it. */
+  ready?: Promise<void>;
 }
 
 /** Everything one webview host needs, shared by the job panel and the storyboard editor. */
@@ -185,8 +188,15 @@ export class WebviewSession implements vscode.Disposable {
           await this.post({ t: 'state', job, model: this.deps.modelState.current?.name });
           await this.pushChat();
         } catch (err) {
-          this.deps.log.warn(`Could not read job ${this.jobId}: ${err instanceof Error ? err.message : String(err)}`);
-          this.onGone?.();
+          const text = err instanceof Error ? err.message : String(err);
+          this.deps.log.warn(`Could not read job ${this.jobId}: ${text}`);
+          // A half-written or invalid state.json (the user is editing it) must not close the panel and lose its view.
+          // Close only when the job folder itself is gone; a 'removed' event closes it too.
+          if (jobFolderGone(this.deps.api, this.jobId)) {
+            this.onGone?.();
+            return;
+          }
+          void this.post({ t: 'toast', level: 'error', text: `Could not read this job right now: ${text}` });
           return;
         }
       } while (this.dirty);
@@ -271,7 +281,13 @@ export class JobPanels implements vscode.WebviewPanelSerializer, vscode.Disposab
   /** Restores panels after a window reload. The webview app stores {jobId} with setState. */
   async deserializeWebviewPanel(panel: vscode.WebviewPanel, state: unknown): Promise<void> {
     const jobId = typeof state === 'object' && state !== null && typeof (state as { jobId?: unknown }).jobId === 'string' ? (state as { jobId: string }).jobId : undefined;
-    if (!jobId || this.panels.has(jobId)) {
+    if (!jobId) {
+      panel.dispose();
+      return;
+    }
+    // The extension may still be starting: wait, or jobDir() would throw on the stand-in service.
+    await this.deps.ready;
+    if (this.panels.has(jobId)) {
       panel.dispose();
       return;
     }

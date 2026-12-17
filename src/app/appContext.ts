@@ -74,7 +74,7 @@ export interface AppContext {
   releaseConfig(jobId: string): void;
   /** The newest configuration, for work that starts from now on. */
   setConfig(next: LoadedConfig): void;
-  emit(jobId: string, kind: JobEvent['kind'], message?: string): void;
+  emit(jobId: string, kind: JobEvent['kind'], message?: string, percent?: number): void;
 }
 
 export function describeModelError(err: unknown): string {
@@ -106,7 +106,8 @@ export function createAppContext(deps: JobServiceDeps, options: ServiceOptions =
   const redactor = new Redactor();
   redactor.addLiterals(deps.secrets ?? []);
   const bus = new EventBus();
-  const emit = (jobId: string, kind: JobEvent['kind'], message?: string): void => bus.emit({ jobId, kind, ...(message ? { message } : {}) });
+  const emit = (jobId: string, kind: JobEvent['kind'], message?: string, percent?: number): void =>
+    bus.emit({ jobId, kind, ...(message ? { message } : {}), ...(percent !== undefined ? { percent } : {}) });
   const agentEvents: Array<(e: AgentEvent) => void> = [];
 
   const picker = new ModelPicker({

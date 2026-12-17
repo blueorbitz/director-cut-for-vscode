@@ -10,6 +10,7 @@ import type { PanelActions } from './panelRouter';
 import { pickModelUi } from './hostServices';
 import type { ModelState } from './modelState';
 import { versionFile } from './jobsTreeModel';
+import { outputOpenMode, ProgressIncrements } from './progressModel';
 import { requireTrust, TRUST_FEATURES } from './trust';
 
 export interface ActionsDeps {
@@ -71,12 +72,22 @@ export class Actions implements PanelActions {
   async finalCut(jobId: string): Promise<void> {
     if (!requireTrust(TRUST_FEATURES.build)) return;
     const { api } = this.d;
-    await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: 'Making the final cut', cancellable: false }, async (progress) => {
+    await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: 'Making the final cut', cancellable: true }, async (progress, token) => {
       let finish: () => void = () => undefined;
       const ended = new Promise<void>((resolve) => (finish = resolve));
+      const increments = new ProgressIncrements();
+      const onCancel = token.onCancellationRequested(() => {
+        void api
+          .cancel(jobId)
+          .catch((err: unknown) => this.notify('error', err instanceof Error ? err.message : String(err)))
+          .finally(() => finish());
+      });
       const off = api.onDidChange((e) => {
         if (e.jobId !== jobId) return;
-        if (e.message) progress.report({ message: e.message });
+        if (e.kind === 'progress') {
+          const increment = increments.next(e.percent);
+          if (e.message || increment !== undefined) progress.report({ ...(e.message ? { message: e.message } : {}), ...(increment !== undefined ? { increment } : {}) });
+        } else if (e.message) progress.report({ message: e.message });
         if (e.kind === 'finished' || e.kind === 'error') finish();
       });
       try {
@@ -86,6 +97,7 @@ export class Actions implements PanelActions {
         if (await stillRendering()) await ended;
       } finally {
         off();
+        onCancel.dispose();
       }
     });
   }
@@ -131,8 +143,10 @@ export class Actions implements PanelActions {
       this.notify('warn', `${name} is not there yet.`);
       return;
     }
-    if (/\.(srt|vtt|json|txt|md)$/i.test(name)) await vscode.window.showTextDocument(file);
-    else await vscode.env.openExternal(file);
+    const how = outputOpenMode(name);
+    if (how === 'editor') await vscode.window.showTextDocument(file);
+    else if (how === 'external') await vscode.env.openExternal(file);
+    else this.notify('warn', `${name} is not a file Director's Cut opens. Use Reveal Output to find it.`);
   }
 
   async revealOutput(jobId: string): Promise<void> {

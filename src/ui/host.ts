@@ -76,6 +76,9 @@ export async function activateHost(context: vscode.ExtensionContext, factories: 
   let fallbackModels: ReturnType<Factories['createModelClient']> | undefined;
   let lastNotified: string | undefined;
   let running = Promise.resolve();
+  /** Settles once the first start-up attempt ended (service or the unavailable stand-in is in place). Restored panels wait for it. */
+  let markReady: () => void = () => undefined;
+  const ready = new Promise<void>((resolve) => (markReady = resolve));
   /** Set when an integration test injected its own service; start-ups then leave it in place. */
   let testService: JobServiceApi | undefined;
 
@@ -91,7 +94,7 @@ export async function activateHost(context: vscode.ExtensionContext, factories: 
 
   const roleOverrides = roleOverridesReader(() => vscode.workspace.getConfiguration('directorsCut').get<unknown>('model.roleOverrides'), (m) => log.warn(m));
   const actions = new Actions({ api: switchable, log, models, modelState });
-  const panelDeps = { extensionUri: context.extensionUri, api: switchable, actions, log, modelState };
+  const panelDeps = { extensionUri: context.extensionUri, api: switchable, actions, log, modelState, ready };
   const panels = new JobPanels(panelDeps);
   const tree = new JobsTree(switchable);
   const statusBar = new StatusBar(switchable, modelState);
@@ -200,10 +203,15 @@ export async function activateHost(context: vscode.ExtensionContext, factories: 
     }
   }
 
+  const announced = new Set<string>();
   async function announceInterrupted(): Promise<void> {
     try {
-      const ids = await switchable.findInterrupted();
+      // Once per interrupted job: a config edit or a trust grant restarts the stack but is no news to the user.
+      const all = await switchable.findInterrupted();
+      for (const id of [...announced]) if (!all.includes(id)) announced.delete(id);
+      const ids = all.filter((id) => !announced.has(id));
       if (ids.length === 0) return;
+      for (const id of ids) announced.add(id);
       const pick = await vscode.window.showWarningMessage(
         ids.length === 1 ? 'A job was interrupted when VS Code closed.' : `${ids.length} jobs were interrupted when VS Code closed.`,
         'Resume',
@@ -265,6 +273,8 @@ export async function activateHost(context: vscode.ExtensionContext, factories: 
     log.error(`Activation problem: ${reason}`);
     switchable.set(unavailableService(reason));
     void vscode.window.showErrorMessage(`Director's Cut could not start: ${reason}`);
+  } finally {
+    markReady();
   }
 
   if (context.extensionMode !== vscode.ExtensionMode.Test) return {};

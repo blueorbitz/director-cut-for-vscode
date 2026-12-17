@@ -16,7 +16,8 @@
   "main": "./dist/extension.js",
   "activationEvents": [
     "onLanguage:yaml",
-    "onView:directorscut.jobs"
+    "onView:directorscut.jobs",
+    "onWebviewPanel:directorscut.jobPanel"
   ],
   "capabilities": {
     "untrustedWorkspaces": {
@@ -200,6 +201,17 @@
         "icon": "$(diff)"
       },
       {
+        "command": "directorsCut.selectStoryboardVersionForCompare",
+        "title": "Select Storyboard Version for Compare",
+        "category": "Director's Cut"
+      },
+      {
+        "command": "directorsCut.compareStoryboardWithSelected",
+        "title": "Compare Storyboard Version with Selected",
+        "category": "Director's Cut",
+        "icon": "$(diff)"
+      },
+      {
         "command": "directorsCut.restoreStoryboardVersion",
         "title": "Go Back to This Storyboard Version",
         "category": "Director's Cut",
@@ -317,6 +329,11 @@
           "group": "9_danger@1"
         },
         {
+          "command": "directorsCut.deleteJob",
+          "when": "view == directorscut.jobs && viewItem == invalid",
+          "group": "9_danger@1"
+        },
+        {
           "command": "directorsCut.acceptScene",
           "when": "view == directorscut.jobs && viewItem =~ /^scene ready/",
           "group": "inline@1"
@@ -330,6 +347,16 @@
           "command": "directorsCut.compareStoryboardVersion",
           "when": "view == directorscut.jobs && viewItem =~ /^version(?! current)/",
           "group": "inline@1"
+        },
+        {
+          "command": "directorsCut.selectStoryboardVersionForCompare",
+          "when": "view == directorscut.jobs && viewItem =~ /^version/",
+          "group": "1_version@3"
+        },
+        {
+          "command": "directorsCut.compareStoryboardWithSelected",
+          "when": "view == directorscut.jobs && viewItem =~ /^version/ && directorsCut.compareSelected",
+          "group": "1_version@4"
         },
         {
           "command": "directorsCut.restoreStoryboardVersion",
@@ -363,6 +390,14 @@
         },
         {
           "command": "directorsCut.compareStoryboardVersion",
+          "when": "false"
+        },
+        {
+          "command": "directorsCut.selectStoryboardVersionForCompare",
+          "when": "false"
+        },
+        {
+          "command": "directorsCut.compareStoryboardWithSelected",
           "when": "false"
         },
         {
@@ -661,9 +696,12 @@
     "test:int": "npm run build && node test/integration/run.mjs",
     "test:shots": "npm run build && node test/integration/shots/run.mjs",
     "check": "npm run typecheck && npm run lint && npm test",
-    "package": "npm run build && vsce package --allow-missing-repository --no-dependencies",
+    "package": "npm run build -- --production && vsce package --allow-missing-repository --no-dependencies",
     "test:webview": "node scripts/webview-test.mjs",
-    "test:vsix": "node test/vsix/run.mjs",
+    "test:e2e": "node scripts/run-e2e.mjs",
+    "test:all": "npm run check && npm run test:webview && npm run test:int",
+    "prepare": "node scripts/install-hooks.mjs",
+    "test:vsix": "node scripts/vsix-contents.mjs && node test/vsix/run.mjs",
     "build:webview": "node esbuild.mjs"
   },
   "devDependencies": {

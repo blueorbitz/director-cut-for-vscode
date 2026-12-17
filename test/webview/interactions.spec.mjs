@@ -32,6 +32,24 @@ describe('interactions in Chromium', () => {
     }
   });
 
+  it('tabs: Left, Right, Home and End move between the Job and Chat tabs (roving tabindex)', async () => {
+    await withFixture('storyboard-review', {}, async (p, page) => {
+      const job = page.getByRole('tab', { name: 'Job' });
+      const chat = page.getByRole('tab', { name: 'Chat' });
+      assert.equal(await chat.getAttribute('tabindex'), '-1');
+      await job.focus();
+      await page.keyboard.press('ArrowRight');
+      assert.equal(await chat.getAttribute('aria-selected'), 'true');
+      assert.equal(await chat.evaluate((el) => document.activeElement === el), true);
+      await page.keyboard.press('Home');
+      assert.equal(await job.getAttribute('aria-selected'), 'true');
+      await page.keyboard.press('End');
+      assert.equal(await chat.getAttribute('aria-selected'), 'true');
+      await page.keyboard.press('ArrowLeft');
+      assert.equal(await job.getAttribute('aria-selected'), 'true');
+    });
+  });
+
   it('brief: validates, then saves', async () => {
     await withFixture('empty-brief', {}, async (p, page) => {
       await page.getByRole('button', { name: 'Save brief' }).click();

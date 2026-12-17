@@ -5,6 +5,7 @@
 .browsers/**
 .tmp-runtime/**
 .director-cut/**
+.githooks/**
 .gitattributes
 .gitignore
 dist/webview-harness/**

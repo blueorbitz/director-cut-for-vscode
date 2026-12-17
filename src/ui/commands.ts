@@ -305,7 +305,9 @@ export function registerCommands(d: CommandDeps): vscode.Disposable[] {
     await vscode.commands.executeCommand('workbench.action.chat.open', { query: '@director ' });
   }, false);
   reg('deleteJob', async (arg) => {
-    const job = await jobFor(arg, () => true, 'Delete which job?');
+    // An unreadable job (tree node kind 'invalid') is not in listJobs; it can still be deleted by its folder name.
+    const invalidId = typeof arg === 'object' && arg !== null && (arg as { kind?: unknown }).kind === 'invalid' ? argJobId(arg) : undefined;
+    const job = invalidId ? { id: invalidId, title: invalidId, status: 'failed' as const, interrupted: false } : await jobFor(arg, () => true, 'Delete which job?');
     if (!job) return;
     if (['understanding', 'building', 'rendering'].includes(job.status) && !job.interrupted) {
       return void vscode.window.showWarningMessage('Pause or cancel the job before deleting it.');
@@ -313,9 +315,10 @@ export function registerCommands(d: CommandDeps): vscode.Disposable[] {
     const yes = 'Move to Trash';
     const pick = await vscode.window.showWarningMessage(`Delete "${job.title}"?`, { modal: true, detail: 'The whole job folder, with scenes and videos, goes to the Trash.' }, yes);
     if (pick !== yes) return;
-    d.panels.close(job.id);
     // The service refuses while the job runs, moves the folder to the Trash and emits 'removed' (tree, panels, Problems).
+    // The panel stays open when the Trash call fails (network drive, remote); it closes on 'removed'.
     await api.deleteJob(job.id, { trash: async (dir) => vscode.workspace.fs.delete(vscode.Uri.file(dir), { recursive: true, useTrash: true }) });
+    d.panels.close(job.id);
     d.tree.refresh();
   });
   reg('removeRuntime', async () => {
@@ -352,6 +355,23 @@ export function registerCommands(d: CommandDeps): vscode.Disposable[] {
     if (!job) return;
     if (node.version === job.storyboardVersion) return void vscode.window.showInformationMessage('This is the current version.');
     await d.actions.compareStoryboards(job.id, node.version, job.storyboardVersion);
+  });
+  // Two-version diff from the tree (R8.2): pick one version, then run "Compare with Selected" on another.
+  let compareFrom: { jobId: string; version: number } | undefined;
+  reg('selectStoryboardVersionForCompare', async (arg) => {
+    const node = arg as { jobId?: string; version?: number } | undefined;
+    if (!node?.jobId || node.version === undefined) return;
+    compareFrom = { jobId: node.jobId, version: node.version };
+    await vscode.commands.executeCommand('setContext', 'directorsCut.compareSelected', true);
+    void vscode.window.showInformationMessage(`Version ${node.version} selected. Right-click another version and choose "Compare with Selected".`);
+  });
+  reg('compareStoryboardWithSelected', async (arg) => {
+    const node = arg as { jobId?: string; version?: number } | undefined;
+    if (!node?.jobId || node.version === undefined) return;
+    if (!compareFrom || compareFrom.jobId !== node.jobId) return void vscode.window.showInformationMessage('Select a version of this job first.');
+    if (compareFrom.version === node.version) return void vscode.window.showInformationMessage('Pick a different version to compare with.');
+    const [a, b] = compareFrom.version < node.version ? [compareFrom.version, node.version] : [node.version, compareFrom.version];
+    await d.actions.compareStoryboards(node.jobId, a, b);
   });
   reg('restoreStoryboardVersion', async (arg) => {
     const node = arg as { jobId?: string; version?: number } | undefined;

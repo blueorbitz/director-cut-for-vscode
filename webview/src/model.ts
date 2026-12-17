@@ -98,7 +98,8 @@ export function reduce(state: AppState, action: Action): AppState {
       const sb = action.job.storyboard;
       // A save has landed when the host holds a newer version, or (the storyboard editor, where the document is the
       // truth) scenes equal to the draft. Keeping a saved draft would hide every later change, such as Undo (D-3).
-      if (state.draft?.saving && sb && (sb.version !== state.draft.base || sameScenes(toEditScenes(sb.scenes), state.draft.scenes))) next = { ...next, draft: null, crewChanged: false };
+      const scenesMoved = Boolean(prev?.storyboard && sb && !sameScenes(toEditScenes(sb.scenes), toEditScenes(prev.storyboard.scenes)));
+      if (state.draft?.saving && sb && (sb.version !== state.draft.base || scenesMoved || sameScenes(toEditScenes(sb.scenes), state.draft.scenes))) next = { ...next, draft: null, crewChanged: false };
       else if (!state.draft) next = { ...next, crewChanged: false };
       return next;
     }
@@ -223,6 +224,18 @@ export function readHostPage(data: Record<string, string | undefined>): HostPage
 }
 
 /** What vscode.getState / setState holds. */
+const TAB_ORDER: readonly Tab[] = ['job', 'chat'];
+
+/** The tab an arrow, Home or End key moves to from `current` (WAI-ARIA tabs pattern), or undefined for other keys. */
+export function tabForKey(current: Tab, key: string): Tab | undefined {
+  const n = TAB_ORDER.length;
+  const i = Math.max(0, TAB_ORDER.indexOf(current));
+  if (key === 'ArrowRight') return TAB_ORDER[(i + 1) % n];
+  if (key === 'ArrowLeft') return TAB_ORDER[(i + n - 1) % n];
+  if (key === 'Home') return TAB_ORDER[0];
+  if (key === 'End') return TAB_ORDER[n - 1];
+  return undefined;
+}
 export interface Persisted {
   /** The job this webview shows. The host reads it to restore the panel after a reload. */
   jobId?: string;

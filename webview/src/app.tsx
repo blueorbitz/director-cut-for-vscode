@@ -10,7 +10,7 @@ import { FinalView } from './components/final';
 import { ScenesView } from './components/scenes';
 import { Banners, LiveRegion, StepBar, Toast } from './components/shell';
 import { StoryboardView } from './components/storyboard';
-import { draftConflicts, initialState, readPersisted, reachedStep, reduce, STATUS_LABEL } from './model';
+import { draftConflicts, initialState, readPersisted, reachedStep, reduce, STATUS_LABEL, tabForKey } from './model';
 import type { AppState, Persisted, Tab, ViewMode, VsApi } from './model';
 
 const STATUS_TONE: Record<JobView['status'], ChipTone> = {
@@ -145,11 +145,22 @@ export function App({ api, initial, initialStep, initialTab, initialScene, mode 
               {STATUS_LABEL[job.status]}
             </Chip>
             {mode === 'storyboard' ? null : (
-            <div className="tabs" role="tablist" aria-label="Panel">
-              <button type="button" role="tab" id="tab-job" aria-selected={tab === 'job'} aria-controls="panel-main" onClick={() => setTab('job')}>
+            <div
+              className="tabs"
+              role="tablist"
+              aria-label="Panel"
+              onKeyDown={(e) => {
+                const next = tabForKey(tab, e.key);
+                if (!next) return;
+                e.preventDefault();
+                setTab(next);
+                document.getElementById(`tab-${next}`)?.focus();
+              }}
+            >
+              <button type="button" role="tab" id="tab-job" tabIndex={tab === 'job' ? 0 : -1} aria-selected={tab === 'job'} aria-controls="panel-main" onClick={() => setTab('job')}>
                 Job
               </button>
-              <button type="button" role="tab" id="tab-chat" aria-selected={tab === 'chat'} aria-controls="panel-main" onClick={() => setTab('chat')}>
+              <button type="button" role="tab" id="tab-chat" tabIndex={tab === 'chat' ? 0 : -1} aria-selected={tab === 'chat'} aria-controls="panel-main" onClick={() => setTab('chat')}>
                 Chat
               </button>
             </div>

@@ -116,15 +116,17 @@ function SceneDetail({ scene, index, job, post }: { scene: SceneView; index: num
   const [feedback, setFeedback] = useState('');
   const [narration, setNarration] = useState(scene.narration);
   const versions = [...scene.versions].sort((a, b) => b - a);
-  const [shownVersion, setShownVersion] = useState(scene.version);
+  // The host sends the URIs of the selected version (selectedVersion), or of the latest one.
+  const hostVersion = scene.selectedVersion ?? scene.version;
+  const [shownVersion, setShownVersion] = useState(hostVersion);
   const [cmpA, setCmpA] = useState(versions[1] ?? versions[0] ?? 0);
   const [cmpB, setCmpB] = useState(versions[0] ?? 0);
-  // Follow the host when it sends new narration or a newer version.
-  const [seen, setSeen] = useState({ narration: scene.narration, version: scene.version });
-  if (seen.narration !== scene.narration || seen.version !== scene.version) {
-    setSeen({ narration: scene.narration, version: scene.version });
+  // Follow the host when it sends new narration, a newer version or another selection.
+  const [seen, setSeen] = useState({ narration: scene.narration, version: hostVersion });
+  if (seen.narration !== scene.narration || seen.version !== hostVersion) {
+    setSeen({ narration: scene.narration, version: hostVersion });
     setNarration(scene.narration);
-    setShownVersion(scene.version);
+    setShownVersion(hostVersion);
   }
   const active = Boolean(scene.active) || (job.run.live && job.run.sceneId === scene.id);
   const hasMedia = Boolean(scene.previewUri || scene.stillUri);

@@ -26,6 +26,8 @@ export interface ViewInputs {
   /** Live work the service itself runs: first storyboard or an AI edit. */
   serviceBusy: boolean;
   orch: OrchRunView;
+  /** Versions the user picked to look at, by scene id (JobService.selectSceneVersion). */
+  selected?: ReadonlyMap<string, number>;
 }
 
 async function listVersions(root: string): Promise<number[]> {
@@ -101,8 +103,11 @@ export async function buildJobView(ctx: AppContext, id: string, uris: UriMapper,
     if (sc.roadmap) view.roadmap = true;
     if (st?.acceptedVersion) view.acceptedVersion = st.acceptedVersion;
     if (st?.error) view.error = st.error;
-    if (version > 0) {
-      const dir = store.sceneDir(id, sc.id, version);
+    const picked = inputs.selected?.get(sc.id);
+    const shown = picked !== undefined && picked !== version && view.versions.includes(picked) ? picked : version;
+    if (shown !== version) view.selectedVersion = shown;
+    if (shown > 0) {
+      const dir = store.sceneDir(id, sc.id, shown);
       const preview = sc.kind === 'record' ? ((await uri(path.join(dir, 'clip.mp4'))) ?? (await uri(path.join(dir, 'preview.mp4')))) : await uri(path.join(dir, 'preview.mp4'));
       const still = await uri(path.join(dir, 'still.png'));
       const captions = await uri(path.join(dir, 'captions.vtt'));

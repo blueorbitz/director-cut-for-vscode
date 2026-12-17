@@ -110,7 +110,9 @@ export class Actions implements PanelActions {
   async openSceneFile(jobId: string, sceneId: string): Promise<void> {
     const view = await this.d.api.getJobView(jobId, { toWebviewUri: (p) => p });
     const scene = view.storyboard?.scenes.find((s) => s.id === sceneId);
-    const file = uri(this.d.api.sceneFile(jobId, sceneId, scene && scene.version > 0 ? scene.version : undefined));
+    // The version the user is looking at (selectVersion), else the latest.
+    const shown = scene ? (scene.selectedVersion ?? scene.version) : 0;
+    const file = uri(this.d.api.sceneFile(jobId, sceneId, shown > 0 ? shown : undefined));
     if (!(await exists(file))) {
       this.notify('info', 'This scene has no code yet.');
       return;

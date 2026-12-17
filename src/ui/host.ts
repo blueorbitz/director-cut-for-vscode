@@ -39,6 +39,8 @@ export interface TestApi {
   models(): ModelClient | undefined;
   /** Rendered text and HTML of the real webview app of a job panel or storyboard editor (needs DC_TEST=1). */
   dumpWebview(jobId: string, where?: 'panel' | 'storyboard'): Promise<WebviewDump>;
+  /** Routes a message as if the job panel's webview had posted it. Resolves true when it was accepted. */
+  viewMessage(jobId: string, raw: unknown): Promise<boolean>;
   /** Sends the current state to an open job panel now. */
   pushPanelState(jobId: string): Promise<void>;
   /** Expands a job in the Jobs view (for screenshots). */
@@ -239,6 +241,7 @@ export async function activateHost(context: vscode.ExtensionContext, factories: 
         const s = where === 'panel' ? panels.sessionOf(jobId) : editor.sessionOf(jobId);
         return s ? s.dump() : Promise.reject(new Error(`No open ${where} for ${jobId}.`));
       },
+      viewMessage: (jobId, raw) => panels.sessionOf(jobId)?.receive(raw) ?? Promise.resolve(false),
       pushPanelState: async (jobId) => {
         await panels.sessionOf(jobId)?.pushState();
       },

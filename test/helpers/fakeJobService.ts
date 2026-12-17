@@ -28,6 +28,8 @@ export interface FakeJob {
   step: StepName;
   chat: ChatEntryView[];
   storyboardVersion: number;
+  /** Built versions per scene. Default: v1 for the first scene, none for the others. */
+  sceneVersions?: Record<string, number[]>;
 }
 
 export class FakeJobService implements JobServiceApi {
@@ -44,6 +46,8 @@ export class FakeJobService implements JobServiceApi {
   disposed = false;
   /** What getTypeIssues returns, by `jobId/sceneId`. */
   typeIssues = new Map<string, SceneTypeIssue[]>();
+  /** Versions picked through selectSceneVersion, by `jobId/sceneId`. */
+  readonly selected = new Map<string, number>();
   private readonly listeners = new Set<(e: JobEvent) => void>();
   private nextId = 1;
 
@@ -117,19 +121,19 @@ export class FakeJobService implements JobServiceApi {
     return Promise.resolve({ jobs, invalid: this.invalid });
   }
 
-  getJobView(id: string, _uris: UriMapper): Promise<JobView> {
+  getJobView(id: string, uris: UriMapper): Promise<JobView> {
     this.rec('getJobView', id);
     const j = this.job(id);
-    const scenes: SceneView[] = j.scenes.map((s, i) => ({
-      id: s.id,
-      title: s.title,
-      kind: s.kind,
-      seconds: s.seconds,
-      narration: s.narration,
-      status: i === 0 ? 'ready' : 'pending',
-      version: i === 0 ? 1 : 0,
-      versions: i === 0 ? [1] : []
-    }));
+    const scenes: SceneView[] = j.scenes.map((s, i) => {
+      const versions = j.sceneVersions?.[s.id] ?? (i === 0 ? [1] : []);
+      const version = versions.length ? Math.max(...versions) : 0;
+      const view: SceneView = { id: s.id, title: s.title, kind: s.kind, seconds: s.seconds, narration: s.narration, status: version > 0 ? 'ready' : 'pending', version, versions };
+      const picked = this.selected.get(`${id}/${s.id}`);
+      const shown = picked !== undefined && versions.includes(picked) ? picked : version;
+      if (shown !== version) view.selectedVersion = shown;
+      if (shown > 0) view.previewUri = uris.toWebviewUri(`${this.root}/${id}/scenes/${s.id}/v${shown}/preview.mp4`);
+      return view;
+    });
     const view: JobView = {
       id: j.id,
       title: j.title,
@@ -224,6 +228,12 @@ export class FakeJobService implements JobServiceApi {
   }
   editNarration(id: string, sceneId: string, text: string): Promise<void> {
     this.rec('editNarration', id, sceneId, text);
+    return Promise.resolve();
+  }
+  selectSceneVersion(id: string, sceneId: string, version: number): Promise<void> {
+    this.rec('selectSceneVersion', id, sceneId, version);
+    this.selected.set(`${id}/${sceneId}`, version);
+    this.emit({ jobId: id, kind: 'scene' });
     return Promise.resolve();
   }
   setStep(id: string, step: StepName): Promise<void> {

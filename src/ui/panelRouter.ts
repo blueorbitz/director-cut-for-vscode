@@ -109,7 +109,9 @@ async function dispatch(ctx: RouterContext, msg: ViewToHost): Promise<void> {
     case 'editNarration':
       return api.editNarration(jobId, msg.sceneId, msg.text);
     case 'selectVersion':
-      return; // View-only choice. Nothing to persist.
+      // The host then sends that version's preview, still, captions and audio URIs.
+      await api.selectSceneVersion(jobId, msg.sceneId, msg.version);
+      return ctx.pushState();
     case 'compareVersions':
       return actions.compareVersions(jobId, msg.sceneId, msg.a, msg.b);
     case 'openSceneFile':

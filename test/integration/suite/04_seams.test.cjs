@@ -103,6 +103,41 @@ module.exports = {
     await doc.save();
   },
 
+  async 'selectVersion moves the URIs, compareVersions opens a diff, openSceneFile opens the selected Scene.tsx'() {
+    const { api } = await withFake();
+    fake.addJob({ id: 'seam-ver', title: 'Versions', status: 'scenes_review', step: 'scenes', sceneVersions: { s1: [1, 2] } });
+    for (const v of [1, 2]) {
+      const f = fake.sceneFile('seam-ver', 's1', v);
+      fs.mkdirSync(path.dirname(f), { recursive: true });
+      fs.writeFileSync(f, `export const v = ${v};\n`);
+    }
+    await vscode.commands.executeCommand('directorsCut.openJob', 'seam-ver');
+    await waitFor(() => api.panelMessages('seam-ver').some((m) => m.t === 'state'), 'state for seam-ver');
+    assert.ok(await api.viewMessage('seam-ver', { t: 'selectVersion', sceneId: 's1', version: 1 }));
+    const st = await waitFor(() => {
+      const s = api.panelMessages('seam-ver').filter((m) => m.t === 'state').pop();
+      return s && s.job.storyboard.scenes[0].selectedVersion === 1 ? s : undefined;
+    }, 'state with selectedVersion 1');
+    assert.match(st.job.storyboard.scenes[0].previewUri, /\/v1\/preview\.mp4$/);
+
+    assert.ok(await api.viewMessage('seam-ver', { t: 'compareVersions', sceneId: 's1', a: 1, b: 2 }));
+    const diff = await waitFor(() => {
+      const tab = vscode.window.tabGroups.activeTabGroup.activeTab;
+      return tab && tab.input instanceof vscode.TabInputTextDiff ? tab.input : undefined;
+    }, 'a diff editor');
+    assert.match(diff.original.fsPath, /[\\/]v1[\\/]Scene\.tsx$/);
+    assert.match(diff.modified.fsPath, /[\\/]v2[\\/]Scene\.tsx$/);
+    await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+
+    assert.ok(await api.viewMessage('seam-ver', { t: 'openSceneFile', sceneId: 's1' }));
+    const ed = await waitFor(() => {
+      const e = vscode.window.activeTextEditor;
+      return e && /Scene\.tsx$/.test(e.document.uri.fsPath) ? e : undefined;
+    }, 'the Scene.tsx editor');
+    assert.match(ed.document.uri.fsPath, /[\\/]v1[\\/]Scene\.tsx$/, 'opens the selected version, not the latest');
+    await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+  },
+
   async 'scene type errors appear in Problems on Scene.tsx and clear when fixed'() {
     await withFake();
     const file = path.join(jobsRoot(), 'seam-1', 'scenes', 's1', 'failed', 'Scene.tsx');

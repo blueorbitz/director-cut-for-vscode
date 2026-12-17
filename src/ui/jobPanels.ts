@@ -85,22 +85,27 @@ export class WebviewSession implements vscode.Disposable {
           this.dumps.delete(raw.id);
           return;
         }
-        void routeViewMessage(
-          {
-            api: deps.api,
-            actions: deps.actions,
-            log: deps.log,
-            jobId,
-            pushState: () => this.pushState(),
-            chat: (t) => this.chat(t),
-            saveStoryboard: extra.saveStoryboard
-          },
-          raw
-        );
+        void this.receive(raw);
       }),
       deps.modelState.onDidChange(() => void this.pushState())
     );
     this.off = deps.api.onDidChange((e) => this.onEvent(e));
+  }
+
+  /** Validates and routes one message from the webview (integration tests call it as the webview would). */
+  receive(raw: unknown): Promise<boolean> {
+    return routeViewMessage(
+      {
+        api: this.deps.api,
+        actions: this.deps.actions,
+        log: this.deps.log,
+        jobId: this.jobId,
+        pushState: () => this.pushState(),
+        chat: (t) => this.chat(t),
+        saveStoryboard: this.extra.saveStoryboard
+      },
+      raw
+    );
   }
 
   /** The last messages sent to the webview. Read by integration tests and when debugging. */

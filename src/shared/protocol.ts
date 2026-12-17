@@ -25,6 +25,11 @@ export interface SceneView {
   audioUri?: string;
   /** True for a scene that is building right now. */
   active?: boolean;
+  /**
+   * The version the user picked to look at, when it is not the latest. previewUri, stillUri, captionsUri and
+   * audioUri then point to this version. Set through selectVersion.
+   */
+  selectedVersion?: number;
 }
 
 export interface StoryboardMetaView {

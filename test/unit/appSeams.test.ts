@@ -102,6 +102,45 @@ describe('saveStoryboard keeps the fields the form does not post', () => {
   });
 });
 
+describe('scene version selection (selectSceneVersion)', () => {
+  const uris = { toWebviewUri: (p: string) => `webview:${p.replace(/\\/g, '/')}` };
+
+  it('points the view at the chosen version, clears on latest or a rebuild, refuses unknown versions', async () => {
+    const t = boot();
+    autoPilot(t.h.client);
+    const id = await jobBuilding(t.h, fauxScenes(3));
+    await t.svc.startBuilding(id);
+    await t.svc.whenIdle(id);
+    await t.svc.rebuild(id, 's1');
+    await t.svc.whenIdle(id);
+    let s1 = (await t.svc.getJobView(id, uris)).storyboard?.scenes[0];
+    expect(s1).toMatchObject({ version: 2, versions: [1, 2] });
+    expect(s1?.selectedVersion).toBeUndefined();
+    expect(s1?.previewUri).toMatch(/\/v2\/preview\.mp4$/);
+
+    t.events.length = 0;
+    await t.svc.selectSceneVersion(id, 's1', 1);
+    expect(t.events.some((e) => e.kind === 'scene')).toBe(true);
+    s1 = (await t.svc.getJobView(id, uris)).storyboard?.scenes[0];
+    expect(s1?.selectedVersion).toBe(1);
+    for (const k of ['previewUri', 'stillUri', 'captionsUri', 'audioUri'] as const) expect(s1?.[k], k).toMatch(/\/s1\/v1\//);
+    expect((await t.svc.getJobView(id, uris)).storyboard?.scenes[1]?.selectedVersion).toBeUndefined();
+
+    await t.svc.selectSceneVersion(id, 's1', 2);
+    expect((await t.svc.getJobView(id, uris)).storyboard?.scenes[0]?.selectedVersion).toBeUndefined();
+    await expect(t.svc.selectSceneVersion(id, 's1', 7)).rejects.toThrow('no version 7');
+    await expect(t.svc.selectSceneVersion(id, 'nope', 1)).rejects.toThrow('no scene');
+
+    await t.svc.selectSceneVersion(id, 's1', 1);
+    await t.svc.rebuild(id, 's1');
+    await t.svc.whenIdle(id);
+    s1 = (await t.svc.getJobView(id, uris)).storyboard?.scenes[0];
+    expect(s1?.version).toBe(3);
+    expect(s1?.selectedVersion).toBeUndefined();
+    expect(t.svc.sceneFile(id, 's1', 1)).toMatch(/[\\/]s1[\\/]v1[\\/]Scene\.tsx$/);
+  });
+});
+
 describe('events the UI waits for', () => {
   async function accepted(t: ReturnType<typeof boot>): Promise<string> {
     autoPilot(t.h.client);

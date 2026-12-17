@@ -3,7 +3,9 @@ import { describe, expect, it, vi } from 'vitest';
 import type { JobServiceDeps } from '../../src/app/jobServiceApi';
 import { defaultLoaded } from '../../src/core/config';
 import { Redactor } from '../../src/core/redact';
+import type { Logger } from '../../src/core/ports';
 import { buildStack } from '../../src/ui/composition';
+import { routeViewMessage, type PanelActions, type RouterContext } from '../../src/ui/panelRouter';
 import { TypeIssueTracker } from '../../src/ui/diagnosticsModel';
 import { parseRoleOverrides, roleOverridesReader } from '../../src/ui/roleOverrides';
 import { FakeJobService } from '../helpers/fakeJobService';
@@ -59,6 +61,40 @@ describe('directorsCut.model.roleOverrides setting (R16.6)', () => {
     current = { director: { vendor: 'v', id: 'b' } };
     expect(seen?.roleOverrides?.()).toEqual({ director: { vendor: 'v', id: 'b' } });
     stack.dispose();
+  });
+});
+
+describe('scene version selection through the router and FakeJobService', () => {
+  const log: Logger = { debug: () => undefined, info: () => undefined, warn: () => undefined, error: () => undefined };
+  const noop = () => Promise.resolve();
+  const actions: PanelActions = {
+    confirmThirdParty: () => Promise.resolve(false),
+    offerSignedIn: () => undefined,
+    finalCut: noop,
+    compareStoryboards: noop,
+    compareVersions: noop,
+    openSceneFile: noop,
+    openOutput: noop,
+    revealOutput: noop,
+    copyOutput: noop,
+    pickModel: noop,
+    openStoryboardJson: noop,
+    notify: () => undefined
+  };
+
+  it('selectVersion asks the service and pushes state whose URIs point at the chosen version', async () => {
+    const fake = new FakeJobService();
+    fake.addJob({ id: 'j1', status: 'scenes_review', sceneVersions: { s1: [1, 2] } });
+    let pushes = 0;
+    const ctx: RouterContext = { api: fake, actions, log, jobId: 'j1', pushState: async () => void pushes++, chat: noop };
+    const uris = { toWebviewUri: (p: string) => `w:${p}` };
+    expect((await fake.getJobView('j1', uris)).storyboard?.scenes[0]?.previewUri).toMatch(/\/v2\/preview\.mp4$/);
+    expect(await routeViewMessage(ctx, { t: 'selectVersion', sceneId: 's1', version: 1 })).toBe(true);
+    expect(fake.callsOf('selectSceneVersion')[0]?.args).toEqual(['j1', 's1', 1]);
+    expect(pushes).toBe(1);
+    const s1 = (await fake.getJobView('j1', uris)).storyboard?.scenes[0];
+    expect(s1?.selectedVersion).toBe(1);
+    expect(s1?.previewUri).toMatch(/\/v1\/preview\.mp4$/);
   });
 });
 

@@ -99,6 +99,11 @@ export interface JobServiceApi {
   rebuild(id: string, sceneId: string): Promise<void>;
   editNarration(id: string, sceneId: string, text: string): Promise<void>;
   setStep(id: string, step: JobView['step']): Promise<void>;
+  /**
+   * Picks the version of a scene the panel shows (in memory, per job). getJobView then sets the scene's
+   * selectedVersion and points its preview, still, captions and audio URIs at that version. The latest version clears it.
+   */
+  selectSceneVersion(id: string, sceneId: string, version: number): Promise<void>;
 
   // ---- gates: the user did it in the UI
   allowThirdParty(id: string, url: string): Promise<void>;

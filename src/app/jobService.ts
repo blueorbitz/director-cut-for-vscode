@@ -50,6 +50,8 @@ class JobServiceImpl implements JobService {
   private readonly understanding = new Map<string, Work>();
   private readonly chats = new Map<string, Work>();
   private readonly signIns = new Map<string, SignInHandle>();
+  /** Scene versions the user picked to look at: job id -> scene id -> version. */
+  private readonly selected = new Map<string, Map<string, number>>();
   private readonly unsubscribe: () => void;
 
   constructor(
@@ -95,7 +97,31 @@ class JobServiceImpl implements JobService {
   }
 
   async getJobView(id: string, uris: UriMapper): Promise<JobView> {
-    return buildJobView(this.ctx, id, uris, { serviceBusy: this.understanding.has(id), orch: this.orch.runView(id) });
+    const selected = this.selected.get(id);
+    return buildJobView(this.ctx, id, uris, { serviceBusy: this.understanding.has(id), orch: this.orch.runView(id), ...(selected ? { selected } : {}) });
+  }
+
+  async selectSceneVersion(id: string, sceneId: string, version: number): Promise<void> {
+    const state = await this.store.get(id);
+    const sc = state.scenes[sceneId];
+    if (!sc) throw new JobUserError(`There is no scene ${sceneId}.`);
+    const picks = this.selected.get(id) ?? new Map<string, number>();
+    if (version === sc.version) picks.delete(sceneId);
+    else {
+      if (!(await pathExists(this.store.sceneDir(id, sceneId, version)))) throw new JobUserError(`Scene ${sceneId} has no version ${version}.`);
+      picks.set(sceneId, version);
+    }
+    if (picks.size) this.selected.set(id, picks);
+    else this.selected.delete(id);
+    this.ctx.emit(id, 'scene');
+  }
+
+  /** Forgets the picked version of a scene, so the panel shows the latest again. */
+  private dropSelection(id: string, sceneId: string): void {
+    const picks = this.selected.get(id);
+    if (!picks) return;
+    picks.delete(sceneId);
+    if (picks.size === 0) this.selected.delete(id);
   }
 
   getChat(id: string): Promise<ChatEntryView[]> {
@@ -319,6 +345,8 @@ class JobServiceImpl implements JobService {
     const sb = await this.store.getStoryboard(id);
     if (!sb?.scenes.some((x) => x.id === sceneId)) throw new JobUserError(`There is no scene ${sceneId}.`);
     await this.store.enqueue(id, { type, sceneId, text: this.ctx.redactor.redact(text.trim()) });
+    // The new version will be the one to look at.
+    this.dropSelection(id, sceneId);
     await this.kick(id);
   }
 
@@ -565,6 +593,7 @@ class JobServiceImpl implements JobService {
       this.signIns.delete(id);
       await handle.cancel().catch(() => undefined);
     }
+    this.selected.delete(id);
     if (opts.trash) {
       await opts.trash(this.store.jobDir(id));
       this.ctx.emit(id, 'removed');

@@ -204,3 +204,59 @@ describe('RuntimeInstaller.installPiper', () => {
     await expect(p).rejects.toMatchObject({ code: 'ABORTED' });
   });
 });
+
+describe('runtime folder safety (A-04, A-27)', () => {
+  it('refuses to install into a folder that has user files and no marker, and writes nothing', async () => {
+    const { inst, root } = setup();
+    mkdirSync(root, { recursive: true });
+    writeFileSync(path.join(root, 'thesis.docx'), 'precious');
+    await expect(inst.installRuntime(noProgress, sig())).rejects.toMatchObject({ code: 'REFUSED' });
+    expect(existsSync(path.join(root, '.director-cut-runtime'))).toBe(false);
+    expect(readFileSync(path.join(root, 'thesis.docx'), 'utf8')).toBe('precious');
+    await inst.removeRuntime();
+    expect(existsSync(path.join(root, 'thesis.docx'))).toBe(true);
+  });
+
+  it('removeRuntime deletes only what the installer created, even when the user added files later', async () => {
+    const { inst, root } = setup();
+    await inst.installRuntime(noProgress, sig());
+    writeFileSync(path.join(root, 'notes.txt'), 'mine');
+    mkdirSync(path.join(root, 'my-folder'));
+    writeFileSync(path.join(root, 'my-folder', 'x.txt'), 'mine too');
+    await inst.removeRuntime();
+    expect(existsSync(path.join(root, 'node_modules'))).toBe(false);
+    expect(existsSync(path.join(root, 'render.mjs'))).toBe(false);
+    expect(existsSync(path.join(root, '.director-cut-runtime'))).toBe(false);
+    expect(readFileSync(path.join(root, 'notes.txt'), 'utf8')).toBe('mine');
+    expect(existsSync(path.join(root, 'my-folder', 'x.txt'))).toBe(true);
+  });
+
+  it('removes the folder itself once it is empty', async () => {
+    const { inst, root } = setup();
+    await inst.installRuntime(noProgress, sig());
+    await inst.removeRuntime();
+    expect(existsSync(root)).toBe(false);
+  });
+
+  it('refuses a drive root, the workspace and its parents as the runtime folder', () => {
+    const ext = makeExtension();
+    const ws = makeTempDir('dc-ws-');
+    for (const bad of [path.parse(ws).root, ws, path.dirname(ws)]) {
+      expect(
+        () => new RuntimeInstaller({ workspaceRoot: ws, extensionPath: ext, runtimeRoot: bad, isTrusted: () => true, runner: new FakeRunner() as unknown as ProcessRunner, log }),
+        bad
+      ).toThrow(PortError);
+    }
+  });
+
+  it('redacts secrets from npm failure text', async () => {
+    const { inst } = setup({
+      runner: {
+        run: () => Promise.resolve({ code: 1, stdoutTail: '', stderrTail: 'npm ERR! fetch https://user:tokenpw12345@registry.example.com/x', aborted: false })
+      } as unknown as ProcessRunner
+    });
+    const err = (await inst.installRuntime(noProgress, sig()).catch((e: unknown) => e)) as PortError;
+    expect(err.message).toContain('npm ci failed');
+    expect(err.message).not.toContain('tokenpw12345');
+  });
+});

@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { AuthSession } from '../../src/infra/authSession';
@@ -127,5 +127,41 @@ describe('AuthSession', () => {
     const root = runtimeWith();
     const h = make(root).signIn('http://localhost:3000/login', path.join(root, 's.json'));
     await expect(h.ready).rejects.toMatchObject({ code: 'RUNTIME_MISSING' });
+  });
+});
+
+describe('AuthSession safety (A-05, A-06, A-15)', () => {
+  const make = (root: string, trusted = true) =>
+    new AuthSession({ runtimeRoot: root, runner: new ProcessRunner(), nodePath: process.execPath, cancelGraceMs: 2000, isTrusted: () => trusted });
+
+  it('cancel() before the browser exists returns quickly and never starts the browser', async () => {
+    const root = runtimeWith(['fake-auth.mjs', 'auth.mjs']);
+    const h = make(root).signIn('http://localhost:3000/login', path.join(root, 's.json'));
+    const t0 = Date.now();
+    await Promise.race([h.cancel(), new Promise((_r, rej) => setTimeout(() => rej(new Error('cancel hung')), 4000))]);
+    expect(Date.now() - t0).toBeLessThan(4000);
+    await expect(h.ready).rejects.toMatchObject({ code: 'SIGNIN_CANCELLED' });
+  });
+
+  it('refuses to sign in or run any script in an untrusted workspace', async () => {
+    const root = runtimeWith(['fake-auth.mjs', 'auth.mjs', ], ['fake-capture.mjs', 'capture.mjs']);
+    expect(() => make(root, false).signIn('http://localhost:3000/login', path.join(root, 's.json'))).toThrow(/untrusted/i);
+    await expect(
+      new Capture({ runtimeRoot: root, runner: new ProcessRunner(), nodePath: process.execPath, isTrusted: () => false }).capture(req(root))
+    ).rejects.toMatchObject({ code: 'UNTRUSTED' });
+  });
+
+  it('forget deletes only the single .json file, never a folder', async () => {
+    const root = runtimeWith();
+    const dir = path.join(root, '..', 'victim');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(path.join(dir, 'thesis.docx'), 'x');
+    const auth = make(root);
+    await expect(auth.forget(dir)).rejects.toMatchObject({ code: 'REFUSED' });
+    await expect(auth.forget(path.join(dir, 'thesis.docx'))).rejects.toMatchObject({ code: 'REFUSED' });
+    mkdirSync(path.join(dir, 'a.json'));
+    await expect(auth.forget(path.join(dir, 'a.json'))).rejects.toMatchObject({ code: 'REFUSED' });
+    expect(existsSync(path.join(dir, 'thesis.docx'))).toBe(true);
+    await auth.forget(path.join(dir, 'missing.json'));
   });
 });

@@ -5,7 +5,9 @@ import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import { writeJsonAtomic, pathExists, readJsonFile } from '../core/fsAtomic';
 import { isInside, resolveInside } from '../core/paths';
+import { runtimeFolderProblem } from '../core/config';
 import { PortError, type Logger, type ProgressFn } from '../core/ports';
+import { redact } from '../core/redact';
 import { PIPER_BINARIES, PIPER_DEFAULT_VOICE, PIPER_VOICES, type Asset } from './piperAssets';
 import type { ProcessRunner } from './processRunner';
 import { browsersDir, npmCacheDir, piperBinary, piperDir, resolveNode, resolveNpm, runtimeFile } from './runtimePaths';
@@ -35,6 +37,9 @@ export interface RuntimeInstallerOptions {
   piperAssets?: PiperAssets;
   now?: () => Date;
 }
+
+/** Everything installRuntime and installPiper put in the runtime folder, besides the copied payload files. */
+const RUNTIME_CHILDREN = ['node_modules', 'browsers', 'piper', 'tmp', '.npm-cache', 'src', 'runtime.json', '.director-cut-runtime'];
 
 /** Marks a folder as one this installer created, so removeRuntime never deletes anything else. */
 const MARKER = '.director-cut-runtime';
@@ -71,6 +76,8 @@ export class RuntimeInstaller {
   constructor(private readonly o: RuntimeInstallerOptions) {
     this.fetchFn = o.fetch ?? fetch;
     if (!path.isAbsolute(o.runtimeRoot)) throw new PortError('BAD_INPUT', `runtime folder must be absolute: ${o.runtimeRoot}`);
+    const problem = runtimeFolderProblem(o.runtimeRoot, o.workspaceRoot);
+    if (problem) throw new PortError('BAD_INPUT', problem);
   }
 
   private requireTrust(what: string): void {
@@ -81,6 +88,23 @@ export class RuntimeInstaller {
 
   private inside(rel: string): string {
     return resolveInside(this.o.runtimeRoot, rel);
+  }
+
+  /** Creates the runtime folder, or takes over an existing one only when it is empty or already ours. */
+  private async claimRoot(): Promise<void> {
+    const root = this.o.runtimeRoot;
+    let st;
+    try {
+      st = await fsp.lstat(root);
+    } catch {
+      await fsp.mkdir(root, { recursive: true });
+      return;
+    }
+    if (st.isSymbolicLink() || !st.isDirectory()) throw new PortError('REFUSED', `The runtime folder ${root} is not a plain folder.`);
+    if (await pathExists(path.join(root, MARKER))) return;
+    if ((await fsp.readdir(root)).length > 0) {
+      throw new PortError('REFUSED', `The runtime folder ${root} is not empty and was not created by Director's Cut. Choose an empty folder.`);
+    }
   }
 
   private aborted(_signal: AbortSignal): PortError {
@@ -117,7 +141,7 @@ export class RuntimeInstaller {
     const current = await this.isCurrent();
 
     onProgress({ percent: 1, label: 'Copying runtime files' });
-    await fsp.mkdir(root, { recursive: true });
+    await this.claimRoot();
     await fsp.writeFile(this.inside(MARKER), 'Created by Director\'s Cut. Safe to delete with the command "Remove Runtime".\n');
     await this.copyPayload(srcRoot);
     if (signal.aborted) throw this.aborted(signal);
@@ -154,12 +178,12 @@ export class RuntimeInstaller {
       }
     });
     if (signal.aborted || res.aborted) throw this.aborted(signal);
-    if (res.code !== 0) throw new PortError('INSTALL_FAILED', `npm ci failed (exit ${String(res.code)}): ${(res.stderrTail || res.stdoutTail).slice(-600)}`);
+    if (res.code !== 0) throw new PortError('INSTALL_FAILED', `npm ci failed (exit ${String(res.code)}): ${redact((res.stderrTail || res.stdoutTail).slice(-600))}`);
 
     onProgress({ percent: 65, label: 'Downloading the render browser' });
     const br = await this.o.runner.run({ cmd: node, args: ['ensure-browser.mjs'], cwd: root, signal, label: 'ensure-browser' });
     if (signal.aborted || br.aborted) throw this.aborted(signal);
-    if (br.code !== 0) throw new PortError('INSTALL_FAILED', `Downloading the render browser failed (exit ${String(br.code)}): ${(br.stderrTail || br.stdoutTail).slice(-600)}`);
+    if (br.code !== 0) throw new PortError('INSTALL_FAILED', `Downloading the render browser failed (exit ${String(br.code)}): ${redact((br.stderrTail || br.stdoutTail).slice(-600))}`);
 
     const info: RuntimeInfo = { extensionVersion: version, lockfileHash: hash, installedAt: (this.o.now?.() ?? new Date()).toISOString() };
     await writeJsonAtomic(this.inside('runtime.json'), info);
@@ -202,7 +226,7 @@ export class RuntimeInstaller {
       onStderr: (l) => onProgress({ label: l.slice(0, 120) })
     });
     if (signal.aborted || res.aborted) throw this.aborted(signal);
-    if (res.code !== 0) throw new PortError('INSTALL_FAILED', `Playwright install failed (exit ${String(res.code)}): ${(res.stderrTail || res.stdoutTail).slice(-600)}`);
+    if (res.code !== 0) throw new PortError('INSTALL_FAILED', `Playwright install failed (exit ${String(res.code)}): ${redact((res.stderrTail || res.stdoutTail).slice(-600))}`);
     onProgress({ percent: 100, label: 'Chromium installed' });
   }
 
@@ -225,7 +249,7 @@ export class RuntimeInstaller {
       }
     }
     const root = this.o.runtimeRoot;
-    await fsp.mkdir(root, { recursive: true });
+    await this.claimRoot();
     await fsp.writeFile(this.inside(MARKER), 'Created by Director\'s Cut.\n', { flag: 'a' });
     await fsp.mkdir(this.inside('tmp'), { recursive: true });
     const archive = this.inside(path.join('tmp', bin.file));
@@ -280,7 +304,7 @@ export class RuntimeInstaller {
       await fsp.rm(part, { force: true });
       if (err instanceof PortError) throw err;
       if (signal.aborted) throw this.aborted(signal);
-      throw new PortError('DOWNLOAD_FAILED', `Download of ${asset.file} failed: ${err instanceof Error ? err.message : String(err)}`);
+      throw new PortError('DOWNLOAD_FAILED', `Download of ${asset.file} failed: ${redact(err instanceof Error ? err.message : String(err))}`);
     }
   }
 
@@ -289,7 +313,7 @@ export class RuntimeInstaller {
     const tar = process.platform === 'win32' ? path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe') : 'tar';
     const res = await this.o.runner.run({ cmd: tar, args: ['-xf', archive, '-C', into], signal, label: 'tar' });
     if (signal.aborted || res.aborted) throw this.aborted(signal);
-    if (res.code !== 0) throw new PortError('INSTALL_FAILED', `Unpacking failed (exit ${String(res.code)}): ${res.stderrTail.slice(-400)}`);
+    if (res.code !== 0) throw new PortError('INSTALL_FAILED', `Unpacking failed (exit ${String(res.code)}): ${redact(res.stderrTail.slice(-400))}`);
   }
 
   // ------------------------------------------------------------------- remove
@@ -301,7 +325,18 @@ export class RuntimeInstaller {
       throw new PortError('REFUSED', 'Refusing to remove a folder that contains the workspace or the extension.');
     }
     if (!(await pathExists(path.join(root, MARKER)))) return;
-    await fsp.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    const own = new Set(RUNTIME_CHILDREN);
+    try {
+      for (const e of await fsp.readdir(path.join(this.o.extensionPath, 'remotion'))) if (!e.startsWith('.') && e !== 'test') own.add(e);
+    } catch {
+      // payload folder not readable: the fixed list still applies
+    }
+    for (const name of await fsp.readdir(root)) {
+      if (!own.has(name)) continue;
+      await fsp.rm(path.join(root, name), { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    }
+    // The folder goes only when nothing else is in it.
+    await fsp.rmdir(root).catch(() => undefined);
   }
 }
 

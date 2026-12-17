@@ -7,6 +7,8 @@ import { ErrorCollector, prepareScript } from './scriptHost';
 
 export interface CaptureOptions {
   runtimeRoot: string;
+  /** Workspace Trust. Nothing runs while this returns false. */
+  isTrusted?: () => boolean;
   runner: ProcessRunner;
   nodePath?: string;
   /** Mask selectors from the config, added to the request's. */

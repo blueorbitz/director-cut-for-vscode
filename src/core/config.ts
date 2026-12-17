@@ -2,6 +2,7 @@
 // One spec object drives the validator and the schema, so they cannot drift apart.
 import { LineCounter, isMap, isScalar, isSeq, parseDocument, type Document, type Node } from 'yaml';
 import { isInside } from './paths';
+import os from 'node:os';
 import path from 'node:path';
 
 export type Spec =
@@ -22,7 +23,7 @@ export const CONFIG_SPEC: Spec = {
       type: 'object',
       props: {
         lengthSeconds: { type: 'number', default: 60, min: 15, max: 600, description: 'Default video length.' },
-        look: { type: 'string', default: 'auto', enum: ['auto', 'real', 'faux', 'explainer'], description: 'auto: real product first. faux: staged screens.' },
+        look: { type: 'string', default: 'auto', enum: ['auto', 'real', 'staged', 'faux', 'explainer'], description: 'auto: real product first. faux: staged screens.' },
         audience: s(''),
         tone: s('')
       }
@@ -217,6 +218,26 @@ function validate(spec: Spec, value: unknown, keyPath: string[], ctx: Ctx): unkn
   }
 }
 
+/**
+ * runtime.folder may sit outside the project (a shared runtime), but never on something big and personal:
+ * a drive root, the home folder or one of its parents, the project or one of its parents.
+ */
+export function runtimeFolderProblem(folder: string, workspaceRoot: string): string | undefined {
+  if (!folder) return undefined;
+  const abs = path.resolve(workspaceRoot, folder);
+  const root = path.resolve(workspaceRoot);
+  if (path.parse(abs).root === abs) return 'runtime.folder must not be a drive or filesystem root.';
+  if (isInside(abs, os.homedir())) return 'runtime.folder must not be your home folder or a folder that contains it.';
+  if (isInside(abs, root)) return 'runtime.folder must not be the project folder or a folder that contains it.';
+  if (path.basename(abs).toLowerCase() === '.git' || isInside(path.join(root, '.git'), abs)) return 'runtime.folder must not be inside .git.';
+  return undefined;
+}
+
+function checkRuntimeFolder(folder: string, workspaceRoot: string, ctx: Ctx): void {
+  const problem = runtimeFolderProblem(folder, workspaceRoot);
+  if (problem) report(ctx, 'error', ['runtime', 'folder'], problem);
+}
+
 /** Checks that paths which must stay inside the project do. */
 function checkPaths(cfg: DirectorCutConfig, workspaceRoot: string, ctx: Ctx): void {
   const inside = (rel: string, keyPath: string[]) => {
@@ -226,9 +247,15 @@ function checkPaths(cfg: DirectorCutConfig, workspaceRoot: string, ctx: Ctx): vo
     }
   };
   inside(cfg.folder, ['folder']);
+  inside(cfg.auth.storage, ['auth', 'storage']);
+  if (cfg.auth.storage) {
+    const abs = path.resolve(workspaceRoot, cfg.auth.storage);
+    if (!/\.json$/i.test(abs) || abs === path.resolve(workspaceRoot)) report(ctx, 'error', ['auth', 'storage'], 'auth.storage must be a .json file inside the project.');
+  }
+  checkRuntimeFolder(cfg.runtime.folder, workspaceRoot, ctx);
   inside(cfg.output.copyFinalTo, ['output', 'copyFinalTo']);
   inside(cfg.brand.logo, ['brand', 'logo']);
-  if (cfg.folder === '' || cfg.folder === '.' || cfg.folder === './') report(ctx, 'error', ['folder'], 'folder must not be the project root.');
+  if (cfg.folder === '' || path.resolve(workspaceRoot, cfg.folder) === path.resolve(workspaceRoot)) report(ctx, 'error', ['folder'], 'folder must not be the project root.');
   if (cfg.run.mode === 'task' && !cfg.run.task) report(ctx, 'error', ['run', 'task'], 'run.task is needed when run.mode is task.');
   if (cfg.run.mode === 'launch' && !cfg.run.launch) report(ctx, 'error', ['run', 'launch'], 'run.launch is needed when run.mode is launch.');
   if (cfg.auth.enabled && !cfg.auth.site) report(ctx, 'error', ['auth', 'site'], 'auth.site is needed when auth.enabled is true.');
@@ -252,6 +279,7 @@ export function parseConfigText(text: string, workspaceRoot: string): LoadedConf
     return { config: defaultConfig(), diagnostics, source: 'file', hasErrors: true };
   }
   const config = validate(CONFIG_SPEC, raw ?? {}, [], ctx) as DirectorCutConfig;
+  if (config.defaults.look === 'staged') config.defaults.look = 'faux';
   checkPaths(config, workspaceRoot, ctx);
   void isSeq;
   return { config, diagnostics, source: 'file', hasErrors: diagnostics.some((d) => d.severity === 'error') };
@@ -323,7 +351,7 @@ folder: .director-cut        # jobs, sign-in sessions and the runtime live here
 
 defaults:
   lengthSeconds: 60          # 15 to 600
-  look: auto                 # auto | real | faux | explainer
+  look: auto                 # auto | real | staged | explainer
   audience: ""
   tone: ""
 

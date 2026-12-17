@@ -8,6 +8,8 @@ export interface AuthOptions {
   runtimeRoot: string;
   runner: ProcessRunner;
   nodePath?: string;
+  /** Workspace Trust. When it returns false, sign-in is refused. */
+  isTrusted?: () => boolean;
   /** How long cancel waits for the browser to close before the tree is killed. Default 5000. */
   cancelGraceMs?: number;
 }
@@ -16,9 +18,11 @@ export class AuthSession implements AuthPort {
   constructor(private readonly o: AuthOptions) {}
 
   signIn(loginUrl: string, statePath: string): SignInHandle {
+    if (this.o.isTrusted && !this.o.isTrusted()) throw new PortError('UNTRUSTED', 'Signing in is blocked in an untrusted workspace. Trust the workspace first.');
     const errors = new ErrorCollector();
     let proc: RunningProcess | undefined;
     let outcome: 'saved' | 'cancelled' | undefined;
+    let cancelled = false;
     let cleanup: (() => Promise<void>) | undefined;
     let readyResolve!: () => void;
     let readyReject!: (e: unknown) => void;
@@ -33,6 +37,8 @@ export class AuthSession implements AuthPort {
       try {
         const prepared = await prepareScript(this.o, 'auth.mjs', { loginUrl, statePath, viewport: { width: 1280, height: 800 } });
         cleanup = prepared.cleanup;
+        // cancel() may have been called while the script was being prepared: never start the browser then.
+        if (cancelled) return null;
         proc = this.o.runner.start({
           ...prepared.base,
           label: 'auth',
@@ -57,7 +63,8 @@ export class AuthSession implements AuthPort {
     finished.catch(() => undefined);
     void finished.then((code) => {
       if (!isReady) {
-        readyReject(new PortError('SIGNIN_FAILED', redact(errors.message ?? `The sign-in browser closed before it was ready (exit ${String(code)}).`)));
+        if (cancelled) readyReject(new PortError('SIGNIN_CANCELLED', 'Sign-in was cancelled.'));
+        else readyReject(new PortError('SIGNIN_FAILED', redact(errors.message ?? `The sign-in browser closed before it was ready (exit ${String(code)}).`)));
       }
     }, () => undefined);
 
@@ -74,7 +81,9 @@ export class AuthSession implements AuthPort {
         throw new PortError('SIGNIN_FAILED', redact(errors.message ?? `Saving the session failed (exit ${String(code)}).`));
       },
       cancel: async () => {
+        cancelled = true;
         if (!proc) {
+          // The browser has not started yet; the sign-in promise sees the flag and ends without starting it.
           await waitExit().catch(() => undefined);
           return;
         }
@@ -89,8 +98,17 @@ export class AuthSession implements AuthPort {
     };
   }
 
+  /** Deletes the one session file. Never a folder, never a file that is not a .json state file. */
   async forget(statePath: string): Promise<void> {
-    await fsp.rm(statePath, { force: true });
+    if (!/\.json$/i.test(statePath)) throw new PortError('REFUSED', 'Only a .json session file can be forgotten.');
+    let st;
+    try {
+      st = await fsp.lstat(statePath);
+    } catch {
+      return;
+    }
+    if (st.isDirectory()) throw new PortError('REFUSED', 'The session path is a folder. Nothing was deleted.');
+    await fsp.unlink(statePath);
   }
 
   async exists(statePath: string): Promise<boolean> {

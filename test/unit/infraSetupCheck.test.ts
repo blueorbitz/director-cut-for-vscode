@@ -131,3 +131,15 @@ describe('SetupService.check', () => {
   });
 });
 
+
+describe('copy-paste fix commands are quoted (A-23)', () => {
+  it('a hostile folder name cannot run anything', async () => {
+    const { psQuote, shQuote, shellLine } = await import('../../src/infra/runtimePaths');
+    expect(psQuote('C:\\a"b$(calc)`x\'y')).toBe("'C:\\a\"b$(calc)`x''y'");
+    expect(psQuote('a\u2019b')).toBe("'a\u2019\u2019b'");
+    expect(shQuote("a'b$(x)")).toBe("'a'\\''b$(x)'");
+    const line = shellLine('C:\\x$(calc)', 'npm ci');
+    expect(line).not.toContain('"C:');
+    expect(line).toMatch(/^(Set-Location '|cd ')/);
+  });
+});

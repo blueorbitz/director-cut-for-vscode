@@ -5,7 +5,7 @@ import type { Logger, ProgressFn, SecretStore, SetupItem, SetupPort, SetupReport
 import { pathExists } from '../core/fsAtomic';
 import type { ProcessRunner } from './processRunner';
 import { lockfileHashOf, readRuntimeInfo, type RuntimeInstaller } from './runtimeInstaller';
-import { browsersDir, ffmpegBinary, findOnPath, piperBinary, piperModelFile, resolveNode, shellLine } from './runtimePaths';
+import { browsersDir, ffmpegBinary, findOnPath, piperBinary, piperModelFile, psQuote, resolveNode, shellLine, shQuote } from './runtimePaths';
 
 export const MIN_NODE_MAJOR = 18;
 export const PATH_WARN_LENGTH = 100;
@@ -119,8 +119,8 @@ export class SetupService implements SetupPort {
       required: false,
       fixAction: 'installPlaywright' as const,
       fixCommand: this.platform === 'win32'
-        ? shellLine(root, `$env:PLAYWRIGHT_BROWSERS_PATH="${browsersDir(root)}"`, 'node node_modules/playwright/cli.js install chromium')
-        : shellLine(root, `PLAYWRIGHT_BROWSERS_PATH='${browsersDir(root)}' node node_modules/playwright/cli.js install chromium`)
+        ? shellLine(root, `$env:PLAYWRIGHT_BROWSERS_PATH=${psQuote(browsersDir(root))}`, 'node node_modules/playwright/cli.js install chromium')
+        : shellLine(root, `PLAYWRIGHT_BROWSERS_PATH=${shQuote(browsersDir(root))} node node_modules/playwright/cli.js install chromium`)
     };
     if (!(await pathExists(path.join(root, 'node_modules', 'playwright', 'package.json')))) {
       return { ...base, state: 'warn', detail: 'Only needed to record the real app. Install the runtime first.' };

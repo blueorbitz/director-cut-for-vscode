@@ -11,6 +11,8 @@ import type { Semaphore } from './semaphore';
 
 export interface SceneToolsOptions {
   runtimeRoot: string;
+  /** Workspace Trust. Nothing runs while this returns false. */
+  isTrusted?: () => boolean;
   runner: ProcessRunner;
   nodePath?: string;
   /** Serializes Remotion renders (R21.4). */

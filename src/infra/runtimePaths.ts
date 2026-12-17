@@ -86,7 +86,17 @@ export function piperModelFile(runtimeRoot: string, workspaceRoot: string, model
   return piperVoiceModel(runtimeRoot, model);
 }
 
-/** Shell line for the person's terminal: PowerShell has no `&&` on Windows PowerShell 5. */
+/** One PowerShell literal. Single quotes do not expand $(...) or backticks; a quote character (curly ones too) is doubled. */
+export function psQuote(s: string): string {
+  return `'${s.replace(/[\r\n]+/g, ' ').replace(/(['\u2018\u2019\u201a\u201b])/g, '$1$1')}'`;
+}
+
+/** One POSIX shell literal. */
+export function shQuote(s: string): string {
+  return `'${s.replace(/[\r\n]+/g, ' ').replace(/'/g, `'\\''`)}'`;
+}
+
+/** Shell line for the person's terminal: PowerShell has no `&&` on Windows PowerShell 5. The folder is quoted so a hostile name runs nothing. */
 export function shellLine(folder: string, ...steps: string[]): string {
-  return isWin ? [`Set-Location "${folder}"`, ...steps].join('; ') : [`cd '${folder}'`, ...steps].join(' && ');
+  return isWin ? [`Set-Location ${psQuote(folder)}`, ...steps].join('; ') : [`cd ${shQuote(folder)}`, ...steps].join(' && ');
 }

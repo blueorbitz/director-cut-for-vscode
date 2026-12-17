@@ -25,6 +25,7 @@
           "enum": [
             "auto",
             "real",
+            "staged",
             "faux",
             "explainer"
           ],

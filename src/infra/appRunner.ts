@@ -54,7 +54,14 @@ export class AppRunner implements AppRunnerPort {
     }
     if (signal.aborted) throw new PortError('ABORTED', 'aborted');
     const readyUrl = spec.readyWhen || spec.url;
-    const baseUrl = spec.url || (spec.readyWhen ? new URL(spec.readyWhen).origin : '');
+    let baseUrl = spec.url;
+    if (!baseUrl && spec.readyWhen) {
+      try {
+        baseUrl = new URL(spec.readyWhen).origin;
+      } catch {
+        throw new PortError('BAD_INPUT', `Not a valid URL: ${spec.readyWhen}`);
+      }
+    }
     if (!readyUrl || !baseUrl) {
       throw new PortError('BAD_INPUT', 'Set run.url (or run.readyWhen) in director-cut.yaml so the app can be checked.');
     }

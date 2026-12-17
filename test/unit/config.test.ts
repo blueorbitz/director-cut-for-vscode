@@ -1,3 +1,4 @@
+import os from 'node:os';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -134,5 +135,37 @@ describe('.gitignore block', () => {
     expect(await writeDataGitignore(dir, defaultConfig())).toBe(true);
     expect(await writeDataGitignore(dir, defaultConfig())).toBe(false);
     expect(readFileSync(path.join(dir, '.gitignore'), 'utf8')).toContain(BLOCK_START);
+  });
+});
+
+describe('dangerous paths (A-04, A-05, A-20)', () => {
+  const home = os.homedir();
+  it.each([
+    ['folder: sub/..\n', 'folder'],
+    ['folder: a/b/../..\n', 'folder'],
+    ['auth:\n  storage: ../../victim.txt\n', 'auth.storage'],
+    ['auth:\n  storage: notes.txt\n', 'auth.storage'],
+    ['auth:\n  storage: /etc/state.json\n', 'auth.storage'],
+    [`runtime:\n  folder: '${path.parse(ROOT).root.replace(/\\/g, '/')}'\n`, 'runtime.folder'],
+    [`runtime:\n  folder: '${home.replace(/\\/g, '/')}'\n`, 'runtime.folder'],
+    [`runtime:\n  folder: '${path.dirname(home).replace(/\\/g, '/')}'\n`, 'runtime.folder'],
+    ['runtime:\n  folder: .\n', 'runtime.folder'],
+    ['runtime:\n  folder: ..\n', 'runtime.folder'],
+    [`runtime:\n  folder: '${ROOT.replace(/\\/g, '/')}'\n`, 'runtime.folder'],
+    ['runtime:\n  folder: .git/rt\n', 'runtime.folder']
+  ])('rejects %s', (text, p) => {
+    const r = parseConfigText(text, ROOT);
+    expect(r.diagnostics.some((d) => d.severity === 'error' && d.path === p), JSON.stringify(r.diagnostics)).toBe(true);
+  });
+
+  it('accepts a project-relative auth file and a runtime folder next to the project', () => {
+    expect(parseConfigText('auth:\n  storage: secrets/state.json\n', ROOT).hasErrors).toBe(false);
+    expect(parseConfigText('runtime:\n  folder: tools/rt\n', ROOT).hasErrors).toBe(false);
+  });
+
+  it('accepts look: staged and maps it to faux', () => {
+    const r = parseConfigText('defaults:\n  look: staged\n', ROOT);
+    expect(r.hasErrors).toBe(false);
+    expect(r.config.defaults.look).toBe('faux');
   });
 });

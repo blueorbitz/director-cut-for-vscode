@@ -10,6 +10,8 @@ export interface ScriptHostOptions {
   runtimeRoot: string;
   runner: ProcessRunner;
   nodePath?: string;
+  /** Workspace Trust. The scripts live in a folder a repository can fill, so none runs while this is false. */
+  isTrusted?: () => boolean;
 }
 
 export interface PreparedScript {
@@ -24,6 +26,7 @@ export interface PreparedScript {
  * Playwright is pointed at the runtime's own browsers folder.
  */
 export async function resolveScript(o: ScriptHostOptions, script: string): Promise<{ node: string; scriptPath: string }> {
+  if (o.isTrusted && !o.isTrusted()) throw new PortError('UNTRUSTED', 'Running the video runtime is blocked in an untrusted workspace. Trust the workspace first.');
   const node = resolveNode(o.nodePath);
   if (!node) throw new PortError('NODE_MISSING', 'Node.js 18 or newer was not found. Install it from https://nodejs.org');
   const scriptPath = resolveInside(o.runtimeRoot, script);

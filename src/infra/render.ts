@@ -6,6 +6,8 @@ import type { Semaphore } from './semaphore';
 
 export interface RenderOptions {
   runtimeRoot: string;
+  /** Workspace Trust. Nothing runs while this returns false. */
+  isTrusted?: () => boolean;
   runner: ProcessRunner;
   nodePath?: string;
   renderLock?: Semaphore;

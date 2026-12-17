@@ -124,3 +124,10 @@ describe('AppRunner', () => {
     await expect(make(new FakeHost()).start({ mode: 'task', task: 'x' }, sig())).rejects.toMatchObject({ code: 'BAD_INPUT' });
   });
 });
+
+describe('AppRunner bad input (A-16)', () => {
+  it('reports a bad readyWhen as BAD_INPUT, not a TypeError', async () => {
+    const r = new AppRunner({ taskHost: new FakeHost(), isTrusted: () => true, log });
+    await expect(r.start({ mode: 'url', url: '', readyWhen: 'not a url' }, sig())).rejects.toMatchObject({ code: 'BAD_INPUT' });
+  });
+});

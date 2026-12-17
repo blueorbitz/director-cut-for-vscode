@@ -16,3 +16,5 @@ test/webview/screens/
 test/webview/.out/
 test/integration/.build/
 test/integration/screens/
+
+test/e2e/screens/

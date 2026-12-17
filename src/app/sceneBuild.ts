@@ -9,6 +9,7 @@ import { ToolError } from '../agent/toolRegistry';
 import type { SceneHooks } from '../agent/tools/env';
 import { authStatePathOf } from '../core/config';
 import { pathExists, readJsonFile, writeAtomic, writeJsonAtomic } from '../core/fsAtomic';
+import { BuildSupersededError } from '../core/jobStore';
 import { PortError } from '../core/ports';
 import type { TypeIssue } from '../core/ports';
 import type { Scene, Step } from '../core/schemas';
@@ -47,6 +48,22 @@ export class SceneFailure extends Error {
   }
 }
 
+/** The scene was edited or removed while it was building, so the build was dropped. The scene state is already what the edit set. */
+export class SceneSuperseded extends Error {
+  constructor(sceneId: string) {
+    super(`Scene ${sceneId} changed while it was building. The build was dropped.`);
+    this.name = 'SceneSuperseded';
+  }
+}
+
+/** The scene state could not be written. Carrying on would build the same scene again and again, so the run stops. */
+export class SceneStateError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'SceneStateError';
+  }
+}
+
 /** The run cannot go on until the user does something (sign in, allow a URL, fix the model). */
 export class HoldSignal extends Error {
   constructor(
@@ -74,7 +91,10 @@ interface Session {
   jobId: string;
   scene: Scene;
   tmpDir: string;
+  /** Aborted by the run's signal, or alone when the scene is edited (supersede). */
   signal: AbortSignal;
+  abort: AbortController;
+  superseded?: boolean;
   typeChecks: number;
   written: boolean;
   failure?: string;
@@ -185,7 +205,11 @@ export class SceneBuilder {
     const priorVersion = st.version;
     const priorDir = priorVersion > 0 ? store.sceneDir(jobId, scene.id, priorVersion) : undefined;
     const { tmpDir } = await store.beginSceneBuild(jobId, scene.id);
-    const session: Session = { jobId, scene, tmpDir, signal, typeChecks: 0, written: false };
+    const abort = new AbortController();
+    const forward = (): void => abort.abort();
+    if (signal.aborted) abort.abort();
+    else signal.addEventListener('abort', forward, { once: true });
+    const session: Session = { jobId, scene, tmpDir, signal: abort.signal, abort, typeChecks: 0, written: false };
     this.sessions.set(jobId, session);
     try {
       if (scene.kind === 'record') await this.captureStep(session, opts, priorDir);
@@ -194,25 +218,45 @@ export class SceneBuilder {
       if (session.failure) throw new SceneFailure(session.failure);
       if (!session.written) throw new SceneFailure('The scene builder did not write a Scene.tsx that passes the type check.');
       await this.finishStep(session);
-      const version = await store.commitSceneBuild(jobId, scene.id);
-      await store.setSceneStatus(jobId, scene.id, 'ready', 'orchestrator');
+      if (session.superseded) throw new BuildSupersededError(scene.id);
+      // Inside the store lock: a scene edited, removed or cancelled meanwhile is not committed (B-9).
+      const version = await store.commitSceneBuild(jobId, scene.id, { requireStatus: 'building' });
+      await store.setSceneStatus(jobId, scene.id, 'ready', 'orchestrator').catch((err: Error) => {
+        throw new SceneStateError(`Could not save the result of scene ${scene.id}: ${err.message}`);
+      });
       await fsp.rm(path.join(store.sceneRoot(jobId, scene.id), FAILED_DIR), { recursive: true, force: true }).catch(() => undefined);
       this.setTypecheck(jobId, scene.id, { dir: store.sceneDir(jobId, scene.id, version), issues: [] });
       return version;
     } catch (err) {
+      if (session.superseded || err instanceof BuildSupersededError) {
+        await store.discardSceneBuild(jobId, scene.id).catch(() => undefined);
+        if (!signal.aborted) throw new SceneSuperseded(scene.id);
+      }
       await this.keepFailedTypecheck(jobId, scene.id, tmpDir);
       await store.discardSceneBuild(jobId, scene.id).catch(() => undefined);
       throw await this.classify(jobId, scene.id, err, signal);
     } finally {
+      signal.removeEventListener('abort', forward);
       this.sessions.delete(jobId);
     }
+  }
+
+  /** The user edited or removed these scenes: a build of one of them is dropped instead of committed (B-9). */
+  supersede(jobId: string, sceneIds: readonly string[]): void {
+    const s = this.sessions.get(jobId);
+    if (!s || !sceneIds.includes(s.scene.id)) return;
+    s.superseded = true;
+    s.abort.abort();
   }
 
   /** Puts the scene in the right state for the failure and returns the error to throw. */
   private async classify(jobId: string, sceneId: string, err: unknown, signal: AbortSignal): Promise<Error> {
     const { store, redactor } = this.ctx;
     const toPending = async (): Promise<void> => {
-      await store.setSceneStatus(jobId, sceneId, 'pending', 'orchestrator').catch(() => undefined);
+      await store.setSceneStatus(jobId, sceneId, 'pending', 'orchestrator').catch((e: Error) => {
+        // A scene left in `building` is never picked up again: stop the run (C-13).
+        if (!/cannot go from pending|is not in job/.test(e.message)) throw new SceneStateError(`Could not put scene ${sceneId} back to pending: ${e.message}`);
+      });
     };
     if (signal.aborted || (err instanceof ModelError && err.kind === 'cancelled') || (err instanceof PortError && err.code === 'ABORTED')) {
       await toPending();
@@ -231,7 +275,12 @@ export class SceneBuilder {
       return new HoldSignal('login', 'The page needs a login. Sign in, then resume.');
     }
     const message = redactor.redact(short(err instanceof SceneFailure ? err.message : err instanceof PortError ? `${err.code}: ${err.message}` : (err as Error).message));
-    await store.setSceneStatus(jobId, sceneId, 'failed', 'orchestrator', { error: message }).catch(() => undefined);
+    await store.setSceneStatus(jobId, sceneId, 'failed', 'orchestrator', { error: message }).catch((e: Error) => {
+      // The scene was edited or removed meanwhile: its state is already what the edit set (B-9).
+      if (/cannot go from|is not in job/.test(e.message)) throw new SceneSuperseded(sceneId);
+      // Otherwise the scene would stay building or pending and be picked up again and again (C-13).
+      throw new SceneStateError(`Could not save the failure of scene ${sceneId}: ${e.message}`);
+    });
     return err instanceof SceneFailure ? err : new SceneFailure(message);
   }
 

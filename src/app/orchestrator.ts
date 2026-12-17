@@ -3,13 +3,13 @@
 //   cancel through an AbortController, resume from the first unfinished scene,
 //   one render and one recording at a time across jobs.
 import { ModelError } from '../agent/modelClient';
-import { OwnerBusyError } from '../core/jobStore';
+import { OWNER_HEARTBEAT_MS, OwnerBusyError } from '../core/jobStore';
 import { PortError } from '../core/ports';
 import type { Request, Scene } from '../core/schemas';
 import { describeModelError, type AppContext } from './appContext';
-import { runAiRequest } from './director';
+import { failJob, runAiRequest } from './director';
 import { copyOutputs, FinalCutError, renderFinalCut } from './finalCut';
-import { HoldSignal, SceneBuilder, SceneFailure, type BuildOptions, type LastTypecheck } from './sceneBuild';
+import { HoldSignal, SceneBuilder, SceneFailure, SceneStateError, SceneSuperseded, type BuildOptions, type LastTypecheck } from './sceneBuild';
 import { Semaphore } from './semaphore';
 
 export const CANCEL_WAIT_MS = 5000;
@@ -31,6 +31,8 @@ interface Run {
   abort: AbortController;
   promise: Promise<void>;
   userPaused: boolean;
+  /** start() was called while this run was still registered: look for work again before exiting (B-3). */
+  restart?: boolean;
   hold?: HoldSignal;
   wake?: () => void;
   sceneId?: string;
@@ -72,21 +74,35 @@ export class Orchestrator {
     return this.runs.has(jobId) || this.finals.has(jobId);
   }
 
-  /** Starts the build loop. Does nothing when a run is already live for the job. */
+  /**
+   * Starts the build loop. When a run is already registered (it may be about to finish) the run is told to look for
+   * work once more before it exits, so a request or a restart that arrives in that window is never lost (B-3).
+   */
   start(jobId: string): void {
-    if (this.runs.has(jobId)) return;
+    const live = this.runs.get(jobId);
+    if (live) {
+      live.restart = true;
+      return;
+    }
     const run: Run = { jobId, abort: new AbortController(), promise: Promise.resolve(), userPaused: false };
     this.runs.set(jobId, run);
     run.promise = this.runJob(run)
-      .catch((err: Error) => {
+      .catch(async (err: Error) => {
         this.ctx.log.error(`Run for ${jobId} stopped: ${err.message}`);
-        this.ctx.emit(jobId, 'error', this.ctx.redactor.redact(err.message));
+        // The job must not stay `building` with nothing running it.
+        if (run.abort.signal.aborted) this.ctx.emit(jobId, 'error', this.ctx.redactor.redact(err.message));
+        else await failJob(this.ctx, jobId, `The build stopped: ${err.message}`);
       })
       .finally(() => {
-        this.runs.delete(jobId);
+        if (this.runs.get(jobId) === run) this.runs.delete(jobId);
         this.ctx.emit(jobId, 'state');
       });
     this.ctx.emit(jobId, 'progress', 'Building');
+  }
+
+  /** The user edited or removed scenes: a build of one of them is dropped, not committed (B-9). */
+  supersede(jobId: string, sceneIds: readonly string[]): void {
+    this.builder.supersede(jobId, sceneIds);
   }
 
   /** Pause takes effect after the current scene. The caller has already moved the job to paused. */
@@ -176,13 +192,52 @@ export class Orchestrator {
       }
       throw err;
     }
+    const beat = setInterval(() => void ctx.store.touchOwner(jobId).catch(() => undefined), OWNER_HEARTBEAT_MS);
+    beat.unref();
+    let released = false;
     try {
       await this.recoverInterrupted(jobId);
-      await this.loop(run);
+      for (;;) {
+        await this.loop(run);
+        if (run.abort.signal.aborted) break;
+        run.restart = false;
+        if (await this.moreWork(jobId)) continue;
+        await this.stopApp(run);
+        await ctx.store.releaseOwner(jobId);
+        released = true;
+        if (run.restart) {
+          // start() came in while we were finishing: take the job again instead of dropping the request.
+          try {
+            await ctx.store.acquireOwner(jobId);
+          } catch (err) {
+            if (!(err instanceof OwnerBusyError)) throw err;
+            ctx.emit(jobId, 'error', err.message);
+            break;
+          }
+          released = false;
+          continue;
+        }
+        // No await between the last check and leaving the registry, so a later start() makes a new run.
+        if (this.runs.get(jobId) === run) this.runs.delete(jobId);
+        break;
+      }
     } finally {
+      clearInterval(beat);
       await this.stopApp(run);
-      await ctx.store.releaseOwner(jobId).catch(() => undefined);
+      if (!released) await ctx.store.releaseOwner(jobId).catch(() => undefined);
     }
+  }
+
+  /** Requests or pending scenes are waiting. A job in scenes_review that has them goes back to building. */
+  private async moreWork(jobId: string): Promise<boolean> {
+    const { store } = this.ctx;
+    const s = await store.get(jobId);
+    if (s.status !== 'building' && s.status !== 'scenes_review') return false;
+    const sb = await store.getStoryboard(jobId);
+    const pending = !!sb?.scenes.some((x) => s.scenes[x.id]?.status === 'pending');
+    if (s.requests.length === 0 && !pending) return false;
+    if (s.status === 'scenes_review') await store.transition(jobId, 'building', 'orchestrator');
+    return true;
   }
 
   /** Scenes left in `building` by a crash start again from the top. */
@@ -232,13 +287,16 @@ export class Orchestrator {
     if (signal.aborted) return;
     const end = await ctx.store.get(jobId);
     if (end.status === 'building') {
+      const sb = await ctx.store.getStoryboard(jobId);
+      const more = end.requests.length > 0 || !!sb?.scenes.some((x) => end.scenes[x.id]?.status === 'pending');
+      if (more) return; // arrived since the last check: runJob looks again
       await ctx.store.transition(jobId, 'scenes_review', 'orchestrator');
       ctx.emit(jobId, 'state', 'All scenes are built. Review them.');
     }
   }
 
   /** Builds one scene. Returns true when the scene is ready. Holds the run on a hold signal. */
-  private async buildOne(run: Run, scene: Scene, opts: BuildOptions): Promise<'ready' | 'failed' | 'held' | 'aborted'> {
+  private async buildOne(run: Run, scene: Scene, opts: BuildOptions): Promise<'ready' | 'failed' | 'held' | 'aborted' | 'superseded'> {
     const { ctx } = this;
     const signal = run.abort.signal;
     run.sceneId = scene.id;
@@ -247,7 +305,9 @@ export class Orchestrator {
       ctx.emit(run.jobId, 'scene', `${scene.title} is ready`);
       return 'ready';
     } catch (err) {
+      if (err instanceof SceneStateError) throw err; // the state cannot be written: stop the run, do not build it again (C-13)
       if (signal.aborted) return 'aborted';
+      if (err instanceof SceneSuperseded) return 'superseded';
       if (err instanceof HoldSignal) {
         this.holdRun(run, err);
         return 'held';
@@ -257,7 +317,10 @@ export class Orchestrator {
         return 'failed';
       }
       ctx.log.error(`Scene ${scene.id} stopped with an unexpected error: ${(err as Error).message}`);
-      await ctx.store.setSceneStatus(run.jobId, scene.id, 'failed', 'orchestrator', { error: ctx.redactor.redact((err as Error).message).slice(0, 500) }).catch(() => undefined);
+      await ctx.store.setSceneStatus(run.jobId, scene.id, 'failed', 'orchestrator', { error: ctx.redactor.redact((err as Error).message).slice(0, 500) }).catch((e: Error) => {
+        if (/cannot go from|is not in job/.test(e.message)) return; // edited meanwhile: the state is already what the edit set
+        throw new SceneStateError(`Could not save the failure of scene ${scene.id}: ${e.message}`);
+      });
       return 'failed';
     } finally {
       delete run.sceneId;
@@ -366,11 +429,30 @@ export class Orchestrator {
     const fin: FinalRun = { abort: new AbortController(), promise: Promise.resolve() };
     this.finals.set(jobId, fin);
     fin.promise = this.runFinal(jobId, fin)
-      .catch((err: Error) => this.ctx.log.error(`Final cut for ${jobId} stopped: ${err.message}`))
+      .catch(async (err: Error) => {
+        this.ctx.log.error(`Final cut for ${jobId} stopped: ${err.message}`);
+        await this.leaveRendering(jobId, `The final cut stopped: ${err.message}`);
+      })
       .finally(() => {
         this.finals.delete(jobId);
         this.ctx.emit(jobId, 'state');
       });
+  }
+
+  /**
+   * A final cut that ends without `done` must not leave the job in `rendering`: back to scenes_review, or to failed
+   * when even that write is refused. Never throws.
+   */
+  private async leaveRendering(jobId: string, error?: string): Promise<void> {
+    const { store } = this.ctx;
+    try {
+      const s = await store.get(jobId);
+      if (s.status !== 'rendering') return;
+      await store.transition(jobId, 'scenes_review', 'orchestrator', error ? { error } : undefined);
+    } catch (err) {
+      this.ctx.log.error(`Could not leave rendering for ${jobId}: ${(err as Error).message}`);
+      await failJob(this.ctx, jobId, error ?? `The final cut stopped: ${(err as Error).message}`);
+    }
   }
 
   private async runFinal(jobId: string, fin: FinalRun): Promise<void> {
@@ -380,12 +462,14 @@ export class Orchestrator {
       await ctx.store.acquireOwner(jobId);
     } catch (err) {
       if (err instanceof OwnerBusyError) {
-        await ctx.store.transition(jobId, 'scenes_review', 'orchestrator', { error: err.message });
+        await this.leaveRendering(jobId, err.message);
         ctx.emit(jobId, 'error', err.message);
         return;
       }
       throw err;
     }
+    const beat = setInterval(() => void ctx.store.touchOwner(jobId).catch(() => undefined), OWNER_HEARTBEAT_MS);
+    beat.unref();
     try {
       await this.renderSem.run(
         () =>
@@ -406,11 +490,11 @@ export class Orchestrator {
     } catch (err) {
       const aborted = signal.aborted || (err instanceof PortError && err.code === 'ABORTED');
       const message = aborted ? 'The final cut was cancelled.' : err instanceof FinalCutError ? err.message : `The final cut failed: ${ctx.redactor.redact((err as Error).message).slice(0, 400)}`;
-      const s = await ctx.store.get(jobId);
-      if (s.status === 'rendering') await ctx.store.transition(jobId, 'scenes_review', 'orchestrator', aborted ? undefined : { error: message });
+      await this.leaveRendering(jobId, aborted ? undefined : message);
       // Every end of a final cut is 'finished' or 'error', so a progress notification waiting for it always closes.
       ctx.emit(jobId, aborted ? 'finished' : 'error', message);
     } finally {
+      clearInterval(beat);
       await ctx.store.releaseOwner(jobId).catch(() => undefined);
     }
   }

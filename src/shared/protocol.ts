@@ -1,0 +1,222 @@
+// Messages between the extension host and the webview, and the data shapes the webview shows.
+// Types plus one hand-written validator. No `vscode` import. Shared by src/ui and webview/.
+import type { Brief, JobStatus, SceneKind, SceneStatus, Scene } from '../core/schemas';
+
+export type StepName = 'brief' | 'storyboard' | 'scenes' | 'final';
+export type StepState = 'locked' | 'reached' | 'current';
+
+export interface SceneView {
+  id: string;
+  title: string;
+  kind: SceneKind;
+  seconds: number;
+  narration: string;
+  roadmap?: boolean;
+  status: SceneStatus;
+  /** Latest committed version. 0 when none. */
+  version: number;
+  acceptedVersion?: number;
+  versions: number[];
+  error?: string;
+  /** Webview URIs, set only when the file exists. */
+  previewUri?: string;
+  stillUri?: string;
+  captionsUri?: string;
+  audioUri?: string;
+  /** True for a scene that is building right now. */
+  active?: boolean;
+}
+
+export interface StoryboardMetaView {
+  version: number;
+  by: 'user' | 'crew';
+  at: string;
+  summary: string;
+}
+
+export interface AiChangeView {
+  fromVersion: number;
+  toVersion: number;
+  summary: string;
+  added: string[];
+  removed: string[];
+  changed: string[];
+}
+
+export interface OutputFileView {
+  name: string;
+  uri: string;
+  bytes: number;
+}
+
+export interface RunView {
+  live: boolean;
+  paused: boolean;
+  interrupted: boolean;
+  sceneId?: string;
+  label?: string;
+  /** 0 to 1. */
+  progress?: number;
+  needsSignIn?: boolean;
+  /** Third-party URL waiting for the user to allow it. */
+  needsUrlConfirm?: string;
+}
+
+export interface JobView {
+  id: string;
+  title: string;
+  status: JobStatus;
+  step: StepName;
+  steps: Record<StepName, StepState>;
+  brief: Brief;
+  storyboard?: {
+    version: number;
+    by: 'user' | 'crew';
+    at: string;
+    summary: string;
+    scenes: SceneView[];
+    totalSeconds: number;
+    estimate: { modelCalls: number; recordings: number; voiceClips: number };
+  };
+  versions: StoryboardMetaView[];
+  pendingAiChange?: AiChangeView;
+  run: RunView;
+  output: OutputFileView[];
+  canConfirm: boolean;
+  canStartBuilding: boolean;
+  canMakeFinalCut: boolean;
+  storyboardLocked: boolean;
+  requestsPending: number;
+  error?: string;
+}
+
+export interface ChatEntryView {
+  id: string;
+  at: string;
+  kind: 'user' | 'assistant' | 'run' | 'note';
+  text?: string;
+  run?: { role: string; sceneId?: string; status: 'running' | 'done' | 'failed'; label: string; detail?: string };
+}
+
+export type HostToView =
+  | { t: 'state'; job: JobView; model?: string }
+  | { t: 'chat'; entries: ChatEntryView[] }
+  | { t: 'chatDelta'; id: string; text: string }
+  | { t: 'chatDone'; id: string }
+  | { t: 'announce'; text: string }
+  | { t: 'toast'; level: 'info' | 'warn' | 'error'; text: string }
+  | { t: 'storyboardChangedByCrew' };
+
+export type ViewToHost =
+  | { t: 'ready' }
+  | { t: 'setStep'; step: StepName }
+  | { t: 'saveBrief'; brief: Brief }
+  | { t: 'saveStoryboard'; scenes: Scene[] }
+  | { t: 'askAi'; text: string; sceneId?: string }
+  | { t: 'keepAiChange' }
+  | { t: 'undoAiChange' }
+  | { t: 'restoreStoryboard'; version: number }
+  | { t: 'compareStoryboards'; a: number; b: number }
+  | { t: 'confirm' }
+  | { t: 'startBuilding' }
+  | { t: 'accept'; sceneId: string }
+  | { t: 'unaccept'; sceneId: string }
+  | { t: 'feedback'; sceneId: string; text: string }
+  | { t: 'rebuild'; sceneId: string }
+  | { t: 'editNarration'; sceneId: string; text: string }
+  | { t: 'selectVersion'; sceneId: string; version: number }
+  | { t: 'compareVersions'; sceneId: string; a: number; b: number }
+  | { t: 'openSceneFile'; sceneId: string }
+  | { t: 'pause' }
+  | { t: 'resume' }
+  | { t: 'cancel' }
+  | { t: 'finalCut' }
+  | { t: 'openOutput'; name: string }
+  | { t: 'revealOutput' }
+  | { t: 'copyOutput' }
+  | { t: 'chatSend'; text: string }
+  | { t: 'chatStop' }
+  | { t: 'pickModel' }
+  | { t: 'signIn' }
+  | { t: 'allowUrl' }
+  | { t: 'denyUrl' }
+  | { t: 'refresh' }
+  | { t: 'openStoryboardJson' };
+
+export class ProtocolError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'ProtocolError';
+  }
+}
+
+const STEP_NAMES: readonly string[] = ['brief', 'storyboard', 'scenes', 'final'];
+
+function isRec(v: unknown): v is Record<string, unknown> {
+  return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+function needStr(m: Record<string, unknown>, k: string, max = 20000): string {
+  const v = m[k];
+  if (typeof v !== 'string') throw new ProtocolError(`${String(m.t)}.${k} must be text`);
+  if (v.length > max) throw new ProtocolError(`${String(m.t)}.${k} is too long`);
+  return v;
+}
+function needInt(m: Record<string, unknown>, k: string): number {
+  const v = m[k];
+  if (typeof v !== 'number' || !Number.isInteger(v) || v < 0) throw new ProtocolError(`${String(m.t)}.${k} must be a whole number`);
+  return v;
+}
+
+const SIMPLE: readonly string[] = [
+  'ready', 'keepAiChange', 'undoAiChange', 'confirm', 'startBuilding', 'pause', 'resume', 'cancel', 'finalCut', 'revealOutput',
+  'copyOutput', 'chatStop', 'pickModel', 'signIn', 'allowUrl', 'denyUrl', 'refresh', 'openStoryboardJson'
+];
+
+/**
+ * Validates a raw message from a webview. Throws ProtocolError on anything unexpected.
+ * Deep validation of briefs and scenes happens later in core/schemas.
+ */
+export function parseViewMessage(raw: unknown): ViewToHost {
+  if (!isRec(raw) || typeof raw.t !== 'string') throw new ProtocolError('message must be an object with a type');
+  const t = raw.t;
+  if (SIMPLE.includes(t)) return { t } as ViewToHost;
+  switch (t) {
+    case 'setStep': {
+      const step = needStr(raw, 'step', 20);
+      if (!STEP_NAMES.includes(step)) throw new ProtocolError('unknown step');
+      return { t, step: step as StepName };
+    }
+    case 'saveBrief':
+      if (!isRec(raw.brief)) throw new ProtocolError('saveBrief.brief must be an object');
+      return { t, brief: raw.brief as unknown as Brief };
+    case 'saveStoryboard':
+      if (!Array.isArray(raw.scenes) || raw.scenes.length > 50) throw new ProtocolError('saveStoryboard.scenes must be a list');
+      return { t, scenes: raw.scenes as Scene[] };
+    case 'askAi': {
+      const text = needStr(raw, 'text', 4000);
+      return typeof raw.sceneId === 'string' ? { t, text, sceneId: needStr(raw, 'sceneId', 40) } : { t, text };
+    }
+    case 'restoreStoryboard':
+      return { t, version: needInt(raw, 'version') };
+    case 'compareStoryboards':
+      return { t, a: needInt(raw, 'a'), b: needInt(raw, 'b') };
+    case 'accept':
+    case 'unaccept':
+    case 'rebuild':
+    case 'openSceneFile':
+      return { t, sceneId: needStr(raw, 'sceneId', 40) } as ViewToHost;
+    case 'feedback':
+    case 'editNarration':
+      return { t, sceneId: needStr(raw, 'sceneId', 40), text: needStr(raw, 'text', 5000) } as ViewToHost;
+    case 'selectVersion':
+      return { t, sceneId: needStr(raw, 'sceneId', 40), version: needInt(raw, 'version') };
+    case 'compareVersions':
+      return { t, sceneId: needStr(raw, 'sceneId', 40), a: needInt(raw, 'a'), b: needInt(raw, 'b') };
+    case 'openOutput':
+      return { t, name: needStr(raw, 'name', 200) };
+    case 'chatSend':
+      return { t, text: needStr(raw, 'text', 8000) };
+    default:
+      throw new ProtocolError(`unknown message type: ${t}`);
+  }
+}

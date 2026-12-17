@@ -1,0 +1,131 @@
+// The facade the UI talks to. Implemented by src/app/jobService.ts. No `vscode` import.
+// Every method that is a gate (user-only action) is a method here and takes no actor:
+// the implementation passes actor 'ui'. Models and tools never get this object.
+import type { ChatModel, ModelClient } from '../agent/modelClient';
+import type { LoadedConfig } from '../core/config';
+import type { JobStore } from '../core/jobStore';
+import type { KeyValueStore, Logger, Ports } from '../core/ports';
+import type { Brief, JobState, Scene } from '../core/schemas';
+import type { ChatEntryView, JobView } from '../shared/protocol';
+
+export type JobEventKind =
+  | 'created'
+  | 'removed'
+  | 'state'
+  | 'storyboard'
+  | 'scene'
+  | 'progress'
+  | 'chat'
+  | 'aiChange'
+  | 'needSignIn'
+  | 'needUrlConfirm'
+  | 'finished'
+  | 'error';
+
+export interface JobEvent {
+  jobId: string;
+  kind: JobEventKind;
+  /** Short text for the live region or a toast, when there is one. */
+  message?: string;
+}
+
+export type Unsubscribe = () => void;
+
+export interface JobSummary {
+  id: string;
+  title: string;
+  status: JobState['status'];
+  interrupted: boolean;
+  updatedAt: string;
+  scenes: Array<{ id: string; title: string; status: string; version: number }>;
+  storyboardVersion: number;
+  hasOutput: boolean;
+}
+
+export interface CreateJobInput {
+  title: string;
+  brief: Brief;
+}
+
+export interface ChatTurnOptions {
+  /** The model the user picked. When absent the service asks the ModelPicker. */
+  model?: ChatModel;
+  signal?: AbortSignal;
+  /** Streamed text of the assistant reply. */
+  onDelta?: (text: string) => void;
+}
+
+export interface UriMapper {
+  /** Turns an absolute file path into a URI string the webview may load. */
+  toWebviewUri(absPath: string): string;
+}
+
+export interface JobServiceApi {
+  onDidChange(listener: (e: JobEvent) => void): Unsubscribe;
+
+  // ---- read
+  listJobs(): Promise<{ jobs: JobSummary[]; invalid: Array<{ id: string; error: string }> }>;
+  getJobView(id: string, uris: UriMapper): Promise<JobView>;
+  getChat(id: string): Promise<ChatEntryView[]>;
+  /** Folder of one job on disk. */
+  jobDir(id: string): string;
+  sceneFile(id: string, sceneId: string, version?: number): string;
+
+  // ---- create and edit (not gates)
+  createJob(input: CreateJobInput, opts?: { model?: ChatModel }): Promise<string>;
+  saveBrief(id: string, brief: Brief): Promise<void>;
+  saveStoryboard(id: string, scenes: Scene[]): Promise<void>;
+  askAi(id: string, text: string, sceneId?: string): Promise<void>;
+  keepAiChange(id: string): Promise<void>;
+  undoAiChange(id: string): Promise<void>;
+  restoreStoryboard(id: string, version: number): Promise<void>;
+  feedback(id: string, sceneId: string, text: string): Promise<void>;
+  rebuild(id: string, sceneId: string): Promise<void>;
+  editNarration(id: string, sceneId: string, text: string): Promise<void>;
+  setStep(id: string, step: JobView['step']): Promise<void>;
+
+  // ---- gates: the user did it in the UI
+  allowThirdParty(id: string, url: string): Promise<void>;
+  confirmStoryboard(id: string): Promise<void>;
+  startBuilding(id: string): Promise<void>;
+  acceptScene(id: string, sceneId: string): Promise<void>;
+  unacceptScene(id: string, sceneId: string): Promise<void>;
+  pause(id: string): Promise<void>;
+  resume(id: string): Promise<void>;
+  cancel(id: string): Promise<void>;
+  makeFinalCut(id: string): Promise<void>;
+  /** Moves a finished or failed job back so it can be edited again. */
+  reopen(id: string): Promise<void>;
+
+  // ---- sign-in (user action, but not a status change)
+  signIn(id: string): Promise<void>;
+  confirmSignedIn(id: string): Promise<void>;
+  forgetSession(): Promise<void>;
+
+  // ---- chat
+  chatSend(id: string, text: string, opts?: ChatTurnOptions): Promise<void>;
+  chatStop(id: string): void;
+
+  // ---- housekeeping
+  /** Interrupted jobs found at start-up. */
+  findInterrupted(): Promise<string[]>;
+  copyOutput(id: string): Promise<string | undefined>;
+  dispose(): void;
+}
+
+export interface JobServiceDeps {
+  store: JobStore;
+  config: LoadedConfig;
+  workspaceRoot: string;
+  ports: Ports;
+  modelClient: ModelClient;
+  /** Lets the service ask the user to pick a model when none is remembered. */
+  pickModelUi: (models: ChatModel[]) => Promise<ChatModel | undefined>;
+  storage: KeyValueStore;
+  log: Logger;
+  /** Extra literal secrets to mask (for example values from .env). */
+  secrets?: string[];
+}
+
+/** Signature of the factory in src/app/jobService.ts. */
+export type CreateJobService = (deps: JobServiceDeps) => JobServiceApi;

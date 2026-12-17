@@ -20,7 +20,27 @@ async function withFake() {
   return { ext, api };
 }
 
+const panelTabs = () => vscode.window.tabGroups.all.flatMap((g) => g.tabs).filter((t) => /directorscut\.jobPanel/.test(String(t.input && t.input.viewType)));
+
 module.exports = {
+  async "'finished' and 'error' reach the open panel as toasts; 'removed' closes it"() {
+    const { api } = await withFake();
+    fake.addJob({ id: 'seam-del', title: 'To delete', status: 'scenes_review', step: 'scenes' });
+    await vscode.commands.executeCommand('directorsCut.openJob', 'seam-del');
+    await waitFor(() => api.panelMessages('seam-del').some((m) => m.t === 'state'), 'state for seam-del');
+    fake.emit({ jobId: 'seam-del', kind: 'finished', message: 'The final cut is ready.' });
+    fake.emit({ jobId: 'seam-del', kind: 'error', message: 'The final cut failed: boom' });
+    await waitFor(() => {
+      const toasts = api.panelMessages('seam-del').filter((m) => m.t === 'toast');
+      return toasts.some((m) => m.level === 'info' && /ready/.test(m.text)) && toasts.some((m) => m.level === 'error' && /boom/.test(m.text));
+    }, 'finished and error toasts');
+    const before = panelTabs().length;
+    await fake.deleteJob('seam-del');
+    await waitFor(() => panelTabs().length === before - 1, 'the panel of the deleted job to close');
+    assert.deepStrictEqual(api.panelMessages('seam-del'), []);
+  },
+
+
   async 'scene type errors appear in Problems on Scene.tsx and clear when fixed'() {
     await withFake();
     const file = path.join(jobsRoot(), 'seam-1', 'scenes', 's1', 'failed', 'Scene.tsx');

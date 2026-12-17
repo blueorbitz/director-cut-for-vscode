@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest';
 import { createJobService } from '../../src/app/jobService';
 import type { JobService } from '../../src/app/jobService';
 import type { JobEvent } from '../../src/app/jobServiceApi';
+import { PortError } from '../../src/core/ports';
 import { autoPilot, makeModel } from '../helpers/fakeModel';
 import { makeBrief } from '../helpers/fixtures';
 import { fauxScenes, jobBuilding, makeHarness } from '../helpers/appHarness';
@@ -54,6 +55,80 @@ describe('per-role model overrides through the service (R16.6)', () => {
     }
     expect(t.h.client.calls.every((c) => c.model.id === 'base')).toBe(true);
     expect(t.h.logs.warn.filter((w) => w.includes('gone/nope'))).toHaveLength(1);
+  });
+});
+
+describe('events the UI waits for', () => {
+  async function accepted(t: ReturnType<typeof boot>): Promise<string> {
+    autoPilot(t.h.client);
+    const id = await jobBuilding(t.h, fauxScenes(3));
+    await t.svc.startBuilding(id);
+    await t.svc.whenIdle(id);
+    for (const s of ['s1', 's2', 's3']) await t.svc.acceptScene(id, s);
+    return id;
+  }
+  const ends = (events: JobEvent[]) => events.filter((e) => e.kind === 'finished' || e.kind === 'error').map((e) => `${e.kind}:${e.message ?? ''}`);
+
+  it("emits 'finished' when the final cut is done", async () => {
+    const t = boot();
+    const id = await accepted(t);
+    t.events.length = 0;
+    await t.svc.makeFinalCut(id);
+    await t.svc.whenIdle(id);
+    expect((await t.h.store.get(id)).status).toBe('done');
+    expect(ends(t.events)).toEqual(['finished:The final cut is ready.']);
+  });
+
+  it("emits 'error' when the final cut fails", async () => {
+    const t = boot();
+    const id = await accepted(t);
+    t.h.ports.failNext('render.finalCut', new PortError('RENDER_FAILED', 'ffmpeg exploded'));
+    t.events.length = 0;
+    await t.svc.makeFinalCut(id);
+    await t.svc.whenIdle(id);
+    expect(ends(t.events)).toHaveLength(1);
+    expect(ends(t.events)[0]).toMatch(/^error:The final cut failed.*ffmpeg exploded/);
+  });
+
+  it("emits 'finished' (not nothing) when the final cut is cancelled, so the progress closes", async () => {
+    const t = boot();
+    const id = await accepted(t);
+    t.h.ports.hold('render.finalCut');
+    t.events.length = 0;
+    await t.svc.makeFinalCut(id);
+    await t.h.ports.waitForCalls('render.finalCut', 1);
+    await t.svc.cancel(id);
+    await t.svc.whenIdle(id);
+    expect((await t.h.store.get(id)).status).toBe('scenes_review');
+    expect(ends(t.events)).toEqual(['finished:The final cut was cancelled.']);
+  });
+
+  it("emits 'removed' when a job is deleted, with or without a trash, and refuses while it runs", async () => {
+    const t = boot();
+    const a = await jobBuilding(t.h, fauxScenes(3));
+    await t.svc.deleteJob(a);
+    expect(t.events.filter((e) => e.kind === 'removed').map((e) => e.jobId)).toEqual([a]);
+    await expect(fsp.stat(t.h.store.jobDir(a))).rejects.toThrow();
+
+    const b = await jobBuilding(t.h, fauxScenes(3));
+    const trashed: string[] = [];
+    await t.svc.deleteJob(b, {
+      trash: async (dir) => {
+        trashed.push(dir);
+        await fsp.rm(dir, { recursive: true, force: true });
+      }
+    });
+    expect(trashed).toEqual([t.h.store.jobDir(b)]);
+    expect(t.events.filter((e) => e.kind === 'removed').map((e) => e.jobId)).toEqual([a, b]);
+
+    const c = await jobBuilding(t.h, fauxScenes(3));
+    t.h.ports.hold('voice.synthesize');
+    await t.svc.startBuilding(c);
+    await t.h.ports.waitForCalls('voice.synthesize', 1);
+    await expect(t.svc.deleteJob(c)).rejects.toThrow('Pause or cancel');
+    t.h.ports.release('voice.synthesize');
+    await t.svc.cancel(c);
+    await t.svc.whenIdle(c);
   });
 });
 

@@ -269,9 +269,9 @@ export function registerCommands(d: CommandDeps): vscode.Disposable[] {
     const yes = 'Move to Trash';
     const pick = await vscode.window.showWarningMessage(`Delete "${job.title}"?`, { modal: true, detail: 'The whole job folder, with scenes and videos, goes to the Trash.' }, yes);
     if (pick !== yes) return;
-    const dir = vscode.Uri.file(api.jobDir(job.id));
     d.panels.close(job.id);
-    await vscode.workspace.fs.delete(dir, { recursive: true, useTrash: true });
+    // The service refuses while the job runs, moves the folder to the Trash and emits 'removed' (tree, panels, Problems).
+    await api.deleteJob(job.id, { trash: async (dir) => vscode.workspace.fs.delete(vscode.Uri.file(dir), { recursive: true, useTrash: true }) });
     d.tree.refresh();
   });
   reg('removeRuntime', async () => {

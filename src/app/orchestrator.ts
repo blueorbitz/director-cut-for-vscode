@@ -408,7 +408,8 @@ export class Orchestrator {
       const message = aborted ? 'The final cut was cancelled.' : err instanceof FinalCutError ? err.message : `The final cut failed: ${ctx.redactor.redact((err as Error).message).slice(0, 400)}`;
       const s = await ctx.store.get(jobId);
       if (s.status === 'rendering') await ctx.store.transition(jobId, 'scenes_review', 'orchestrator', aborted ? undefined : { error: message });
-      ctx.emit(jobId, aborted ? 'state' : 'error', message);
+      // Every end of a final cut is 'finished' or 'error', so a progress notification waiting for it always closes.
+      ctx.emit(jobId, aborted ? 'finished' : 'error', message);
     } finally {
       await ctx.store.releaseOwner(jobId).catch(() => undefined);
     }

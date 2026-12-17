@@ -554,6 +554,22 @@ class JobServiceImpl implements JobService {
     return copyOutputs(this.store.outDir(id), this.deps.workspaceRoot, this.deps.config.config.output.copyFinalTo, id);
   }
 
+  async deleteJob(id: string, opts: { trash?: (dir: string) => Promise<void> } = {}): Promise<void> {
+    await this.store.get(id);
+    if (this.live(id) || this.chats.has(id)) throw new JobUserError('Pause or cancel the job before deleting it.');
+    const handle = this.signIns.get(id);
+    if (handle) {
+      this.signIns.delete(id);
+      await handle.cancel().catch(() => undefined);
+    }
+    if (opts.trash) {
+      await opts.trash(this.store.jobDir(id));
+      this.ctx.emit(id, 'removed');
+    } else {
+      await this.store.remove(id); // the store emits 'removed'
+    }
+  }
+
   async whenIdle(id?: string): Promise<void> {
     for (;;) {
       const work = [...this.understanding.entries(), ...this.chats.entries()].filter(([k]) => !id || k === id).map(([, w]) => w.promise);

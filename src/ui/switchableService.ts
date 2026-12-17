@@ -67,6 +67,7 @@ export class SwitchableService implements JobServiceApi {
   chatStop: JobServiceApi['chatStop'] = (id) => this.target.chatStop(id);
   findInterrupted: JobServiceApi['findInterrupted'] = () => this.target.findInterrupted();
   copyOutput: JobServiceApi['copyOutput'] = (id) => this.target.copyOutput(id);
+  deleteJob: JobServiceApi['deleteJob'] = (id, o) => this.target.deleteJob(id, o);
 
   /** Stops forwarding. Disposing the target is the owner's job (the stack). */
   dispose(): void {
@@ -117,6 +118,7 @@ export function unavailableService(reason: string): JobServiceApi {
     chatStop: () => undefined,
     findInterrupted: () => Promise.resolve([]),
     copyOutput: failAsync,
+    deleteJob: failAsync,
     dispose: () => undefined
   };
 }

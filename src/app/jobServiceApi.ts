@@ -126,6 +126,11 @@ export interface JobServiceApi {
   /** Interrupted jobs found at start-up. */
   findInterrupted(): Promise<string[]>;
   copyOutput(id: string): Promise<string | undefined>;
+  /**
+   * Deletes the job folder and emits 'removed'. Refused while something runs for the job.
+   * `trash` moves the folder somewhere recoverable instead of deleting it (the UI passes the OS trash).
+   */
+  deleteJob(id: string, opts?: { trash?: (dir: string) => Promise<void> }): Promise<void>;
   dispose(): void;
 }
 

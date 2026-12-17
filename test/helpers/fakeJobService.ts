@@ -312,6 +312,13 @@ export class FakeJobService implements JobServiceApi {
     this.rec('copyOutput', id);
     return Promise.resolve(undefined);
   }
+  async deleteJob(id: string, opts?: { trash?: (dir: string) => Promise<void> }): Promise<void> {
+    this.rec('deleteJob', id);
+    this.job(id);
+    if (opts?.trash) await opts.trash(this.jobDir(id));
+    this.jobs.delete(id);
+    this.emit({ jobId: id, kind: 'removed' });
+  }
   dispose(): void {
     this.disposed = true;
     this.listeners.clear();

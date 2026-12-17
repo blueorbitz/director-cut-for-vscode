@@ -22,6 +22,7 @@ export interface SetupServiceOptions {
   log: Logger;
   nodePath?: string;
   ffmpegPath?: string;
+  ffprobePath?: string;
   piperPath?: string;
   platform?: NodeJS.Platform;
 }
@@ -139,7 +140,15 @@ export class SetupService implements SetupPort {
       fixCommand: this.platform === 'win32' ? 'winget install Gyan.FFmpeg' : this.platform === 'darwin' ? 'brew install ffmpeg' : 'sudo apt install ffmpeg'
     };
     const candidates = [this.o.ffmpegPath, process.env.DIRECTOR_CUT_FFMPEG, ffmpegBinary(this.o.runtimeRoot), findOnPath('ffmpeg')];
-    for (const c of candidates) if (await isExecutableFile(c)) return { ...base, state: 'pass', detail: c ?? '' };
+    // ffprobe is the optional partner of ffmpeg: the setting directorsCut.ffprobePath is checked here (D-6).
+    if (this.o.ffprobePath && !(await isExecutableFile(this.o.ffprobePath))) {
+      return { ...base, state: 'warn', detail: `directorsCut.ffprobePath does not point to a file: ${this.o.ffprobePath}` };
+    }
+    for (const c of candidates) {
+      if (!(await isExecutableFile(c))) continue;
+      const probe = [this.o.ffprobePath, process.env.DIRECTOR_CUT_FFPROBE, findOnPath('ffprobe')].find((p) => !!p);
+      return { ...base, state: 'pass', detail: probe ? `${c ?? ''} (ffprobe: ${probe})` : (c ?? '') };
+    }
     return { ...base, state: 'warn', detail: 'Optional. Recorded clips are converted with it when present.' };
   }
 

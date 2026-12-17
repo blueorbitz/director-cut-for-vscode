@@ -226,10 +226,11 @@ export async function activateHost(context: vscode.ExtensionContext, factories: 
   }
 
   /** Tool paths from the user's settings (D-6). Empty means: look in the runtime, then on PATH. */
-  const toolPaths = (): { ffmpegPath?: string; piperPath?: string } => {
+  const toolPaths = (): { ffmpegPath?: string; ffprobePath?: string; piperPath?: string } => {
     const ffmpegPath = settings().get<string>('ffmpegPath', '').trim();
+    const ffprobePath = settings().get<string>('ffprobePath', '').trim();
     const piperPath = settings().get<string>('voice.piperPath', '').trim();
-    return { ...(ffmpegPath ? { ffmpegPath } : {}), ...(piperPath ? { piperPath } : {}) };
+    return { ...(ffmpegPath ? { ffmpegPath } : {}), ...(ffprobePath ? { ffprobePath } : {}), ...(piperPath ? { piperPath } : {}) };
   };
 
   /** Re-masks .env values and stored keys when a .env file or a stored key changes. */

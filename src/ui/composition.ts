@@ -42,7 +42,7 @@ export interface StackInput {
   /** R3.5: asks what to do when look is real and there is no way to run the app. */
   resolveRun?: (brief: Brief) => Promise<Brief | undefined>;
   /** Tool paths from the settings directorsCut.ffmpegPath and directorsCut.voice.piperPath. Empty values are ignored. */
-  tools?: { ffmpegPath?: string; piperPath?: string };
+  tools?: { ffmpegPath?: string; ffprobePath?: string; piperPath?: string };
 }
 
 export interface Stack {
@@ -84,6 +84,7 @@ export async function buildStack(input: StackInput): Promise<Stack> {
     authStatePath,
     config,
     ...(tools.ffmpegPath ? { ffmpegPath: tools.ffmpegPath } : {}),
+    ...(tools.ffprobePath ? { ffprobePath: tools.ffprobePath } : {}),
     ...(tools.piperPath ? { piperPath: tools.piperPath } : {}),
     taskHost: input.taskHost,
     secrets: input.secrets,

@@ -33,7 +33,7 @@ function yaml(text: string): LoadedConfig {
   return loaded;
 }
 
-async function stack(over: { root?: string; trusted?: boolean; loaded?: LoadedConfig; secrets?: SecretStore; tools?: { ffmpegPath?: string; piperPath?: string }; redactor?: Redactor } = {}) {
+async function stack(over: { root?: string; trusted?: boolean; loaded?: LoadedConfig; secrets?: SecretStore; tools?: { ffmpegPath?: string; ffprobePath?: string; piperPath?: string }; redactor?: Redactor } = {}) {
   const root = over.root ?? makeTempDir('dc-comp-');
   let infra: InfraOptions | undefined;
   let deps: JobServiceDeps | undefined;
@@ -71,6 +71,9 @@ describe('tool paths from the settings (D-6)', () => {
     expect(a.infra().ffmpegPath).toBe('C:\\tools\\ffmpeg.exe');
     expect(a.infra().piperPath).toBe('D:\\piper\\piper.exe');
     a.s.dispose();
+    const c = await stack({ tools: { ffprobePath: 'C:\\tools\\ffprobe.exe' } });
+    expect(c.infra().ffprobePath).toBe('C:\\tools\\ffprobe.exe');
+    c.s.dispose();
     const b = await stack({ tools: {} });
     expect('ffmpegPath' in b.infra()).toBe(false);
     expect('piperPath' in b.infra()).toBe(false);

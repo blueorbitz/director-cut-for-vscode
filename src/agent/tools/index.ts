@@ -1,0 +1,28 @@
+// Registers every tool a model can call. This list is the whole surface: gates are not in it.
+import { analyzeProjectTool } from './analyzeProject';
+import type { ToolEnv } from './env';
+import { exploreUrlTool, requestConfirmationTool } from './exploreUrl';
+import { getJobTool, listArtifactsTool, listFilesTool, readFileTool } from './readTools';
+import { captureSceneTool, synthesizeSceneTool, writeSceneTool } from './sceneTools';
+import { editStoryboardTool, queueEditTool, saveStoryboardTool } from './storyboardTools';
+import type { ToolRegistry } from '../toolRegistry';
+
+export function registerAllTools(registry: ToolRegistry, env: ToolEnv): void {
+  for (const make of [
+    getJobTool,
+    readFileTool,
+    listFilesTool,
+    listArtifactsTool,
+    analyzeProjectTool,
+    exploreUrlTool,
+    requestConfirmationTool,
+    saveStoryboardTool,
+    editStoryboardTool,
+    queueEditTool,
+    captureSceneTool,
+    synthesizeSceneTool,
+    writeSceneTool
+  ]) {
+    registry.register(make(env));
+  }
+}

@@ -2,6 +2,7 @@
 // Every method that is a gate (user-only action) is a method here and takes no actor:
 // the implementation passes actor 'ui'. Models and tools never get this object.
 import type { ChatModel, ModelClient } from '../agent/modelClient';
+import type { ModelRef, Role } from '../agent/modelPicker';
 import type { LoadedConfig } from '../core/config';
 import type { JobStore } from '../core/jobStore';
 import type { KeyValueStore, Logger, Ports } from '../core/ports';
@@ -125,6 +126,8 @@ export interface JobServiceDeps {
   log: Logger;
   /** Extra literal secrets to mask (for example values from .env). */
   secrets?: string[];
+  /** Per-role model overrides from settings, read on every run. Additive. */
+  roleOverrides?: () => Partial<Record<Role, ModelRef>>;
 }
 
 /** Signature of the factory in src/app/jobService.ts. */

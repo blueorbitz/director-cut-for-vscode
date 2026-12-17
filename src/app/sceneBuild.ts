@@ -1,0 +1,530 @@
+// Builds one scene (design 6, buildScene): capture, voiceover, scene code with a type-check loop,
+// bundle and still, preview, commit. The order is fixed here in code. The model only writes the
+// narration text and Scene.tsx, through the tools in src/agent/tools, which call back into this class.
+import { promises as fsp } from 'node:fs';
+import path from 'node:path';
+import { ModelError } from '../agent/modelClient';
+import { describeScan, MAX_SCENE_BYTES, scanSceneCode } from '../agent/sceneScan';
+import { ToolError } from '../agent/toolRegistry';
+import type { SceneHooks } from '../agent/tools/env';
+import { authStatePathOf } from '../core/config';
+import { pathExists, readJsonFile, writeAtomic, writeJsonAtomic } from '../core/fsAtomic';
+import { PortError } from '../core/ports';
+import type { TypeIssue } from '../core/ports';
+import type { Scene, Step } from '../core/schemas';
+import { sceneCues, toVtt, type Cue } from '../core/subtitles';
+import { classifyUrl } from '../core/urlSafety';
+import { describeModelError, runRole, type AppContext } from './appContext';
+import { VIDEO } from './finalCut';
+import type { Semaphore } from './semaphore';
+
+export const PADDING_SECONDS = 0.6;
+/** One check after the first write, then up to three fixes (R10.4). */
+export const MAX_TYPE_FIXES = 3;
+
+/** The scene failed. The message is shown to the user and kept in the scene state. */
+export class SceneFailure extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'SceneFailure';
+  }
+}
+
+/** The run cannot go on until the user does something (sign in, allow a URL, fix the model). */
+export class HoldSignal extends Error {
+  constructor(
+    readonly kind: 'login' | 'url' | 'model' | 'app',
+    message: string,
+    readonly url?: string
+  ) {
+    super(message);
+    this.name = 'HoldSignal';
+  }
+}
+
+export interface BuildOptions {
+  /** Use the clip of the last version instead of recording again. */
+  reuseClip: boolean;
+  /** Use the narration of the last version instead of making it again. */
+  reuseVoice: boolean;
+  /** Text from the user for the scene builder. */
+  feedback?: string;
+  /** Narration the user wrote. Used exactly. */
+  narrationText?: string;
+}
+
+interface Session {
+  jobId: string;
+  scene: Scene;
+  tmpDir: string;
+  signal: AbortSignal;
+  typeChecks: number;
+  written: boolean;
+  failure?: string;
+  hold?: HoldSignal;
+  captureError?: string;
+  baseUrl?: string;
+}
+
+interface VoiceMeta {
+  narrationIdea: string;
+  text: string;
+  audioSeconds: number;
+  lengthSeconds: number;
+  silent: boolean;
+  provider: string;
+}
+
+export interface BuilderHelpers {
+  recordSem: Semaphore;
+  renderSem: Semaphore;
+  /** Starts the app once per run and returns the base URL. Throws HoldSignal or SceneFailure. */
+  ensureApp(jobId: string, signal: AbortSignal): Promise<string | undefined>;
+  onPhase(jobId: string, sceneId: string, label: string, progress?: number): void;
+}
+
+const VOICE_PROVIDERS = ['piper', 'openai', 'elevenlabs', 'none'] as const;
+type VoiceProviderName = (typeof VOICE_PROVIDERS)[number];
+
+function short(text: string, n = 500): string {
+  const t = text.replace(/\s+/g, ' ').trim();
+  return t.length <= n ? t : `${t.slice(0, n - 1)}\u2026`;
+}
+
+function formatIssues(issues: TypeIssue[]): string {
+  return issues
+    .slice(0, 20)
+    .map((i) => `${path.basename(i.file)}:${i.line}:${i.column} ${i.message}`)
+    .join('\n');
+}
+
+export class SceneBuilder {
+  private readonly sessions = new Map<string, Session>();
+  readonly hooks: SceneHooks;
+
+  constructor(
+    private readonly ctx: AppContext,
+    private readonly h: BuilderHelpers
+  ) {
+    this.hooks = {
+      capture: (jobId, sceneId, signal) => this.captureHook(jobId, sceneId, signal),
+      synthesize: (jobId, sceneId, text, signal) => this.synthesizeHook(jobId, sceneId, text, signal),
+      writeScene: (jobId, sceneId, code, data, signal) => this.writeSceneHook(jobId, sceneId, code, data, signal)
+    };
+  }
+
+  private session(jobId: string, sceneId: string): Session {
+    const s = this.sessions.get(jobId);
+    if (!s || s.scene.id !== sceneId) throw new ToolError(`Scene ${sceneId} is not being built right now.`);
+    return s;
+  }
+
+  // ------------------------------------------------------------------ the build
+
+  /** Builds the scene and commits a new version. Returns the version. Throws SceneFailure, HoldSignal or a cancellation. */
+  async build(jobId: string, scene: Scene, opts: BuildOptions, signal: AbortSignal): Promise<number> {
+    const { ctx } = this;
+    const store = ctx.store;
+    const state = await store.get(jobId);
+    const st = state.scenes[scene.id];
+    if (!st) throw new SceneFailure(`Scene ${scene.id} is not in the job.`);
+    if (st.status !== 'building') await store.setSceneStatus(jobId, scene.id, 'building', 'orchestrator');
+    const priorVersion = st.version;
+    const priorDir = priorVersion > 0 ? store.sceneDir(jobId, scene.id, priorVersion) : undefined;
+    const { tmpDir } = await store.beginSceneBuild(jobId, scene.id);
+    const session: Session = { jobId, scene, tmpDir, signal, typeChecks: 0, written: false };
+    this.sessions.set(jobId, session);
+    try {
+      if (scene.kind === 'record') await this.captureStep(session, opts, priorDir);
+      await this.voiceStep(session, opts, priorDir);
+      await this.codeStep(session, opts, priorDir, priorVersion);
+      if (session.failure) throw new SceneFailure(session.failure);
+      if (!session.written) throw new SceneFailure('The scene builder did not write a Scene.tsx that passes the type check.');
+      await this.finishStep(session);
+      const version = await store.commitSceneBuild(jobId, scene.id);
+      await store.setSceneStatus(jobId, scene.id, 'ready', 'orchestrator');
+      return version;
+    } catch (err) {
+      await store.discardSceneBuild(jobId, scene.id).catch(() => undefined);
+      throw await this.classify(jobId, scene.id, err, signal);
+    } finally {
+      this.sessions.delete(jobId);
+    }
+  }
+
+  /** Puts the scene in the right state for the failure and returns the error to throw. */
+  private async classify(jobId: string, sceneId: string, err: unknown, signal: AbortSignal): Promise<Error> {
+    const { store, redactor } = this.ctx;
+    const toPending = async (): Promise<void> => {
+      await store.setSceneStatus(jobId, sceneId, 'pending', 'orchestrator').catch(() => undefined);
+    };
+    if (signal.aborted || (err instanceof ModelError && err.kind === 'cancelled') || (err instanceof PortError && err.code === 'ABORTED')) {
+      await toPending();
+      return err instanceof Error ? err : new Error('cancelled');
+    }
+    if (err instanceof HoldSignal) {
+      await toPending();
+      return err;
+    }
+    if (err instanceof ModelError) {
+      await toPending();
+      return new HoldSignal('model', describeModelError(err));
+    }
+    if (err instanceof PortError && err.code === 'LOGIN_REQUIRED') {
+      await toPending();
+      return new HoldSignal('login', 'The page needs a login. Sign in, then resume.');
+    }
+    const message = redactor.redact(short(err instanceof SceneFailure ? err.message : err instanceof PortError ? `${err.code}: ${err.message}` : (err as Error).message));
+    await store.setSceneStatus(jobId, sceneId, 'failed', 'orchestrator', { error: message }).catch(() => undefined);
+    return err instanceof SceneFailure ? err : new SceneFailure(message);
+  }
+
+  // ------------------------------------------------------------------ capture
+
+  private async captureStep(s: Session, opts: BuildOptions, priorDir: string | undefined): Promise<void> {
+    const clipName = 'clip.mp4';
+    if (opts.reuseClip && priorDir && (await pathExists(path.join(priorDir, clipName)))) {
+      for (const f of [clipName, 'events.json']) {
+        if (await pathExists(path.join(priorDir, f))) await fsp.copyFile(path.join(priorDir, f), path.join(s.tmpDir, f));
+      }
+      return;
+    }
+    this.h.onPhase(s.jobId, s.scene.id, `Recording ${s.scene.title}`);
+    await runRole(this.ctx, {
+      role: 'capture',
+      jobId: s.jobId,
+      sceneId: s.scene.id,
+      signal: s.signal,
+      label: `Recording ${s.scene.title}`,
+      task: `Record scene ${s.scene.id} ("${s.scene.title}"). Call capture_scene.`
+    });
+    if (s.hold) throw s.hold;
+    if (s.failure) throw new SceneFailure(s.failure);
+    if (!(await pathExists(path.join(s.tmpDir, clipName)))) {
+      throw new SceneFailure(s.captureError ?? 'The recording did not produce a clip. Switch this scene to Staged, or fix the steps and rebuild.');
+    }
+  }
+
+  private async resolveRunUrl(s: Session, signal: AbortSignal): Promise<string | undefined> {
+    if (s.baseUrl) return s.baseUrl;
+    s.baseUrl = await this.h.ensureApp(s.jobId, signal);
+    return s.baseUrl;
+  }
+
+  private async captureHook(jobId: string, sceneId: string, signal: AbortSignal): Promise<string> {
+    const { ctx } = this;
+    const s = this.session(jobId, sceneId);
+    if (s.scene.kind !== 'record') throw new ToolError(`Scene ${sceneId} is ${s.scene.kind}, not record. Nothing to capture.`);
+    if (await pathExists(path.join(s.tmpDir, 'clip.mp4'))) return 'A clip is already in place. It was kept.';
+    let base: string | undefined;
+    try {
+      base = await this.resolveRunUrl(s, signal);
+    } catch (err) {
+      if (err instanceof HoldSignal) {
+        s.hold = err;
+        throw new ToolError(err.message);
+      }
+      s.failure = (err as Error).message;
+      throw new ToolError(s.failure);
+    }
+    const resolve = (u: string): string => {
+      if (/^[a-z][a-z0-9+.-]*:/i.test(u)) return u;
+      if (!base) throw new ToolError(`url: ${u} is relative and no app URL is known. Set run in director-cut.yaml.`);
+      return new URL(u, base).toString();
+    };
+    const state = await ctx.store.get(jobId);
+    const own = [base, state.brief.run?.url, ctx.deps.config.config.run.url].filter((x): x is string => !!x);
+    let steps: Step[];
+    let startUrl: string;
+    try {
+      startUrl = resolve(s.scene.url ?? s.scene.steps?.find((x) => x.action === 'goto')?.url ?? '/');
+      steps = (s.scene.steps ?? [{ action: 'goto' as const, url: startUrl }]).map((st) => (st.action === 'goto' && st.url ? { ...st, url: resolve(st.url) } : st));
+    } catch (err) {
+      if (err instanceof ToolError) {
+        s.failure = err.message;
+        throw err;
+      }
+      throw err;
+    }
+    for (const u of [startUrl, ...steps.filter((x) => x.action === 'goto' && x.url).map((x) => x.url as string)]) {
+      const c = classifyUrl(u, own);
+      if (c.kind === 'unsupported' || c.kind === 'invalid') {
+        s.failure = `Scene ${sceneId} uses a URL that cannot be opened: ${u}`;
+        throw new ToolError(s.failure);
+      }
+      if (c.needsConfirmation && !state.thirdPartyOk.includes(c.host)) {
+        s.hold = new HoldSignal('url', `Allow ${c.host} before recording.`, u);
+        ctx.emit(jobId, 'needUrlConfirm', u);
+        throw new ToolError(`confirmation required: ${c.host} is a third-party address. The user has been asked. Stop.`);
+      }
+    }
+    const statePath = authStatePathOf(ctx.deps.config.config, ctx.deps.workspaceRoot);
+    const hasAuth = await ctx.deps.ports.auth.exists(statePath);
+    try {
+      await this.h.recordSem.run(async () => {
+        this.h.onPhase(jobId, sceneId, `Recording ${s.scene.title}`);
+        await ctx.deps.ports.capture.capture({
+          jobId,
+          sceneId,
+          url: startUrl,
+          steps,
+          viewport: { width: VIDEO.width, height: VIDEO.height },
+          outDir: s.tmpDir,
+          ...(hasAuth ? { authStatePath: statePath } : {}),
+          signal,
+          onProgress: (p) => this.h.onPhase(jobId, sceneId, p.label ?? `Recording ${s.scene.title}`, p.percent !== undefined ? p.percent / 100 : undefined)
+        });
+      }, signal);
+    } catch (err) {
+      if (err instanceof PortError) {
+        if (err.code === 'LOGIN_REQUIRED') {
+          s.hold = new HoldSignal('login', 'The page needs a login. Sign in, then resume.');
+          ctx.emit(jobId, 'needSignIn', 'The page needs a login.');
+          throw new ToolError('login required: the user has been asked to sign in. Stop.');
+        }
+        if (err.code === 'ABORTED') throw err;
+        s.captureError = ctx.redactor.redact(`Recording failed (${err.code}): ${short(err.message, 300)}. You can switch this scene to Staged.`);
+        throw new ToolError(s.captureError);
+      }
+      throw err;
+    }
+    if (!(await pathExists(path.join(s.tmpDir, 'clip.mp4')))) {
+      s.captureError = 'The recording finished but made no clip.';
+      throw new ToolError(s.captureError);
+    }
+    return `Recorded scene ${sceneId}: clip.mp4, still.png and events.json are in the build folder.`;
+  }
+
+  // ------------------------------------------------------------------ voice
+
+  private async voiceStep(s: Session, opts: BuildOptions, priorDir: string | undefined): Promise<void> {
+    const meta = priorDir ? await this.readMeta(priorDir) : undefined;
+    const sameIdea = meta?.narrationIdea === s.scene.narration;
+    if (opts.reuseVoice && !opts.narrationText && priorDir && meta && sameIdea) {
+      for (const f of ['narration.txt', 'voice.wav', 'cues.json', 'meta.json']) {
+        if (await pathExists(path.join(priorDir, f))) await fsp.copyFile(path.join(priorDir, f), path.join(s.tmpDir, f));
+      }
+      return;
+    }
+    this.h.onPhase(s.jobId, s.scene.id, `Writing narration for ${s.scene.title}`);
+    const userText = opts.narrationText?.trim();
+    await runRole(this.ctx, {
+      role: 'voiceover',
+      jobId: s.jobId,
+      sceneId: s.scene.id,
+      signal: s.signal,
+      label: `Narration for ${s.scene.title}`,
+      task: [
+        `Write the narration for scene ${s.scene.id} ("${s.scene.title}", ${s.scene.seconds} seconds) and make the audio with synthesize_scene.`,
+        userText ? `The user wrote this narration. Use it exactly, word for word:\n"""\n${userText}\n"""` : ''
+      ]
+        .filter(Boolean)
+        .join('\n')
+    });
+    if (!(await pathExists(path.join(s.tmpDir, 'meta.json')))) {
+      // The model did not call the tool. Use the text we have so the build goes on.
+      await this.synthesizeHook(s.jobId, s.scene.id, userText ?? s.scene.narration, s.signal);
+    }
+    if (userText) {
+      // The user's words are used exactly. If the model changed them, make the audio again from the original.
+      const wanted = this.ctx.redactor.redact(userText.replace(/\s+/g, ' ').trim());
+      if ((await this.readMeta(s.tmpDir))?.text !== wanted) await this.synthesizeHook(s.jobId, s.scene.id, userText, s.signal);
+    }
+  }
+
+  private async readMeta(dir: string): Promise<VoiceMeta | undefined> {
+    try {
+      const m = (await readJsonFile(path.join(dir, 'meta.json'))) as VoiceMeta;
+      return typeof m.narrationIdea === 'string' ? m : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  private async synthesizeHook(jobId: string, sceneId: string, textIn: string, signal: AbortSignal): Promise<string> {
+    const { ctx } = this;
+    const s = this.session(jobId, sceneId);
+    const text = ctx.redactor.redact(textIn.replace(/\s+/g, ' ').trim());
+    const plannedLength = s.scene.seconds;
+    let warning: string | undefined;
+    let audioSeconds = 0;
+    let estimate = 0;
+    let provider: VoiceProviderName = 'none';
+    if (text) {
+      const state = await ctx.store.get(jobId);
+      const wanted = state.brief.voice?.provider ?? ctx.deps.config.config.voice.provider;
+      provider = (VOICE_PROVIDERS as readonly string[]).includes(wanted) ? (wanted as VoiceProviderName) : 'none';
+      const wav = path.join(s.tmpDir, 'voice.wav');
+      const voiceName = state.brief.voice?.voice;
+      const call = (p: VoiceProviderName) =>
+        ctx.deps.ports.voice.synthesize({ text, outWav: wav, provider: p, ...(voiceName ? { voice: voiceName } : {}), signal });
+      let res;
+      try {
+        res = await call(provider);
+      } catch (err) {
+        if (err instanceof PortError && err.code === 'ABORTED') throw err;
+        if (signal.aborted) throw err;
+        warning = `The ${provider} voice failed (${short((err as Error).message, 200)}). This scene has captions only.`;
+        ctx.log.warn(warning);
+        provider = 'none';
+        res = await call('none');
+      }
+      audioSeconds = res.wavPath ? res.durationSeconds : 0;
+      estimate = res.durationSeconds;
+    }
+    const cueSpan = audioSeconds > 0 ? audioSeconds : estimate;
+    const lengthSeconds = audioSeconds > 0 ? audioSeconds + PADDING_SECONDS : text ? Math.max(plannedLength, estimate + PADDING_SECONDS) : plannedLength;
+    const cues = text ? sceneCues(text, 0, cueSpan) : [];
+    await writeAtomic(path.join(s.tmpDir, 'narration.txt'), text);
+    await writeJsonAtomic(path.join(s.tmpDir, 'cues.json'), cues);
+    const meta: VoiceMeta = { narrationIdea: s.scene.narration, text, audioSeconds, lengthSeconds, silent: audioSeconds === 0, provider };
+    await writeJsonAtomic(path.join(s.tmpDir, 'meta.json'), meta);
+    return JSON.stringify({
+      sceneId,
+      audioSeconds,
+      provider,
+      silent: audioSeconds === 0,
+      plannedSeconds: plannedLength,
+      cues: cues.length,
+      ...(warning ? { warning } : {}),
+      ...(text ? {} : { note: 'no narration: the scene uses its planned length' })
+    });
+  }
+
+  // ------------------------------------------------------------------ scene code
+
+  private async codeStep(s: Session, opts: BuildOptions, priorDir: string | undefined, priorVersion: number): Promise<void> {
+    this.h.onPhase(s.jobId, s.scene.id, `Writing ${s.scene.title}`);
+    const sceneFiles: Array<{ path: string; text: string }> = [];
+    if (priorDir && (await pathExists(path.join(priorDir, 'Scene.tsx')))) {
+      sceneFiles.push({ path: `scenes/${s.scene.id}/v${priorVersion}/Scene.tsx`, text: await fsp.readFile(path.join(priorDir, 'Scene.tsx'), 'utf8') });
+    }
+    const feedback = opts.feedback?.trim();
+    await runRole(this.ctx, {
+      role: 'scene-builder',
+      jobId: s.jobId,
+      sceneId: s.scene.id,
+      signal: s.signal,
+      label: `Scene code for ${s.scene.title}`,
+      task: [
+        `Build scene ${s.scene.id} ("${s.scene.title}", kind ${s.scene.kind}, ${s.scene.seconds} seconds).`,
+        feedback ? `The user gave this feedback. Change only what it asks:\n"""\n${feedback}\n"""` : '',
+        sceneFiles.length ? 'The previous version of Scene.tsx is included below.' : '',
+        'Call write_scene with the whole file.'
+      ]
+        .filter(Boolean)
+        .join('\n'),
+      ...(sceneFiles.length ? { sceneFiles } : {})
+    });
+  }
+
+  private async writeSceneHook(
+    jobId: string,
+    sceneId: string,
+    code: string,
+    data: Record<string, unknown> | undefined,
+    signal: AbortSignal
+  ): Promise<string> {
+    const { ctx } = this;
+    const s = this.session(jobId, sceneId);
+    const status = (await ctx.store.get(jobId)).scenes[sceneId]?.status;
+    if (status !== 'building') throw new ToolError(`Scene ${sceneId} is ${String(status)}. The user must ask for a rebuild first.`);
+    if (s.failure) throw new ToolError(`Scene ${sceneId} has failed: ${s.failure}. Stop.`);
+    if (!code.trim()) throw new ToolError('sceneTsx: is empty');
+    if (Buffer.byteLength(code, 'utf8') > MAX_SCENE_BYTES) throw new ToolError('sceneTsx: is too large');
+    const scan = scanSceneCode(code, []);
+    const literalHit = ctx.redactor.contains(code);
+    if (!scan.ok || literalHit) {
+      s.failure = `The generated scene was refused: ${describeScan(scan) || 'it contains a secret value'}.`;
+      throw new ToolError(`${s.failure} The scene is marked failed. Stop.`);
+    }
+    await writeAtomic(path.join(s.tmpDir, 'Scene.tsx'), code);
+    await this.writeProps(s, data);
+    s.written = false;
+    s.typeChecks += 1;
+    this.h.onPhase(jobId, sceneId, `Checking ${s.scene.title}`);
+    const issues = await ctx.deps.ports.scene.typecheck(s.tmpDir, signal);
+    if (issues.length === 0) {
+      s.written = true;
+      return `ok: Scene.tsx passes the type check${s.typeChecks > 1 ? ` after ${s.typeChecks - 1} fix${s.typeChecks > 2 ? 'es' : ''}` : ''}.`;
+    }
+    const fixesUsed = s.typeChecks - 1;
+    if (fixesUsed >= (this.ctx.options.maxTypecheckRetries ?? MAX_TYPE_FIXES)) {
+      s.failure = `The scene still has type errors after ${fixesUsed} fixes: ${short(formatIssues(issues), 300)}`;
+      throw new ToolError(`${s.failure}. The scene is marked failed. Stop.`);
+    }
+    const left = (this.ctx.options.maxTypecheckRetries ?? MAX_TYPE_FIXES) - fixesUsed;
+    return `errors (fixesLeft ${left}). Fix exactly these and call write_scene again with the whole corrected file:\n${ctx.redactor.redact(formatIssues(issues))}`;
+  }
+
+  private async writeProps(s: Session, data: Record<string, unknown> | undefined): Promise<void> {
+    const { ctx } = this;
+    const state = await ctx.store.get(s.jobId);
+    const meta = await this.readMeta(s.tmpDir);
+    const cues = (await pathExists(path.join(s.tmpDir, 'cues.json'))) ? await readJsonFile(path.join(s.tmpDir, 'cues.json')) : [];
+    const hasVoice = await pathExists(path.join(s.tmpDir, 'voice.wav'));
+    const hasClip = await pathExists(path.join(s.tmpDir, 'clip.mp4'));
+    const lengthSeconds = meta?.lengthSeconds ?? s.scene.seconds;
+    const brand = state.brief.brand;
+    const props: Record<string, unknown> = {
+      id: s.scene.id,
+      title: s.scene.title,
+      brand: { name: brand.name, color: brand.color || '#2563eb', logo: /^(https?:|data:)/i.test(brand.logo) ? brand.logo : '' },
+      ...VIDEO,
+      audioSeconds: hasVoice ? (meta?.audioSeconds ?? 0) : 0,
+      padding: PADDING_SECONDS,
+      durationInFrames: Math.max(1, Math.ceil(lengthSeconds * VIDEO.fps)),
+      audio: hasVoice ? 'voice.wav' : '',
+      cues
+    };
+    if (hasClip) {
+      props.clip = 'clip.mp4';
+      props.maskRegions = await this.maskRegions(s.tmpDir);
+    }
+    if (data && Object.keys(data).length > 0) props.data = ctx.redactor.redactDeep(data);
+    await writeJsonAtomic(path.join(s.tmpDir, 'props.json'), props);
+  }
+
+  /** Boxes the capture refused to type into, as fractions of the frame. They are always covered. */
+  private async maskRegions(dir: string): Promise<Array<{ box: [number, number, number, number]; style: 'box' }>> {
+    try {
+      const raw = (await readJsonFile(path.join(dir, 'events.json'))) as unknown;
+      const list = Array.isArray(raw) ? raw : ((raw as { events?: unknown[] })?.events ?? []);
+      const out: Array<{ box: [number, number, number, number]; style: 'box' }> = [];
+      for (const ev of list as Array<Record<string, unknown>>) {
+        const b = ev.box;
+        if (ev.type === 'skipped' && Array.isArray(b) && b.length === 4 && b.every((n) => typeof n === 'number')) {
+          const [x, y, w, h] = b as [number, number, number, number];
+          const r = (n: number): number => Math.round(n * 10000) / 10000;
+          out.push({ box: [r(Math.max(0, x / VIDEO.width)), r(Math.max(0, y / VIDEO.height)), r(Math.min(1, w / VIDEO.width)), r(Math.min(1, h / VIDEO.height))], style: 'box' });
+        }
+      }
+      return out;
+    } catch {
+      return [];
+    }
+  }
+
+  // ------------------------------------------------------------------ bundle, still, preview
+
+  private async finishStep(s: Session): Promise<void> {
+    const { ports } = this.ctx.deps;
+    this.h.onPhase(s.jobId, s.scene.id, `Rendering ${s.scene.title}`);
+    const cues = (await pathExists(path.join(s.tmpDir, 'cues.json'))) ? ((await readJsonFile(path.join(s.tmpDir, 'cues.json'))) as Cue[]) : [];
+    if (cues.length > 0) await writeAtomic(path.join(s.tmpDir, 'captions.vtt'), toVtt(cues));
+    try {
+      await this.h.renderSem.run(async () => {
+        await ports.scene.bundleAndStill(s.tmpDir, s.signal);
+        // A recorded scene shows its clip in the panel. Staged scenes and cards get a short preview.
+        if (s.scene.kind !== 'record') {
+          await ports.scene.renderPreview(s.tmpDir, path.join(s.tmpDir, 'preview.mp4'), s.signal, (p) =>
+            this.h.onPhase(s.jobId, s.scene.id, p.label ?? `Rendering ${s.scene.title}`, p.percent !== undefined ? p.percent / 100 : undefined)
+          );
+        }
+      }, s.signal);
+    } catch (err) {
+      if (err instanceof PortError && err.code !== 'ABORTED') throw new SceneFailure(`Rendering failed (${err.code}): ${short(err.message, 400)}`);
+      throw err;
+    }
+  }
+}

@@ -1,0 +1,411 @@
+// The orchestrator (design 6). Code runs the pipeline; models only write content.
+//   one Run per job, owner lock, requests between scenes, pause after the current scene,
+//   cancel through an AbortController, resume from the first unfinished scene,
+//   one render and one recording at a time across jobs.
+import { ModelError } from '../agent/modelClient';
+import { OwnerBusyError } from '../core/jobStore';
+import { PortError } from '../core/ports';
+import type { Request, Scene } from '../core/schemas';
+import { describeModelError, type AppContext } from './appContext';
+import { runAiRequest } from './director';
+import { copyOutputs, FinalCutError, renderFinalCut } from './finalCut';
+import { HoldSignal, SceneBuilder, SceneFailure, type BuildOptions } from './sceneBuild';
+import { Semaphore } from './semaphore';
+
+export const CANCEL_WAIT_MS = 5000;
+
+export interface OrchRunView {
+  live: boolean;
+  /** The run is waiting for the user: paused by the user, or held by a login, a URL or a model problem. */
+  paused: boolean;
+  sceneId?: string;
+  label?: string;
+  progress?: number;
+  needsSignIn?: boolean;
+  needsUrlConfirm?: string;
+  holdMessage?: string;
+}
+
+interface Run {
+  jobId: string;
+  abort: AbortController;
+  promise: Promise<void>;
+  userPaused: boolean;
+  hold?: HoldSignal;
+  wake?: () => void;
+  sceneId?: string;
+  label?: string;
+  progress?: number;
+  app?: { baseUrl: string; stop(): Promise<void> };
+}
+
+interface FinalRun {
+  abort: AbortController;
+  promise: Promise<void>;
+  progress?: number;
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((r) => setTimeout(r, ms));
+}
+
+export class Orchestrator {
+  private readonly runs = new Map<string, Run>();
+  private readonly finals = new Map<string, FinalRun>();
+  readonly recordSem = new Semaphore(1);
+  readonly renderSem = new Semaphore(1);
+  private readonly builder: SceneBuilder;
+
+  constructor(private readonly ctx: AppContext) {
+    this.builder = new SceneBuilder(ctx, {
+      recordSem: this.recordSem,
+      renderSem: this.renderSem,
+      ensureApp: (jobId, signal) => this.ensureApp(jobId, signal),
+      onPhase: (jobId, sceneId, label, progress) => this.phase(jobId, sceneId, label, progress)
+    });
+    ctx.toolEnv.scene = this.builder.hooks;
+  }
+
+  // ------------------------------------------------------------------ lifecycle
+
+  isLive(jobId: string): boolean {
+    return this.runs.has(jobId) || this.finals.has(jobId);
+  }
+
+  /** Starts the build loop. Does nothing when a run is already live for the job. */
+  start(jobId: string): void {
+    if (this.runs.has(jobId)) return;
+    const run: Run = { jobId, abort: new AbortController(), promise: Promise.resolve(), userPaused: false };
+    this.runs.set(jobId, run);
+    run.promise = this.runJob(run)
+      .catch((err: Error) => {
+        this.ctx.log.error(`Run for ${jobId} stopped: ${err.message}`);
+        this.ctx.emit(jobId, 'error', this.ctx.redactor.redact(err.message));
+      })
+      .finally(() => {
+        this.runs.delete(jobId);
+        this.ctx.emit(jobId, 'state');
+      });
+    this.ctx.emit(jobId, 'progress', 'Building');
+  }
+
+  /** Pause takes effect after the current scene. The caller has already moved the job to paused. */
+  pause(jobId: string): void {
+    const run = this.runs.get(jobId);
+    if (run) run.userPaused = true;
+  }
+
+  /** Continues after a user pause or a hold (login, URL, model). */
+  resume(jobId: string): void {
+    const run = this.runs.get(jobId);
+    if (!run) return;
+    run.userPaused = false;
+    delete run.hold;
+    run.wake?.();
+  }
+
+  hasHold(jobId: string): boolean {
+    return !!this.runs.get(jobId)?.hold;
+  }
+
+  /** Aborts everything running for the job and waits until it has stopped, at most CANCEL_WAIT_MS. Returns true when stopped. */
+  async cancel(jobId: string): Promise<boolean> {
+    const run = this.runs.get(jobId);
+    const fin = this.finals.get(jobId);
+    run?.abort.abort();
+    fin?.abort.abort();
+    run?.wake?.();
+    const pending = [run?.promise, fin?.promise].filter((p): p is Promise<void> => !!p);
+    if (pending.length === 0) return true;
+    const stopped = await Promise.race([Promise.all(pending).then(() => true), delay(CANCEL_WAIT_MS).then(() => false)]);
+    return stopped;
+  }
+
+  /** Resolves when no run is live (for one job or all). */
+  async whenIdle(jobId?: string): Promise<void> {
+    for (;;) {
+      const all = [...this.runs.entries(), ...this.finals.entries()].filter(([id]) => !jobId || id === jobId).map(([, r]) => r.promise);
+      if (all.length === 0) return;
+      await Promise.all(all);
+    }
+  }
+
+  runView(jobId: string): OrchRunView {
+    const run = this.runs.get(jobId);
+    const fin = this.finals.get(jobId);
+    if (fin) return { live: true, paused: false, label: 'Rendering the final cut', ...(fin.progress !== undefined ? { progress: fin.progress } : {}) };
+    if (!run) return { live: false, paused: false };
+    const view: OrchRunView = { live: true, paused: run.userPaused || !!run.hold };
+    if (run.sceneId) view.sceneId = run.sceneId;
+    if (run.label) view.label = run.label;
+    if (run.progress !== undefined) view.progress = run.progress;
+    if (run.hold) {
+      view.holdMessage = run.hold.message;
+      if (run.hold.kind === 'login') view.needsSignIn = true;
+      if (run.hold.kind === 'url' && run.hold.url) view.needsUrlConfirm = run.hold.url;
+    }
+    return view;
+  }
+
+  private phase(jobId: string, sceneId: string, label: string, progress?: number): void {
+    const run = this.runs.get(jobId);
+    if (!run) return;
+    run.sceneId = sceneId;
+    run.label = label;
+    if (progress !== undefined) run.progress = progress;
+    else delete run.progress;
+    this.ctx.emit(jobId, 'progress', label);
+  }
+
+  // ------------------------------------------------------------------ the loop
+
+  private async runJob(run: Run): Promise<void> {
+    const { ctx } = this;
+    const { jobId } = run;
+    try {
+      await ctx.store.acquireOwner(jobId);
+    } catch (err) {
+      if (err instanceof OwnerBusyError) {
+        ctx.emit(jobId, 'error', err.message);
+        return;
+      }
+      throw err;
+    }
+    try {
+      await this.recoverInterrupted(jobId);
+      await this.loop(run);
+    } finally {
+      await this.stopApp(run);
+      await ctx.store.releaseOwner(jobId).catch(() => undefined);
+    }
+  }
+
+  /** Scenes left in `building` by a crash start again from the top. */
+  private async recoverInterrupted(jobId: string): Promise<void> {
+    const state = await this.ctx.store.get(jobId);
+    for (const [id, sc] of Object.entries(state.scenes)) {
+      if (sc.status === 'building') {
+        await this.ctx.store.discardSceneBuild(jobId, id);
+        await this.ctx.store.setSceneStatus(jobId, id, 'pending', 'orchestrator');
+      }
+    }
+  }
+
+  private async waitWhileHeld(run: Run): Promise<void> {
+    while ((run.userPaused || run.hold) && !run.abort.signal.aborted) {
+      await new Promise<void>((resolve) => {
+        run.wake = resolve;
+      });
+      delete run.wake;
+    }
+  }
+
+  private async loop(run: Run): Promise<void> {
+    const { ctx } = this;
+    const { jobId } = run;
+    const signal = run.abort.signal;
+    for (;;) {
+      if (signal.aborted) return;
+      await this.waitWhileHeld(run);
+      if (signal.aborted) return;
+      const state = await ctx.store.get(jobId);
+      if (state.status === 'paused') {
+        run.userPaused = true;
+        continue;
+      }
+      if (state.status !== 'building') return;
+      const req = state.requests[0];
+      if (req) {
+        await this.handleRequest(run, req);
+        continue;
+      }
+      const sb = await ctx.store.getStoryboard(jobId);
+      const next = sb?.scenes.find((s) => state.scenes[s.id]?.status === 'pending');
+      if (!next) break;
+      await this.buildOne(run, next, { reuseClip: false, reuseVoice: false });
+    }
+    if (signal.aborted) return;
+    const end = await ctx.store.get(jobId);
+    if (end.status === 'building') {
+      await ctx.store.transition(jobId, 'scenes_review', 'orchestrator');
+      ctx.emit(jobId, 'state', 'All scenes are built. Review them.');
+    }
+  }
+
+  /** Builds one scene. Returns true when the scene is ready. Holds the run on a hold signal. */
+  private async buildOne(run: Run, scene: Scene, opts: BuildOptions): Promise<'ready' | 'failed' | 'held' | 'aborted'> {
+    const { ctx } = this;
+    const signal = run.abort.signal;
+    run.sceneId = scene.id;
+    try {
+      await this.builder.build(run.jobId, scene, opts, signal);
+      ctx.emit(run.jobId, 'scene', `${scene.title} is ready`);
+      return 'ready';
+    } catch (err) {
+      if (signal.aborted) return 'aborted';
+      if (err instanceof HoldSignal) {
+        this.holdRun(run, err);
+        return 'held';
+      }
+      if (err instanceof SceneFailure) {
+        ctx.emit(run.jobId, 'scene', `${scene.title} failed: ${err.message}`);
+        return 'failed';
+      }
+      ctx.log.error(`Scene ${scene.id} stopped with an unexpected error: ${(err as Error).message}`);
+      await ctx.store.setSceneStatus(run.jobId, scene.id, 'failed', 'orchestrator', { error: ctx.redactor.redact((err as Error).message).slice(0, 500) }).catch(() => undefined);
+      return 'failed';
+    } finally {
+      delete run.sceneId;
+      delete run.label;
+      delete run.progress;
+    }
+  }
+
+  private holdRun(run: Run, hold: HoldSignal): void {
+    run.hold = hold;
+    const { ctx } = this;
+    if (hold.kind === 'login') ctx.emit(run.jobId, 'needSignIn', hold.message);
+    else if (hold.kind === 'url' && hold.url) ctx.emit(run.jobId, 'needUrlConfirm', hold.url);
+    else ctx.emit(run.jobId, 'error', hold.message);
+    ctx.log.warn(`Run for ${run.jobId} is waiting for the user: ${hold.message}`);
+  }
+
+  // ------------------------------------------------------------------ requests (between scenes)
+
+  private async handleRequest(run: Run, req: Request): Promise<void> {
+    const { ctx } = this;
+    const { jobId } = run;
+    const signal = run.abort.signal;
+    if (req.type === 'ai') {
+      try {
+        const reply = await runAiRequest(ctx, jobId, req, signal);
+        if (reply.trim()) await ctx.chat.say(jobId, 'assistant', reply);
+      } catch (err) {
+        if (signal.aborted || (err instanceof ModelError && err.kind === 'cancelled')) return;
+        this.holdRun(run, new HoldSignal('model', describeModelError(err)));
+        return;
+      }
+      await ctx.store.completeRequest(jobId, req.id);
+      return;
+    }
+    if (req.type === 'brief' || !req.sceneId) {
+      await ctx.store.completeRequest(jobId, req.id);
+      return;
+    }
+    const sb = await ctx.store.getStoryboard(jobId);
+    const scene = sb?.scenes.find((s) => s.id === req.sceneId);
+    if (!scene) {
+      await ctx.chat.say(jobId, 'note', `Scene ${req.sceneId} is no longer in the storyboard. The ${req.type} request was dropped.`);
+      await ctx.store.completeRequest(jobId, req.id);
+      return;
+    }
+    const state = await ctx.store.get(jobId);
+    const status = state.scenes[scene.id]?.status;
+    if (status && status !== 'pending' && status !== 'building') await ctx.store.setSceneStatus(jobId, scene.id, 'pending', 'orchestrator');
+    const opts: BuildOptions =
+      req.type === 'feedback'
+        ? { reuseClip: true, reuseVoice: true, feedback: req.text }
+        : req.type === 'narration'
+          ? { reuseClip: true, reuseVoice: false, narrationText: req.text }
+          : { reuseClip: true, reuseVoice: true };
+    const outcome = await this.buildOne(run, scene, opts);
+    if (outcome === 'ready' || outcome === 'failed') await ctx.store.completeRequest(jobId, req.id);
+  }
+
+  // ------------------------------------------------------------------ the app under recording
+
+  private async ensureApp(jobId: string, signal: AbortSignal): Promise<string | undefined> {
+    const run = this.runs.get(jobId);
+    if (run?.app) return run.app.baseUrl;
+    const { ctx } = this;
+    const state = await ctx.store.get(jobId);
+    const cfg = ctx.deps.config.config.run;
+    const spec = state.brief.run ?? {
+      mode: cfg.mode as 'task' | 'launch' | 'url',
+      ...(cfg.task ? { task: cfg.task } : {}),
+      ...(cfg.launch ? { launch: cfg.launch } : {}),
+      ...(cfg.url ? { url: cfg.url } : {}),
+      ...(cfg.readyWhen ? { readyWhen: cfg.readyWhen } : {}),
+      ...(cfg.timeoutSeconds ? { timeoutSeconds: cfg.timeoutSeconds } : {})
+    };
+    if (spec.mode === 'url' && !spec.url) return undefined;
+    try {
+      const app = await ctx.deps.ports.appRunner.start(spec, signal);
+      if (run) run.app = app;
+      else await app.stop();
+      return app.baseUrl;
+    } catch (err) {
+      if (signal.aborted || (err instanceof PortError && err.code === 'ABORTED')) throw err;
+      throw new SceneFailure(
+        `The app did not become ready: ${ctx.redactor.redact((err as Error).message).slice(0, 300)}. Switch this scene to Staged in the storyboard, or fix the run settings, then rebuild.`
+      );
+    }
+  }
+
+  private async stopApp(run: Run): Promise<void> {
+    const app = run.app;
+    delete run.app;
+    if (!app) return;
+    try {
+      await app.stop();
+    } catch (err) {
+      this.ctx.log.warn(`Could not stop the app: ${(err as Error).message}`);
+    }
+  }
+
+  // ------------------------------------------------------------------ final cut
+
+  /** Renders the final cut. The job must already be in `rendering`. */
+  startFinalCut(jobId: string): void {
+    if (this.finals.has(jobId)) return;
+    const fin: FinalRun = { abort: new AbortController(), promise: Promise.resolve() };
+    this.finals.set(jobId, fin);
+    fin.promise = this.runFinal(jobId, fin)
+      .catch((err: Error) => this.ctx.log.error(`Final cut for ${jobId} stopped: ${err.message}`))
+      .finally(() => {
+        this.finals.delete(jobId);
+        this.ctx.emit(jobId, 'state');
+      });
+  }
+
+  private async runFinal(jobId: string, fin: FinalRun): Promise<void> {
+    const { ctx } = this;
+    const signal = fin.abort.signal;
+    try {
+      await ctx.store.acquireOwner(jobId);
+    } catch (err) {
+      if (err instanceof OwnerBusyError) {
+        await ctx.store.transition(jobId, 'scenes_review', 'orchestrator', { error: err.message });
+        ctx.emit(jobId, 'error', err.message);
+        return;
+      }
+      throw err;
+    }
+    try {
+      await this.renderSem.run(
+        () =>
+          renderFinalCut({ store: ctx.store, render: (m, s, p) => ctx.deps.ports.render.finalCut(m, s, p) }, jobId, signal, (p) => {
+            if (p.percent !== undefined) fin.progress = p.percent / 100;
+            ctx.emit(jobId, 'progress', p.label ?? 'Rendering the final cut');
+          }),
+        signal
+      );
+      await ctx.store.transition(jobId, 'done', 'orchestrator');
+      try {
+        const target = await copyOutputs(ctx.store.outDir(jobId), ctx.deps.workspaceRoot, ctx.deps.config.config.output.copyFinalTo, jobId);
+        if (target) await ctx.chat.say(jobId, 'note', `Copied the final files to ${target}.`);
+      } catch (err) {
+        await ctx.chat.say(jobId, 'note', `Could not copy the final files: ${(err as Error).message}`);
+      }
+      ctx.emit(jobId, 'finished', 'The final cut is ready.');
+    } catch (err) {
+      const aborted = signal.aborted || (err instanceof PortError && err.code === 'ABORTED');
+      const message = aborted ? 'The final cut was cancelled.' : err instanceof FinalCutError ? err.message : `The final cut failed: ${ctx.redactor.redact((err as Error).message).slice(0, 400)}`;
+      const s = await ctx.store.get(jobId);
+      if (s.status === 'rendering') await ctx.store.transition(jobId, 'scenes_review', 'orchestrator', aborted ? undefined : { error: message });
+      ctx.emit(jobId, aborted ? 'state' : 'error', message);
+    } finally {
+      await ctx.store.releaseOwner(jobId).catch(() => undefined);
+    }
+  }
+}

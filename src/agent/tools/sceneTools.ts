@@ -1,0 +1,66 @@
+// capture_scene, synthesize_scene, write_scene. The tools check the input and hand the work to the
+// orchestrator through SceneHooks: the orchestrator owns the build folder, the ports and the status.
+import type { ToolEnv } from './env';
+import { MAX_SCENE_BYTES } from '../sceneScan';
+import { ToolError, type ToolContext, type ToolDef } from '../toolRegistry';
+
+function sceneOf(input: Record<string, unknown>, ctx: ToolContext): string {
+  const id = typeof input.sceneId === 'string' && input.sceneId ? input.sceneId : ctx.sceneId;
+  if (!id) throw new ToolError('sceneId: is required');
+  if (ctx.sceneId && id !== ctx.sceneId) throw new ToolError(`sceneId: this run works on scene ${ctx.sceneId}, not ${id}`);
+  return id;
+}
+
+function hooks(env: ToolEnv): NonNullable<ToolEnv['scene']> {
+  if (!env.scene) throw new ToolError('This tool is not available right now.');
+  return env.scene;
+}
+
+export function captureSceneTool(env: ToolEnv): ToolDef {
+  return {
+    name: 'capture_scene',
+    description: 'Records one `record` scene from the running app with the steps in the storyboard. Returns the result or the reason it failed.',
+    inputSchema: { type: 'object', properties: { sceneId: { type: 'string' } }, additionalProperties: false },
+    roles: ['capture'],
+    statuses: ['building'],
+    handler: (input, ctx) => hooks(env).capture(ctx.jobId, sceneOf(input, ctx), ctx.signal)
+  };
+}
+
+export function synthesizeSceneTool(env: ToolEnv): ToolDef {
+  return {
+    name: 'synthesize_scene',
+    description: 'Makes the narration audio and caption cues for one scene from the text. Empty text means a silent scene. Returns audioSeconds, provider and silent.',
+    inputSchema: {
+      type: 'object',
+      properties: { text: { type: 'string', maxLength: 5000 }, sceneId: { type: 'string' } },
+      required: ['text'],
+      additionalProperties: false
+    },
+    roles: ['voiceover'],
+    statuses: ['building'],
+    handler: (input, ctx) => hooks(env).synthesize(ctx.jobId, sceneOf(input, ctx), env.redactor.redact(String(input.text)), ctx.signal)
+  };
+}
+
+export function writeSceneTool(env: ToolEnv): ToolDef {
+  return {
+    name: 'write_scene',
+    description:
+      'Saves the full Scene.tsx for one scene and type-checks it at once. Returns ok, or the errors (file, line, message) and fixesLeft. Always send the whole corrected file.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        sceneTsx: { type: 'string', minLength: 1, maxLength: MAX_SCENE_BYTES },
+        data: { type: 'object' },
+        sceneId: { type: 'string' }
+      },
+      required: ['sceneTsx'],
+      additionalProperties: false
+    },
+    roles: ['scene-builder'],
+    statuses: ['building'],
+    handler: (input, ctx) =>
+      hooks(env).writeScene(ctx.jobId, sceneOf(input, ctx), String(input.sceneTsx), (input.data as Record<string, unknown> | undefined) ?? undefined, ctx.signal)
+  };
+}

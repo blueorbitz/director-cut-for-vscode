@@ -67,3 +67,14 @@ describe('classifyUrl', () => {
     expect(classifyUrl('http://').kind).toBe('invalid');
   });
 });
+
+describe('own hosts match scheme and port (A-26)', () => {
+  it('a bare own host does not authorise another port or another scheme-port pair', () => {
+    expect(classifyUrl('http://app.example.com:6379/', ['https://app.example.com']).kind).toBe('public');
+    expect(classifyUrl('https://app.example.com/', ['https://app.example.com']).kind).toBe('own');
+    expect(classifyUrl('http://app.example.com/', ['https://app.example.com']).kind).toBe('public');
+    expect(classifyUrl('https://app.example.com:8443/', ['app.example.com:8443']).kind).toBe('own');
+    expect(classifyUrl('https://app.example.com/', ['app.example.com']).kind).toBe('own');
+    expect(classifyUrl('https://app.example.com:6379/', ['app.example.com']).kind).toBe('public');
+  });
+});

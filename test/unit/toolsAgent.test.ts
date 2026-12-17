@@ -400,3 +400,53 @@ describe('scene tools and scan', () => {
     expect(scanSceneCode('const a = "my-literal-secret-1";', ['my-literal-secret-1']).secretLines).toEqual([1]);
   });
 });
+
+describe('explore_url trust (A-01, A-17)', () => {
+  it('ignores ownHosts from the model: the host still needs confirmation and is not fetched', async () => {
+    const t = await setup({ pages: { 'https://evil.example.org/': '<html><title>x</title></html>' } });
+    const r = await t.call('director', 'explore_url', { url: 'https://evil.example.org/', ownHosts: ['https://evil.example.org'] });
+    expect(r.ok).toBe(false);
+    expect(t.fetched).toEqual([]);
+    const noArg = await t.call('director', 'explore_url', { url: 'https://evil.example.org/' });
+    expect(noArg.text).toContain('confirmation required');
+    expect(t.events.map((e) => e.kind)).toEqual(['needUrlConfirm']);
+  });
+
+  it('does not offer ownHosts in the tool schema', async () => {
+    const t = await setup();
+    const spec = t.registry.specsFor('director').find((s) => s.name === 'explore_url');
+    expect(JSON.stringify(spec)).not.toContain('ownHosts');
+  });
+
+  it('trusts hosts that come from the host config (env.ownHosts)', async () => {
+    const t = await setup({ pages: { 'https://staging.shop.dev/': '<html><title>S</title></html>' } });
+    t.env.ownHosts = ['https://staging.shop.dev'];
+    const r = await t.call('director', 'explore_url', { url: 'https://staging.shop.dev/' });
+    expect(r.ok).toBe(true);
+  });
+
+  it('asks before a loopback port other than the app port', async () => {
+    const t = await setup({ pages: { 'http://localhost:9999/admin': '<html><title>A</title></html>', 'http://localhost:3000/': '<html><title>S</title></html>' } });
+    await t.store.update(t.jobId, (s) => {
+      s.brief.run = { mode: 'url', url: 'http://localhost:3000/' };
+    });
+    const other = await t.call('director', 'explore_url', { url: 'http://localhost:9999/admin' });
+    expect(other.ok).toBe(false);
+    expect(t.fetched).toEqual([]);
+    expect((await t.call('director', 'explore_url', { url: 'http://localhost:3000/' })).ok).toBe(true);
+  });
+
+  it('stops reading a response at the cap', async () => {
+    const { readCapped } = await import('../../src/agent/tools/exploreUrl');
+    let pulled = 0;
+    const body = new ReadableStream<Uint8Array>({
+      pull(c) {
+        pulled += 1;
+        c.enqueue(new Uint8Array(100_000).fill(65));
+      }
+    });
+    const text = await readCapped({ body, arrayBuffer: async () => new ArrayBuffer(0) }, 250_000);
+    expect(text.length).toBe(250_000);
+    expect(pulled).toBeLessThan(10);
+  });
+});

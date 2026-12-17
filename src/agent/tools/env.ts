@@ -49,6 +49,8 @@ export interface ToolEnv {
   fetcher: Fetcher;
   /** Absolute folders the file tools must never read (auth state, runtime). */
   denyDirs: string[];
+  /** Hosts the user's own config says are the app under test (config.run.url). Trusted. Never filled from a model. */
+  ownHosts?: string[];
   /** Set by the orchestrator. Without it the scene tools are not registered. */
   scene?: SceneHooks;
 }

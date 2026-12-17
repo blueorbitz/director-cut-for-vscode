@@ -197,6 +197,23 @@ export function buildSummary(startUrl: string, pages: PageSummary[], skipped: Ar
   };
 }
 
+/** Reads at most max bytes of a response body and cancels the rest of the download. */
+export async function readCapped(res: { body: ReadableStream<Uint8Array> | null; arrayBuffer(): Promise<ArrayBuffer> }, max: number): Promise<string> {
+  if (!res.body) return Buffer.from(await res.arrayBuffer()).subarray(0, max).toString('utf8');
+  const reader = res.body.getReader();
+  const chunks: Buffer[] = [];
+  let total = 0;
+  while (total < max) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    const buf = Buffer.from(value);
+    chunks.push(buf.length > max - total ? buf.subarray(0, max - total) : buf);
+    total += buf.length;
+  }
+  await reader.cancel().catch(() => undefined);
+  return Buffer.concat(chunks).subarray(0, max).toString('utf8');
+}
+
 /** The real fetcher: global fetch, redirects checked one hop at a time, body capped. */
 export const defaultFetcher: Fetcher = async (url: string, opts: FetchOptions): Promise<FetchResult> => {
   let current = url;
@@ -213,8 +230,7 @@ export const defaultFetcher: Fetcher = async (url: string, opts: FetchOptions): 
       continue;
     }
     const contentType = res.headers.get('content-type') ?? '';
-    const buf = Buffer.from(await res.arrayBuffer()).subarray(0, MAX_BODY_BYTES);
-    return { status: res.status, finalUrl: current, contentType, body: buf.toString('utf8') };
+    return { status: res.status, finalUrl: current, contentType, body: await readCapped(res, MAX_BODY_BYTES) };
   }
   throw new Error('too many redirects');
 };
@@ -266,10 +282,21 @@ export async function explore(startUrl: string, maxPages: number, deps: ExploreD
   return buildSummary(startUrl, pages, skipped, maxPages, deps.now());
 }
 
-function ownHostsOf(input: Record<string, unknown>, runUrl?: string): string[] {
-  const hosts = Array.isArray(input.ownHosts) ? input.ownHosts.filter((h): h is string => typeof h === 'string') : [];
+/** Own hosts come only from trusted places: the job's run settings and the host's config. Never from a tool argument. */
+function ownHostsOf(env: Pick<ToolEnv, 'ownHosts'>, runUrl?: string): string[] {
+  const hosts = [...(env.ownHosts ?? [])];
   if (runUrl) hosts.push(runUrl);
   return hosts;
+}
+
+/** Port of a URL with the scheme default filled in. */
+function portOf(url: string): string {
+  try {
+    const u = new URL(url);
+    return u.port || (u.protocol === 'https:' ? '443' : '80');
+  } catch {
+    return '';
+  }
 }
 
 export function exploreUrlTool(env: ToolEnv, now: () => string = () => new Date().toISOString()): ToolDef {
@@ -281,8 +308,7 @@ export function exploreUrlTool(env: ToolEnv, now: () => string = () => new Date(
       type: 'object',
       properties: {
         url: { type: 'string', minLength: 1 },
-        maxPages: { type: 'integer', minimum: 1, maximum: 10 },
-        ownHosts: { type: 'array', items: { type: 'string' }, maxItems: 10 }
+        maxPages: { type: 'integer', minimum: 1, maximum: 10 }
       },
       required: ['url'],
       additionalProperties: false
@@ -291,7 +317,8 @@ export function exploreUrlTool(env: ToolEnv, now: () => string = () => new Date(
     async handler(input, ctx) {
       const url = String(input.url).trim();
       const state = await env.store.get(ctx.jobId);
-      const own = ownHostsOf(input, state.brief.run?.url);
+      const own = ownHostsOf(env, state.brief.run?.url);
+      const runPort = state.brief.run?.url ? portOf(state.brief.run.url) : '';
       const cls = classifyUrl(url, own);
       if (cls.kind === 'unsupported') throw new ToolError(`url: only http and https URLs can be explored, not ${url.split(':')[0]}:`);
       if (cls.kind === 'invalid') throw new ToolError(`url: ${url} is not a valid URL`);
@@ -299,6 +326,8 @@ export function exploreUrlTool(env: ToolEnv, now: () => string = () => new Date(
       const allowed = (u: string): boolean => {
         const c = classifyUrl(u, own);
         if (c.kind === 'unsupported' || c.kind === 'invalid') return false;
+        // A loopback address on a port other than the app's own is another local service: ask first.
+        if (c.kind === 'local' && runPort && portOf(u) !== runPort) return allowedHosts.has(c.host);
         return !c.needsConfirmation || allowedHosts.has(c.host);
       };
       if (!allowed(url)) {

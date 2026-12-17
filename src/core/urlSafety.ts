@@ -58,6 +58,43 @@ function isPrivateHost(host: string): boolean {
   return a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) || (a === 169 && b === 254) || a === 0 || (a === 100 && b >= 64 && b <= 127);
 }
 
+interface Origin {
+  scheme?: string;
+  host: string;
+  port?: string;
+}
+
+function parseOrigin(url: string): Origin | undefined {
+  const raw = (url || '').trim();
+  const explicit = /^([a-z][a-z0-9+.-]*):\/\//i.exec(raw)?.[1]?.toLowerCase();
+  try {
+    const u = new URL(explicit ? raw : `http://${raw}`);
+    const host = u.hostname.replace(/^\[|\]$/g, '').replace(/\.$/, '').toLowerCase();
+    if (!host) return undefined;
+    return { ...(explicit ? { scheme: explicit } : {}), host, ...(u.port ? { port: u.port } : {}) };
+  } catch {
+    return undefined;
+  }
+}
+
+const defaultPort = (scheme: string): string => (scheme === 'https' ? '443' : '80');
+
+/** An own-host entry matches on host AND port (and scheme when it names one). pp.test does not authorise pp.test:6379. */
+function isOwn(candidate: string, host: string, ownHosts: Iterable<string>): boolean {
+  const c = parseOrigin(candidate);
+  if (!c) return false;
+  const cScheme = c.scheme ?? 'http';
+  const cPort = c.port ?? defaultPort(cScheme);
+  for (const entry of ownHosts) {
+    const o = parseOrigin(entry);
+    if (!o || o.host !== host) continue;
+    if (o.scheme && o.scheme !== cScheme) continue;
+    if ((o.port ?? defaultPort(o.scheme ?? cScheme)) !== cPort) continue;
+    return true;
+  }
+  return false;
+}
+
 /**
  * Classifies a URL. Loopback and the user's own hosts need no confirmation.
  * Everything else (private networks included) does.
@@ -73,8 +110,7 @@ export function classifyUrl(url: string, ownHosts: Iterable<string> = []): UrlCl
   const host = hostOf(raw);
   if (!host) return { kind: 'invalid', host: '', needsConfirmation: true };
   if (isLoopbackHost(host)) return { kind: 'local', host, needsConfirmation: false };
-  const own = new Set([...ownHosts].map((h) => hostOf(h)).filter(Boolean));
-  if (own.has(host)) return { kind: 'own', host, needsConfirmation: false };
+  if (isOwn(raw, host, ownHosts)) return { kind: 'own', host, needsConfirmation: false };
   if (isPrivateHost(host)) return { kind: 'private', host, needsConfirmation: true };
   return { kind: 'public', host, needsConfirmation: true };
 }

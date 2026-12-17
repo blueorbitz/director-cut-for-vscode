@@ -12,7 +12,7 @@ import { buildStack } from '../../src/ui/composition';
 import { outsidePathLines, refreshGitignores, ROOT_BLOCK_END, ROOT_BLOCK_START, withAuthIgnored, writeRootGitignore } from '../../src/ui/rootGitignore';
 import { parseRoleOverrides } from '../../src/ui/roleOverrides';
 import { pickTaskByLabel } from '../../src/ui/taskPick';
-import { isEnvFileName, loadStoredApiKeys, loadWorkspaceSecrets } from '../../src/ui/workspaceSecrets';
+import { isEnvFileName, loadStoredApiKeys, loadWorkspaceSecrets, refreshSecrets } from '../../src/ui/workspaceSecrets';
 import { FakeJobService } from '../helpers/fakeJobService';
 import { FakeModelClient } from '../helpers/fakeModel';
 import { FakePorts } from '../helpers/fakePorts';
@@ -180,6 +180,19 @@ describe('secrets loaded at start-up (A-11)', () => {
     expect(['.env', '.env.local', '.env.staging'].every(isEnvFileName)).toBe(true);
     expect(['.env.example', '.env.sample', 'env', '.envrc', '.environment'].some(isEnvFileName)).toBe(false);
     expect(await loadWorkspaceSecrets(path.join(root, 'missing'))).toEqual([]);
+  });
+
+  it('refreshSecrets masks nested .env values and both stored keys, and picks up a changed file (A-11)', async () => {
+    const root = makeTempDir('dc-refresh-');
+    await fsp.mkdir(path.join(root, 'api'));
+    await fsp.writeFile(path.join(root, 'api', '.env'), 'TOKEN=first-secret-value-1\n');
+    const redactor = new Redactor();
+    const secrets = memorySecrets({ openai: 'sk-openai-key-123456', elevenlabs: 'eleven-key-7890123' });
+    await refreshSecrets({ root, redactor, secrets, trusted: true });
+    for (const v of ['first-secret-value-1', 'sk-openai-key-123456', 'eleven-key-7890123']) expect(redactor.redact(`x ${v} y`)).not.toContain(v);
+    await fsp.writeFile(path.join(root, 'api', '.env'), 'TOKEN=second-secret-value-2\n');
+    await refreshSecrets({ root, redactor, secrets, trusted: false });
+    expect(redactor.redact('x second-secret-value-2 y')).not.toContain('second-secret-value-2');
   });
 
   it('a secret store that throws costs a warning, not the other key', async () => {

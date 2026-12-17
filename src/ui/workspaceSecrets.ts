@@ -1,35 +1,15 @@
-// Literal secrets worth masking everywhere (R20): values from the workspace's .env files and the API keys stored by
-// "Set API Key". No `vscode` import, so it is unit tested.
-// FIXSEC adds `harvestWorkspaceSecrets` to src/core/redact.ts. Until it is merged this wraps the existing
-// `harvestEnvSecrets`; switch `loadWorkspaceSecrets` to call it and keep the file listing here.
-import { promises as fsp } from 'node:fs';
-import path from 'node:path';
+// Literal secrets worth masking everywhere (R20): values from the workspace's .env files (core harvestWorkspaceSecrets)
+// and the API keys stored by "Set API Key". No `vscode` import, so it is unit tested.
 import type { Logger, SecretStore } from '../core/ports';
-import { harvestEnvSecrets } from '../core/redact';
+import type { Redactor } from '../core/redact';
+import { harvestWorkspaceSecrets } from '../core/workspaceSecrets';
 import { SECRET_KEYS } from './apiKeys';
 
-/** `.env`, `.env.local`, `.env.production` ... but not the committed templates (`.env.example`, `.env.sample`). */
-export function isEnvFileName(name: string): boolean {
-  return /^\.env(\.[A-Za-z0-9_-]+)*$/.test(name) && !/\.(example|sample|template|dist|defaults)$/i.test(name);
-}
+export { isEnvFileName } from '../core/workspaceSecrets';
 
-/** Values from every .env file at the workspace root. Missing or unreadable files are skipped. */
-export async function loadWorkspaceSecrets(root: string): Promise<string[]> {
-  let names: string[];
-  try {
-    names = (await fsp.readdir(root)).filter(isEnvFileName).sort();
-  } catch {
-    return [];
-  }
-  const out: string[] = [];
-  for (const name of names) {
-    try {
-      out.push(...harvestEnvSecrets(await fsp.readFile(path.join(root, name), 'utf8')));
-    } catch {
-      continue;
-    }
-  }
-  return out;
+/** Values from every .env-style file in the workspace (depth limited). Missing or unreadable files are skipped. */
+export function loadWorkspaceSecrets(root: string, skipDirs?: Iterable<string>): Promise<string[]> {
+  return harvestWorkspaceSecrets(root, skipDirs ? { skipDirs } : {});
 }
 
 /** The OpenAI and ElevenLabs keys saved with "Set API Key", so they are masked after a reload too (A-11). */
@@ -44,4 +24,14 @@ export async function loadStoredApiKeys(secrets: SecretStore, log?: Logger): Pro
     }
   }
   return out;
+}
+
+/**
+ * Masks the .env values and, in a trusted workspace, the stored API keys. Run at activation and again whenever a
+ * .env file or a stored key changes. Returns the values (also handed to the job service).
+ */
+export async function refreshSecrets(opts: { root: string; redactor: Redactor; secrets: SecretStore; trusted: boolean; log?: Logger; skipDirs?: Iterable<string> }): Promise<string[]> {
+  const values = [...(await loadWorkspaceSecrets(opts.root, opts.skipDirs)), ...(opts.trusted ? await loadStoredApiKeys(opts.secrets, opts.log) : [])];
+  opts.redactor.addLiterals(values);
+  return values;
 }

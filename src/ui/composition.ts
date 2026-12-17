@@ -15,7 +15,7 @@ import type { ModelRef, Role } from '../agent/modelPicker';
 import type { InfraOptions } from '../infra';
 import { refreshGitignores } from './rootGitignore';
 import { guardService, type Blocked } from './serviceGuard';
-import { loadStoredApiKeys, loadWorkspaceSecrets } from './workspaceSecrets';
+import { refreshSecrets } from './workspaceSecrets';
 
 export interface Factories {
   createInfra(opts: InfraOptions): Ports;
@@ -73,8 +73,7 @@ export async function buildStack(input: StackInput): Promise<Stack> {
     await refreshGitignores({ workspaceRoot, dataRoot, authStatePath, runtimeRoot, config, warn: (m) => input.log.warn(m) });
   }
   // Masked everywhere (R20, A-11): .env values, and the stored OpenAI and ElevenLabs keys (read only in a trusted workspace).
-  const secrets = [...(await loadWorkspaceSecrets(workspaceRoot)), ...(trusted ? await loadStoredApiKeys(input.secrets, input.log) : [])];
-  input.redactor.addLiterals(secrets);
+  const secrets = await refreshSecrets({ root: workspaceRoot, redactor: input.redactor, secrets: input.secrets, trusted, log: input.log });
 
   const store = new JobStore({ dataRoot });
   const tools = input.tools ?? {};

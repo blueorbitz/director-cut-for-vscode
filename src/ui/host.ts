@@ -30,6 +30,7 @@ import { pickWorkspaceFolder, forgetWorkspaceFolder } from './workspaceFolder';
 import { TypeDiagnostics } from './typeDiagnostics';
 import { suggestYamlExtension } from './yamlHint';
 import { roleOverridesReader } from './roleOverrides';
+import { refreshSecrets } from './workspaceSecrets';
 
 /** Settings that are read when the stack starts. The role overrides and the log level are read on every use. */
 const RESTART_SETTINGS = ['directorsCut.ffmpegPath', 'directorsCut.ffprobePath', 'directorsCut.voice.piperPath'];
@@ -231,6 +232,20 @@ export async function activateHost(context: vscode.ExtensionContext, factories: 
     return { ...(ffmpegPath ? { ffmpegPath } : {}), ...(piperPath ? { piperPath } : {}) };
   };
 
+  /** Re-masks .env values and stored keys when a .env file or a stored key changes. */
+  const watchSecrets = (folder: vscode.WorkspaceFolder): vscode.Disposable[] => {
+    let timer: NodeJS.Timeout | undefined;
+    const run = (): void => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        refreshSecrets({ root: folder.uri.fsPath, redactor, secrets: secretStore(context.secrets), trusted: isTrusted(), log }).catch((err: unknown) =>
+          log.warn(`Could not refresh the masked secrets: ${err instanceof Error ? err.message : String(err)}`)
+        );
+      }, 200);
+    };
+    const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(folder, '**/*.env*'));
+    return [watcher, watcher.onDidChange(run), watcher.onDidCreate(run), watcher.onDidDelete(run), context.secrets.onDidChange(run), { dispose: () => clearTimeout(timer) }];
+  };
   /** Serialises start-ups so two config saves in a row cannot build two stacks. */
   const restartStack = (): Promise<void> => (running = running.then(start, start));
 
@@ -261,6 +276,8 @@ export async function activateHost(context: vscode.ExtensionContext, factories: 
           void deferred.request();
         }),
         vscode.workspace.onDidGrantWorkspaceTrust(() => void deferred.request()),
+        // New .env values and newly stored API keys are masked at once, without a restart (A-11).
+        ...watchSecrets(folder),
         // Tool paths are read when the stack starts, so a change restarts it, once the running job is done (D-6, D-7).
         vscode.workspace.onDidChangeConfiguration((e) => {
           if (RESTART_SETTINGS.some((k) => e.affectsConfiguration(k))) void deferred.request();

@@ -66,3 +66,14 @@ describe('jsonl', () => {
     expect(await pathExists(f)).toBe(true);
   });
 });
+
+describe('appendJsonl after a torn line (C-6)', () => {
+  it('starts a new line so the next record survives', async () => {
+    const dir = makeTempDir();
+    const f = path.join(dir, 'chat.jsonl');
+    await appendJsonl(f, { id: 'one' });
+    await fsp.appendFile(f, '{"id":"tor', 'utf8'); // crash mid-write
+    await appendJsonl(f, { id: 'after' });
+    expect(await readJsonl(f)).toEqual([{ id: 'one' }, { id: 'after' }]);
+  });
+});

@@ -79,10 +79,30 @@ export async function pathExists(p: string): Promise<boolean> {
   }
 }
 
+async function endsWithoutNewline(file: string): Promise<boolean> {
+  let fh;
+  try {
+    fh = await fsp.open(file, 'r');
+  } catch {
+    return false;
+  }
+  try {
+    const { size } = await fh.stat();
+    if (size === 0) return false;
+    const buf = Buffer.alloc(1);
+    await fh.read(buf, 0, 1, size - 1);
+    return buf[0] !== 0x0a;
+  } finally {
+    await fh.close();
+  }
+}
+
 /** Appends one JSON object as a line. Lines are short, so one append is effectively atomic. */
 export async function appendJsonl(file: string, value: unknown): Promise<void> {
   await fsp.mkdir(path.dirname(file), { recursive: true });
-  await fsp.appendFile(file, JSON.stringify(value) + '\n', 'utf8');
+  // After a crash the last line may be torn. Start on a fresh line so the new record is not glued to it.
+  const prefix = (await endsWithoutNewline(file)) ? '\n' : '';
+  await fsp.appendFile(file, prefix + JSON.stringify(value) + '\n', 'utf8');
 }
 
 /** Reads a JSON-lines file. A damaged or partial line is skipped. */

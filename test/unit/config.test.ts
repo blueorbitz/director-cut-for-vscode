@@ -3,7 +3,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { authStatePathOf, configJsonSchema, dataRootOf, defaultConfig, defaultLoaded, parseConfigText, runtimeRootOf, starterConfigYaml } from '../../src/core/config';
-import { applyBlock, BLOCK_END, BLOCK_START, renderBlock, writeDataGitignore } from '../../src/core/gitignore';
+import { applyBlock, BLOCK_END, BLOCK_START, outsideDataIgnoreLines, renderBlock, writeDataGitignore, writeRootGitignore } from '../../src/core/gitignore';
 import { makeTempDir } from '../helpers/tmp';
 
 const ROOT = path.resolve('/work/shop');
@@ -126,7 +126,7 @@ describe('.gitignore block', () => {
     const second = applyBlock(edited, renderBlock(cfg));
     expect(second).toContain('extra/');
     expect(second).toContain('jobs/');
-    expect(second).not.toContain('auth/');
+    expect(second).toContain('auth/'); // the sign-in session is always ignored (R6.5)
     expect(second.match(/>>> director-cut/g)).toHaveLength(1);
   });
 
@@ -167,5 +167,30 @@ describe('dangerous paths (A-04, A-05, A-20)', () => {
     const r = parseConfigText('defaults:\n  look: staged\n', ROOT);
     expect(r.hasErrors).toBe(false);
     expect(r.config.defaults.look).toBe('faux');
+  });
+});
+describe('git ignore keeps the sign-in session out (A-09)', () => {
+  it('always ignores auth/ and runtime/, even when git.ignore leaves auth out', () => {
+    const cfg = parseConfigText('git:\n  ignore: [media]\n', ROOT).config;
+    const block = renderBlock(cfg);
+    expect(block).toContain('\nauth/\n');
+    expect(block).toContain('\nruntime/\n');
+  });
+
+  it('lists a custom auth file and runtime folder that sit outside the data folder', () => {
+    const cfg = parseConfigText('auth:\n  storage: secrets/state.json\nruntime:\n  folder: tools/rt\n', ROOT).config;
+    expect(outsideDataIgnoreLines(cfg, ROOT)).toEqual(['/secrets/state.json', '/tools/rt/']);
+    expect(outsideDataIgnoreLines(defaultConfig(), ROOT)).toEqual([]);
+  });
+
+  it('writes the project .gitignore block once and leaves other lines alone', async () => {
+    const dir = makeTempDir();
+    writeFileSync(path.join(dir, '.gitignore'), 'node_modules/\n');
+    expect(await writeRootGitignore(dir, ['/secrets/state.json'])).toBe(true);
+    expect(await writeRootGitignore(dir, ['/secrets/state.json'])).toBe(false);
+    const text = readFileSync(path.join(dir, '.gitignore'), 'utf8');
+    expect(text).toContain('node_modules/');
+    expect(text).toContain('/secrets/state.json');
+    expect(await writeRootGitignore(dir, [])).toBe(false);
   });
 });

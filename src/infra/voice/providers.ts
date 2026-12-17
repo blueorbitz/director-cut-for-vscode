@@ -74,11 +74,19 @@ export class PiperProvider implements VoiceProvider {
 
 type Fetch = typeof fetch;
 
-async function post(fetchFn: Fetch, url: string, init: RequestInit, key: string, what: string): Promise<Buffer> {
+/** A stalled cloud request ends after this long. The run's own signal still cancels it sooner. */
+export const CLOUD_TIMEOUT_MS = 60_000;
+
+async function post(fetchFn: Fetch, url: string, init: RequestInit, key: string, what: string, timeoutMs = CLOUD_TIMEOUT_MS): Promise<Buffer> {
   let res: Response;
+  const timeout = AbortSignal.timeout(timeoutMs);
+  const userSignal = init.signal ?? undefined;
+  const signal = userSignal ? AbortSignal.any([userSignal, timeout]) : timeout;
+  const timedOut = (): boolean => timeout.aborted && !userSignal?.aborted;
   try {
-    res = await fetchFn(url, { ...init, method: 'POST' });
+    res = await fetchFn(url, { ...init, signal, method: 'POST' });
   } catch (err) {
+    if (timedOut()) throw new PortError('VOICE_FAILED', `${what} did not answer within ${Math.round(timeoutMs / 1000)} seconds.`);
     if (init.signal?.aborted) throw aborted();
     // Never include the key: only the error type and a redacted message.
     throw new PortError('VOICE_FAILED', `${what} request failed: ${redact(err instanceof Error ? err.message : String(err), [key])}`);
@@ -91,6 +99,7 @@ async function post(fetchFn: Fetch, url: string, init: RequestInit, key: string,
   try {
     return Buffer.from(await res.arrayBuffer());
   } catch (err) {
+    if (timedOut()) throw new PortError('VOICE_FAILED', `${what} stopped sending audio within ${Math.round(timeoutMs / 1000)} seconds.`);
     if (init.signal?.aborted) throw aborted();
     throw new PortError('VOICE_FAILED', `${what} response could not be read: ${err instanceof Error ? err.message : String(err)}`);
   }
@@ -102,6 +111,7 @@ export interface OpenAiOptions {
   voice: string;
   model: string;
   baseUrl?: string;
+  timeoutMs?: number;
 }
 
 export class OpenAiTts implements VoiceProvider {
@@ -120,7 +130,8 @@ export class OpenAiTts implements VoiceProvider {
         signal: req.signal
       },
       key,
-      'OpenAI voice'
+      'OpenAI voice',
+      this.o.timeoutMs
     );
     const durationSeconds = wavDuration(wav);
     await writeOut(req.outWav, wav);
@@ -133,6 +144,7 @@ export interface ElevenLabsOptions {
   fetch?: Fetch;
   voiceId: string;
   baseUrl?: string;
+  timeoutMs?: number;
 }
 
 const ELEVEN_RATE = 22050;
@@ -155,7 +167,8 @@ export class ElevenLabsTts implements VoiceProvider {
         signal: req.signal
       },
       key,
-      'ElevenLabs voice'
+      'ElevenLabs voice',
+      this.o.timeoutMs
     );
     if (pcm.length === 0) throw new PortError('VOICE_FAILED', 'ElevenLabs returned no audio.');
     const wav = pcmToWav(pcm, ELEVEN_RATE);

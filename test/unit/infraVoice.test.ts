@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import type { SecretStore } from '../../src/core/ports';
+import type { PortError, SecretStore } from '../../src/core/ports';
 import { ProcessRunner } from '../../src/infra/processRunner';
 import { ElevenLabsTts, NoVoice, OpenAiTts, PiperProvider, VoiceRouter } from '../../src/infra/voice/providers';
 import { estimateDuration, pcmToWav, wavDuration } from '../../src/infra/voice/wav';
@@ -153,3 +153,16 @@ describe('VoiceRouter', () => {
   });
 });
 
+
+describe('cloud voice timeout (C-17)', () => {
+  const KEY = 'sk-test-0123456789abcdefghij';
+  it('gives up on a stalled request with a readable error, without the key', async () => {
+    const fetchFn = ((_u: string, init: RequestInit) =>
+      new Promise((_r, rej) => init.signal?.addEventListener('abort', () => rej(new Error('aborted'))))) as unknown as typeof fetch;
+    const tts = new OpenAiTts({ secrets: secrets({ openai: KEY }), fetch: fetchFn, voice: 'a', model: 'm', timeoutMs: 30 });
+    const err = (await tts.synthesize({ provider: 'openai', text: 'hi', outWav: path.join(makeTempDir(), 'o.wav'), signal: new AbortController().signal }).catch((e: unknown) => e)) as PortError;
+    expect(err.code).toBe('VOICE_FAILED');
+    expect(err.message).toContain('did not answer');
+    expect(err.message).not.toContain(KEY);
+  });
+});

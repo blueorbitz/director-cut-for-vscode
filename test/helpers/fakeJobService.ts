@@ -1,4 +1,5 @@
 // Scriptable in-memory JobServiceApi for UI tests. Records every call in `calls`.
+import { readFileSync, writeFileSync } from 'node:fs';
 import type { ChatModel } from '../../src/agent/modelClient';
 import type {
   ChatTurnOptions,
@@ -7,6 +8,7 @@ import type {
   JobServiceApi,
   JobSummary,
   SceneTypeIssue,
+  StoryboardSyncResult,
   UriMapper
 } from '../../src/app/jobServiceApi';
 import type { Brief, JobStatus, Scene } from '../../src/core/schemas';
@@ -213,6 +215,30 @@ export class FakeJobService implements JobServiceApi {
     this.rec('saveStoryboard', id, scenes);
     this.set(id, { scenes }, 'storyboard');
     return Promise.resolve();
+  }
+  /** Like the real service: a storyboard.json that differs from the job becomes the next version and the file is rewritten. */
+  syncStoryboardFile(id: string): Promise<StoryboardSyncResult> {
+    this.rec('syncStoryboardFile', id);
+    const j = this.job(id);
+    const file = `${this.root}/${id}/storyboard.json`;
+    let raw: { version?: number; scenes?: Scene[] };
+    try {
+      raw = JSON.parse(readFileSync(file, 'utf8')) as { version?: number; scenes?: Scene[] };
+    } catch (err) {
+      return Promise.resolve({ result: 'invalid', message: (err as Error).message });
+    }
+    if (!Array.isArray(raw.scenes)) return Promise.resolve({ result: 'invalid', message: 'scenes is missing' });
+    const mirror = (): void => writeFileSync(file, JSON.stringify({ version: j.storyboardVersion, by: 'user', at: '2026-01-02T00:00:00.000Z', summary: 'sync', scenes: j.scenes }, null, 2) + '\n');
+    if (JSON.stringify(raw.scenes) === JSON.stringify(j.scenes)) {
+      if (raw.version === j.storyboardVersion) return Promise.resolve({ result: 'unchanged' });
+      mirror();
+      return Promise.resolve({ result: 'restored' });
+    }
+    j.scenes = raw.scenes;
+    j.storyboardVersion += 1;
+    mirror();
+    this.emit({ jobId: id, kind: 'storyboard' });
+    return Promise.resolve({ result: 'saved' });
   }
   askAi(id: string, text: string, sceneId?: string): Promise<void> {
     this.rec('askAi', id, text, sceneId);

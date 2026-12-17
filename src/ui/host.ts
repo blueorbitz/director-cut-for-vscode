@@ -20,6 +20,7 @@ import { ModelState } from './modelState';
 import { SetupView } from './setupView';
 import { StatusBar } from './statusBar';
 import { STORYBOARD_EDITOR_TYPE, StoryboardEditorProvider } from './storyboardEditor';
+import { StoryboardSync } from './storyboardSync';
 import { SwitchableService, unavailableService } from './switchableService';
 import { isTrusted } from './trust';
 import { pickWorkspaceFolder, forgetWorkspaceFolder } from './workspaceFolder';
@@ -41,6 +42,10 @@ export interface TestApi {
   dumpWebview(jobId: string, where?: 'panel' | 'storyboard'): Promise<WebviewDump>;
   /** Routes a message as if the job panel's webview had posted it. Resolves true when it was accepted. */
   viewMessage(jobId: string, raw: unknown): Promise<boolean>;
+  /** Routes a message as if the storyboard editor's webview had posted it. Resolves true when it was accepted. */
+  editorMessage(jobId: string, raw: unknown): Promise<boolean>;
+  /** Syncs a job's storyboard.json with the store now (what a save or a file change triggers). */
+  syncStoryboard(jobId: string): Promise<unknown>;
   /** Sends the current state to an open job panel now. */
   pushPanelState(jobId: string): Promise<void>;
   /** Expands a job in the Jobs view (for screenshots). */
@@ -82,7 +87,8 @@ export async function activateHost(context: vscode.ExtensionContext, factories: 
   const panels = new JobPanels(panelDeps);
   const tree = new JobsTree(switchable);
   const statusBar = new StatusBar(switchable, modelState);
-  const editor = new StoryboardEditorProvider(panelDeps);
+  const storyboardSync = new StoryboardSync(switchable, log, (level, text) => void (level === 'error' ? vscode.window.showErrorMessage(text) : vscode.window.showWarningMessage(text)));
+  const editor = new StoryboardEditorProvider(panelDeps, storyboardSync);
   const typeDiagnostics = new TypeDiagnostics(switchable, log);
   const setupView = new SetupView({
     setup: () => stack?.ports.setup,
@@ -98,6 +104,7 @@ export async function activateHost(context: vscode.ExtensionContext, factories: 
     switchable,
     tree,
     statusBar,
+    storyboardSync,
     editor,
     typeDiagnostics,
     panels,
@@ -242,6 +249,8 @@ export async function activateHost(context: vscode.ExtensionContext, factories: 
         return s ? s.dump() : Promise.reject(new Error(`No open ${where} for ${jobId}.`));
       },
       viewMessage: (jobId, raw) => panels.sessionOf(jobId)?.receive(raw) ?? Promise.resolve(false),
+      editorMessage: (jobId, raw) => editor.sessionOf(jobId)?.receive(raw) ?? Promise.resolve(false),
+      syncStoryboard: (jobId) => storyboardSync.syncNow(jobId, true),
       pushPanelState: async (jobId) => {
         await panels.sessionOf(jobId)?.pushState();
       },

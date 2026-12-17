@@ -96,7 +96,9 @@ export function reduce(state: AppState, action: Action): AppState {
         next.live = { text: `Job status: ${STATUS_LABEL[action.job.status]}`, n: state.live.n + 1 };
       }
       const sb = action.job.storyboard;
-      if (state.draft?.saving && sb && sb.version !== state.draft.base) next = { ...next, draft: null, crewChanged: false };
+      // A save has landed when the host holds a newer version, or (the storyboard editor, where the document is the
+      // truth) scenes equal to the draft. Keeping a saved draft would hide every later change, such as Undo (D-3).
+      if (state.draft?.saving && sb && (sb.version !== state.draft.base || sameScenes(toEditScenes(sb.scenes), state.draft.scenes))) next = { ...next, draft: null, crewChanged: false };
       else if (!state.draft) next = { ...next, crewChanged: false };
       return next;
     }

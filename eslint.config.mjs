@@ -31,6 +31,10 @@ export default tseslint.config(
     }
   },
   {
+    files: ['**/*.cjs'],
+    rules: { '@typescript-eslint/no-require-imports': 'off' }
+  },
+  {
     files: ['src/core/**/*.ts'],
     rules: layerRule([vscodeBan], [ban(['agent', 'app', 'infra', 'ui'])])
   },

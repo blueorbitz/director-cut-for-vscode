@@ -164,6 +164,25 @@ One commit per task, per your usual rule.
 | Remote/WSL/Codespaces | Extension runs on the workspace side; webview media via the resource server. Test in phase 7 |
 | Large Python port | Port core first, run the same fixtures on both sides to compare output |
 
-## 13. Open questions
+## 13. Decisions (from review, 2026-12-17)
 
-See the chat message that accompanies this plan. Answers get written into this file.
+| # | Decision |
+|---|---|
+| 1 | Runs inside VS Code. Chat uses the native Chat view through an `@director` chat participant, with the same job thread mirrored in the job panel. Models: whatever the Chat model picker offers. Copilot is not required for models: own-key and local models are added through VS Code's language model provider API (Manage Models), and the extension also registers its own provider for Anthropic, OpenAI, Azure, Bedrock, OpenRouter and Ollama so they appear in the same picker. |
+| 2 | TypeScript. Heavy work already runs in child processes (Remotion, Chromium, ffmpeg, piper), so Rust adds nothing. Revisit Rust only if profiling shows a hot spot, and then as a small native helper binary, not the extension. |
+| 3 | Per-job thread plus `@director`: yes, same experience. Source of truth for the transcript is `chat.jsonl` in the job folder. |
+| 4 | Jobs live in the project folder. |
+| 5 | Folder `.director-cut/`, configurable through `director-cut.yaml` at the project root (JSON-schema validated, completion in the editor). `.director-cut/.gitignore` is created, keeping config and storyboards and ignoring media and auth. |
+| 6 | Personal use first, then share with colleagues (VSIX file), Marketplace last. So: no Marketplace polish until the final phase, but config in the repo and setup checks matter early. |
+| 7 | Run the app either way: start it from a VS Code Task or launch config, or use a URL you already run. Login walls: a visible Chromium window opens, the user signs in, the session is saved to `.director-cut/auth/` (gitignored) and reused by Playwright. |
+| 8 | Remote/WSL/Codespaces: out of scope. |
+| 9 | Voice: Piper (local) and cloud (OpenAI, ElevenLabs) both, plus captions only. |
+| 10 | Reuse `remotion/`, skills and agent prompts, with Kiro Crew names removed. |
+| 11 | Name stays "Director's Cut". |
+| 12 | Phase 0 is mockups. File: `docs/mockups/index.html`. No code until approved. |
+
+### Still open after these answers
+
+- Which agent mode do you want the chat to run in: our own loop (the extension calls the picked model itself) or VS Code's agent mode (Copilot Chat drives, our tools are called as language model tools)? Recommendation: our own loop for build work, because it needs fixed order and gates; VS Code agent mode can still call the same tools.
+- Whether the Chat view needs Copilot Chat installed. The native Chat view comes with VS Code, but some features depend on the Copilot extension. To be checked against your VS Code version in the spec phase.
+- Minimum VS Code version (language model provider API is recent).

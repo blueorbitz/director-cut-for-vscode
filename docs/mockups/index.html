@@ -1,0 +1,313 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><title>Director's Cut for VS Code - mockup</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+:root{
+ --bg:#1f1f1f;--fg:#cccccc;--side:#181818;--act:#181818;--tab:#181818;--tabact:#1f1f1f;--border:#2b2b2b;
+ --acc:#0078d4;--accfg:#fff;--hover:#2a2d2e;--sel:#04395e;--input:#313131;--muted:#9d9d9d;
+ --ok:#3fb950;--warn:#d29922;--err:#f85149;--status:#181818;--btn2:#313131;--badge:#4d4d4d;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:13px/1.45 "Segoe UI",system-ui,sans-serif}
+button{font:inherit;cursor:pointer}
+.mocknav{display:flex;gap:6px;padding:8px 10px;background:#111;border-bottom:1px solid var(--border);flex-wrap:wrap;align-items:center}
+.mocknav b{color:#fff;margin-right:8px}
+.mocknav button{background:#262626;color:#ddd;border:1px solid #3a3a3a;border-radius:4px;padding:3px 10px}
+.mocknav button.on{background:var(--acc);color:#fff;border-color:var(--acc)}
+.mocknav .sp{flex:1}
+.wb{display:grid;grid-template-columns:48px 250px 1fr auto;height:calc(100vh - 78px);min-height:520px}
+.act{background:var(--act);border-right:1px solid var(--border);display:flex;flex-direction:column;align-items:center;padding-top:6px;gap:4px}
+.act div{width:48px;height:44px;display:grid;place-items:center;color:var(--muted);font-size:20px;border-left:2px solid transparent}
+.act div.on{color:#fff;border-left-color:var(--acc)}
+.side{background:var(--side);border-right:1px solid var(--border);overflow:auto}
+.sh{padding:8px 12px;font-size:11px;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);display:flex;justify-content:space-between}
+.sh span{color:var(--fg);cursor:pointer;margin-left:8px}
+.tree div{padding:2px 8px 2px 0;display:flex;gap:6px;align-items:center;cursor:pointer;white-space:nowrap}
+.tree div:hover{background:var(--hover)}
+.tree div.sel{background:var(--sel);color:#fff}
+.tree .l1{padding-left:12px}.tree .l2{padding-left:30px}.tree .l3{padding-left:48px}
+.ic{width:14px;text-align:center}
+.ok{color:var(--ok)}.warn{color:var(--warn)}.err{color:var(--err)}.mut{color:var(--muted)}
+.main{display:flex;flex-direction:column;min-width:0}
+.tabs{display:flex;background:var(--tab);border-bottom:1px solid var(--border)}
+.tabs div{padding:8px 14px;border-right:1px solid var(--border);color:var(--muted)}
+.tabs div.on{background:var(--tabact);color:#fff;border-top:1px solid var(--acc)}
+.ed{flex:1;overflow:auto;padding:16px 22px}
+.chat{width:330px;background:var(--side);border-left:1px solid var(--border);display:none;flex-direction:column}
+.chat.show{display:flex}
+.status{grid-column:1/-1;background:var(--acc);color:#fff;font-size:12px;display:flex;gap:16px;padding:2px 10px}
+.wrap{display:grid;grid-template-rows:1fr 22px}
+h1{font-size:20px;font-weight:600;margin:0 0 4px;color:#fff}
+h2{font-size:13px;font-weight:600;margin:16px 0 6px;color:#fff}
+.sub{color:var(--muted);margin-bottom:12px}
+.steps{display:flex;gap:0;margin:10px 0 16px;border:1px solid var(--border);border-radius:4px;overflow:hidden}
+.steps button{flex:1;background:transparent;color:var(--muted);border:0;border-right:1px solid var(--border);padding:8px;text-align:left}
+.steps button:last-child{border-right:0}
+.steps button.done{color:var(--fg)}.steps button.on{background:var(--sel);color:#fff}
+.steps button.lock{opacity:.45;cursor:not-allowed}
+.btn{background:var(--acc);color:var(--accfg);border:0;border-radius:2px;padding:5px 12px}
+.btn.s{background:var(--btn2);color:var(--fg)}
+.btn.d{background:transparent;color:var(--err);border:1px solid var(--err)}
+.btn:disabled{opacity:.4;cursor:not-allowed}
+input,textarea,select{background:var(--input);color:var(--fg);border:1px solid var(--border);border-radius:2px;padding:5px 8px;font:inherit;width:100%}
+input:focus,textarea:focus,select:focus{outline:1px solid var(--acc)}
+label{display:block;margin:10px 0 3px;font-weight:600}
+.row{display:flex;gap:8px;align-items:center}.row>*{flex:1}.row>.fit{flex:0 0 auto}
+.card{border:1px solid var(--border);border-radius:4px;padding:10px 12px;margin:8px 0;background:#1b1b1b}
+.badge{background:var(--badge);color:#fff;border-radius:9px;padding:0 7px;font-size:11px}
+.badge.ok{background:#1f6f34;color:#fff}.badge.warn{background:#7a5a10;color:#fff}.badge.err{background:#8a2622;color:#fff}
+.scn{display:grid;grid-template-columns:28px 1fr auto;gap:8px;align-items:start;padding:8px;border:1px solid var(--border);border-radius:4px;margin:6px 0;background:#1b1b1b}
+.scn.sel{border-color:var(--acc)}
+.scn .n{color:var(--muted);text-align:center}
+.vid{aspect-ratio:16/9;background:#0e1116;border:1px solid var(--border);border-radius:4px;position:relative;overflow:hidden;display:grid;place-items:center}
+.vid .bar{position:absolute;left:0;right:0;bottom:0;height:26px;background:#000a;display:flex;align-items:center;padding:0 8px;gap:8px;font-size:11px}
+.vid .cap{position:absolute;bottom:34px;left:10%;right:10%;text-align:center;background:#000b;padding:3px 8px;border-radius:3px;color:#fff;font-size:12px}
+.fake{width:78%;background:#fff;color:#222;border-radius:4px;box-shadow:0 8px 24px #0008;font-size:11px}
+.fake .t{background:#0052cc;color:#fff;padding:5px 8px;border-radius:4px 4px 0 0}
+.fake .c{padding:8px;display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.fake .c i{display:block;background:#f1f2f4;border-radius:3px;padding:5px;font-style:normal;min-height:46px}
+.cursor{position:absolute;font-size:18px;transition:all 1.6s ease}
+.diff{font-family:Consolas,monospace;font-size:12px;border:1px solid var(--border);border-radius:4px;overflow:hidden}
+.diff div{padding:1px 8px;white-space:pre-wrap}
+.diff .a{background:#16381f;color:#b6f0c3}.diff .r{background:#4a1e1c;color:#ffc9c5}
+.msg{padding:8px 12px;border-bottom:1px solid var(--border)}
+.msg .who{font-weight:600;color:#fff;margin-bottom:2px}
+.tool{margin:4px 0;padding:3px 8px;border:1px solid var(--border);border-radius:4px;color:var(--muted);font-size:12px;cursor:pointer}
+.tool.open{color:var(--fg)}
+.pre{font-family:Consolas,monospace;font-size:12px;background:#151515;border:1px solid var(--border);border-radius:4px;padding:8px;white-space:pre;overflow:auto}
+.pal{position:absolute;top:96px;left:50%;transform:translateX(-50%);width:560px;background:#252526;border:1px solid #454545;box-shadow:0 8px 30px #000a;border-radius:6px;z-index:9;display:none}
+.pal.show{display:block}.pal .it{padding:4px 12px}.pal .it:hover{background:var(--sel)}
+.modal{position:absolute;inset:0;background:#0008;display:none;place-items:center;z-index:10}
+.modal.show{display:grid}
+.modal .box{background:#252526;border:1px solid #454545;border-radius:6px;padding:16px 18px;width:460px}
+.note{border-left:3px solid var(--acc);padding:4px 10px;background:#1b1b1b;color:var(--muted);margin:10px 0;font-size:12px}
+.view{display:none}.view.on{display:block}
+</style></head><body>
+<div class="mocknav">
+ <b>Director's Cut for VS Code (mockup, nothing is real)</b>
+ <button data-v="brief" class="on">1 Brief</button>
+ <button data-v="story">2 Storyboard</button>
+ <button data-v="scenes">3 Scenes</button>
+ <button data-v="final">4 Final cut</button>
+ <button data-v="setup">Setup</button>
+ <button data-v="cfg">director-cut.yaml</button>
+ <button data-v="login">Sign-in recording</button>
+ <span class="sp"></span>
+ <button id="tchat">Toggle Chat view</button>
+ <button id="tpal">Command Palette</button>
+</div>
+<div class="wb" style="position:relative">
+ <div class="act"><div>&#128193;</div><div>&#128269;</div><div>&#9095;</div><div class="on" title="Director's Cut">&#127916;</div><div>&#129513;</div></div>
+ <div class="side">
+  <div class="sh">Director's Cut: Jobs <div><span title="New video">+</span><span title="Refresh">&#8635;</span><span>&hellip;</span></div></div>
+  <div class="tree" id="tree">
+   <div class="l1"><span class="ic">&#9662;</span><span class="ic ok">&#9679;</span>checkout-flow <span class="badge">building</span></div>
+   <div class="l2 sel" data-v="story"><span class="ic">&#9662;</span>Storyboard v3</div>
+   <div class="l2" data-v="scenes"><span class="ic">&#9662;</span>Scenes (2/5 ready)</div>
+   <div class="l3" data-v="scenes"><span class="ic ok">&#10003;</span>1 The problem</div>
+   <div class="l3" data-v="scenes"><span class="ic ok">&#10003;</span>2 Add to cart</div>
+   <div class="l3" data-v="scenes"><span class="ic warn">&#9696;</span>3 Pay with card</div>
+   <div class="l3 mut" data-v="scenes"><span class="ic">&#9675;</span>4 Order tracking</div>
+   <div class="l3 mut" data-v="scenes"><span class="ic">&#9675;</span>5 Wrap up</div>
+   <div class="l2" data-v="final"><span class="ic">&#9656;</span>Output</div>
+   <div class="l2" data-v="story"><span class="ic">&#9656;</span>History (3 versions)</div>
+   <div class="l1"><span class="ic ok">&#9679;</span>login-page <span class="badge ok">done</span></div>
+   <div class="l1"><span class="ic warn">&#9679;</span>pr-482-demo <span class="badge warn">interrupted</span></div>
+  </div>
+  <div class="note" style="margin:14px 10px">Tree = job &gt; step &gt; scene. Status icons are VS Code ThemeIcons. Right-click: Pause, Resume, Cancel, Reveal in Explorer.</div>
+ </div>
+ <div class="wrap" style="min-width:0">
+  <div class="main">
+   <div class="tabs"><div class="on" id="tabname">Brief: checkout-flow</div><div>Scene.tsx</div><div>director-cut.yaml</div></div>
+   <div class="ed">
+
+<!-- BRIEF -->
+<section class="view on" id="v-brief">
+ <h1>Checkout flow demo</h1><div class="sub">Job <code>checkout-flow</code> &middot; folder <code>.director-cut/jobs/checkout-flow</code></div>
+ <div class="steps" data-cur="0"><button class="on" data-s="brief">1 Brief</button><button data-s="story" class="done">2 Storyboard</button><button data-s="scenes" class="done">3 Scenes</button><button class="lock" data-s="final">4 Final cut</button></div>
+ <label>What should the video show?</label>
+ <textarea rows="4">Show the new one-page checkout: add an item, pay by card, see the order tracking page. Audience: other engineers on my team. Calm tone.</textarea>
+ <div class="row"><div><label>Source</label>
+  <select id="src"><option>This workspace (C:\work\shop)</option><option>Git range: main..feature/checkout</option><option>A URL</option><option>Another folder</option></select></div>
+  <div><label>Look</label><select><option>Auto: real product first</option><option>Real recording</option><option>Staged screens</option><option>Text explainer</option></select></div>
+  <div><label>Length</label><input value="90 seconds"></div></div>
+ <div class="row"><div><label>How to run the app</label>
+  <select><option>Start it for me: Task "npm: dev"</option><option>Start it for me: launch config "Run web"</option><option>I already run it: http://localhost:3000</option></select></div>
+  <div><label>Login needed?</label><select><option>Yes: sign in once, keep session</option><option>No</option></select></div></div>
+ <div class="row" style="margin-top:12px"><button class="btn fit" data-go="story">Save brief and update storyboard</button><span class="mut fit">The crew gets the change and edits the storyboard.</span></div>
+ <div class="note">New video can also start from the Command Palette, the Explorer right-click ("Make demo of this folder") or the Source Control view ("Make demo of this branch").</div>
+</section>
+
+<!-- STORYBOARD -->
+<section class="view" id="v-story">
+ <h1>Storyboard</h1><div class="sub">Version 3 &middot; by you &middot; 5 scenes &middot; 88 s &middot; estimate: 5 model calls, 1 recording</div>
+ <div class="steps"><button data-s="brief" class="done">1 Brief</button><button class="on" data-s="story">2 Storyboard</button><button data-s="scenes" class="done">3 Scenes</button><button class="lock">4 Final cut</button></div>
+ <div class="row" style="margin-bottom:8px"><button class="btn s fit">Open as JSON</button><button class="btn s fit">Show history</button><button class="btn s fit">Compare with v2</button><span></span>
+  <input placeholder="Ask AI to change the storyboard..." id="askin"><button class="btn fit" id="askbtn">Ask AI</button></div>
+ <div id="keep" class="card" style="display:none;border-color:var(--warn)">
+  <b>The crew changed the storyboard (v3 to v4)</b>
+  <div class="diff" style="margin:8px 0"><div class="r">- 3  Pay with card   record   18 s</div><div class="a">+ 3  Pay with card   record   14 s</div><div class="a">+ 3b Declined card   stage    8 s</div></div>
+  <button class="btn" id="keepb">Keep</button> <button class="btn s" id="undob">Undo</button> <span class="mut">Opens the native diff editor if you want line by line.</span></div>
+ <div id="sc"></div>
+ <div class="row" style="margin-top:10px"><button class="btn s fit">+ Add scene</button><span></span><button class="btn fit" data-go="scenes" id="confirm">Confirm storyboard and start building</button></div>
+ <div class="note">This is a custom editor for <code>storyboard.json</code>. Undo, redo, dirty dot, Git diff and "Open as JSON" work like any file.</div>
+</section>
+
+<!-- SCENES -->
+<section class="view" id="v-scenes">
+ <h1>Scenes</h1><div class="sub">Building scene 3 of 5 &middot; pause available after this scene</div>
+ <div class="steps"><button data-s="brief" class="done">1 Brief</button><button data-s="story" class="done">2 Storyboard</button><button class="on" data-s="scenes">3 Scenes</button><button class="lock" id="finalstep" data-s="final">4 Final cut</button></div>
+ <div style="display:grid;grid-template-columns:1.4fr 1fr;gap:16px">
+  <div>
+   <div class="vid"><div class="fake"><div class="t">Checkout &middot; Pay</div><div class="c"><i>Card number<br><b>4242 ...</b></i><i>Expiry</i><i>Pay $42.00</i></div></div>
+    <span class="cursor" id="cur" style="left:46%;top:58%">&#10148;</span>
+    <div class="cap" id="cap">Now the customer pays with a card.</div>
+    <div class="bar"><span>&#9654;</span><span>0:06 / 0:14</span><span style="flex:1;height:3px;background:#555"><i style="display:block;width:42%;height:3px;background:var(--acc)"></i></span><span>Captions</span></div></div>
+   <div class="row" style="margin-top:8px"><span class="fit">Version</span><select class="fit" style="width:120px"><option>v2 (current)</option><option>v1</option></select><span></span>
+    <button class="btn fit" id="acc">Accept scene</button><button class="btn s fit">Rebuild</button><button class="btn s fit">Open Scene.tsx</button></div>
+   <label>Feedback for this scene</label><textarea rows="2" placeholder="e.g. Slow the cursor down and zoom into the card form"></textarea>
+   <div class="row"><button class="btn s fit">Send feedback</button><span class="mut">Only this scene is rebuilt. The old version is kept.</span></div>
+   <label>Narration (edit to redo voice and captions only)</label><textarea rows="2">Now the customer pays with a card. One form, no redirect.</textarea>
+  </div>
+  <div>
+   <h2 style="margin-top:0">Scenes</h2><div id="sl"></div>
+   <h2>Problems (Scene.tsx, scene 3)</h2>
+   <div class="card mut">No problems. Type check passed.</div>
+  </div>
+ </div>
+</section>
+
+<!-- FINAL -->
+<section class="view" id="v-final">
+ <h1>Final cut</h1><div class="sub">All scenes accepted</div>
+ <div class="steps"><button data-s="brief" class="done">1 Brief</button><button data-s="story" class="done">2 Storyboard</button><button data-s="scenes" class="done">3 Scenes</button><button class="on">4 Final cut</button></div>
+ <div class="card"><div class="row"><div>Ready to render <b>final.mp4</b> (88 s, 1080p, 30 fps) with subtitles.</div><button class="btn fit" id="render">Make final cut</button></div>
+  <div id="prog" style="display:none;margin-top:10px"><div class="mut" id="pt">Rendering scene 1 of 5</div><div style="height:4px;background:#333;margin-top:4px"><i id="pb" style="display:block;height:4px;width:0;background:var(--acc)"></i></div><button class="btn s" style="margin-top:8px">Cancel</button></div></div>
+ <h2>Output (<code>.director-cut/jobs/checkout-flow/out</code>)</h2>
+ <div class="card">final.mp4 &middot; subtitles.srt &middot; subtitles.vtt &middot; script.md &middot; storyboard.json<div class="row" style="margin-top:8px"><button class="btn s fit">Open video</button><button class="btn s fit">Reveal in Explorer</button><button class="btn s fit">Copy to docs/demo/</button><span></span></div></div>
+ <div class="note">While rendering, the storyboard is locked. After it, you can still reopen any step.</div>
+</section>
+
+<!-- SETUP -->
+<section class="view" id="v-setup">
+ <h1>Get started with Director's Cut</h1><div class="sub">Opens as a VS Code Walkthrough the first time. Same checks as the Kiro Crew Setup card.</div>
+ <div class="card"><span class="ok">&#10003;</span> Node.js 20.11 <span class="mut">(required)</span></div>
+ <div class="card"><span class="ok">&#10003;</span> Remotion packages and browser <span class="mut">(downloaded to extension storage, 140 MB)</span></div>
+ <div class="card"><span class="warn">&#9888;</span> Playwright Chromium <span class="mut">needed for real recordings</span> <button class="btn fit" style="float:right">Install</button></div>
+ <div class="card"><span class="warn">&#9888;</span> ffmpeg <span class="mut">not on PATH</span> <button class="btn s fit" style="float:right">Copy install command</button></div>
+ <div class="card"><span class="ok">&#10003;</span> Voice: Piper (local) <span class="mut">en_US-lessac</span> &nbsp; <button class="btn s">Change voice</button></div>
+ <h2>AI model</h2>
+ <div class="card"><div class="row"><div><b>Chat and agents use the model chosen in the Chat view model picker.</b><div class="mut">This includes Copilot models and any model you add with "Manage Models" (own API key: Anthropic, OpenAI, Azure, Bedrock, OpenRouter, Ollama, ...).</div></div></div>
+  <label>Per-role override (optional)</label>
+  <div class="row"><div>Storyboard (director)<select><option>Use chat model</option><option>Claude Sonnet (own key)</option></select></div><div>Scene code<select><option>Use chat model</option><option>Claude Sonnet (own key)</option></select></div><div>Narration<select><option>Use chat model</option><option>GPT-4o mini (Copilot)</option></select></div></div></div>
+ <h2>Voice</h2>
+ <div class="row"><div><select><option>Piper (local, free)</option><option>Cloud: OpenAI TTS</option><option>Cloud: ElevenLabs</option><option>Captions only, no voice</option></select></div><div class="mut">Cloud keys are stored in VS Code SecretStorage, never in the project.</div></div>
+</section>
+
+<!-- CONFIG -->
+<section class="view" id="v-cfg">
+ <h1>director-cut.yaml</h1><div class="sub">Lives at the project root. Plain YAML with schema validation and completion in the editor. The command "Director's Cut: Create Config" writes it.</div>
+<div class="pre"># director-cut.yaml
+folder: .director-cut          # jobs, auth state, cache live here
+defaults:
+  lengthSeconds: 90
+  look: auto                   # auto | real | staged | explainer
+  audience: engineers
+  tone: calm
+brand:
+  name: Shop
+  color: "#0052cc"
+run:
+  mode: task                   # task | launch | url
+  task: "npm: dev"             # VS Code task label, or launch config name
+  url: http://localhost:3000   # used when the server is already running
+  readyWhen: http://localhost:3000/health
+auth:
+  enabled: true
+  site: http://localhost:3000
+  storage: .director-cut/auth/state.json   # gitignored
+voice:
+  provider: piper              # piper | openai | elevenlabs | none
+  piper: { model: en_US-lessac-medium }
+output:
+  copyFinalTo: docs/demo       # optional
+git:
+  commit: [config, storyboards]   # what .director-cut/.gitignore keeps
+  ignore: [jobs/**/scenes, jobs/**/out, auth]
+</div>
+ <div class="note">Settings UI (<code>directorsCut.*</code>) holds only user-level things: model choices, tool paths. Anything project-specific lives in this file so colleagues share it through Git.</div>
+ <h2>Folder layout</h2>
+<div class="pre">.director-cut/
+  .gitignore                      (created for you)
+  auth/state.json                 (login session, never committed)
+  jobs/checkout-flow/
+    state.json  chat.jsonl  storyboard.json  storyboard.versions/
+    scenes/3/v2/  Scene.tsx  voice.wav  cues.json  clip.mp4  still.png
+    out/  final.mp4  subtitles.srt  subtitles.vtt  script.md</div>
+</section>
+
+<!-- LOGIN -->
+<section class="view" id="v-login">
+ <h1>Recording behind a login</h1><div class="sub">You sign in once. The agent reuses that session. It never sees or types your password.</div>
+ <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px">
+  <div class="card"><b>1. Sign in</b><div class="mut" style="margin:6px 0">Command: "Director's Cut: Sign In to Site". A visible Chromium window opens on <code>http://localhost:3000/login</code>.</div><button class="btn" id="lg1">Open sign-in window</button></div>
+  <div class="card"><b>2. You log in</b><div class="mut" style="margin:6px 0">Do the password, 2FA or CAPTCHA yourself, then click Done in VS Code.</div><button class="btn s" id="lg2" disabled>I am signed in. Save session</button></div>
+  <div class="card"><b>3. Agent records</b><div class="mut" style="margin:6px 0">Playwright loads the saved session. Screenshots and clips are taken from it.</div><span id="lg3" class="mut">Not saved yet</span></div>
+ </div>
+ <div class="note">The session file holds cookies. It is stored in <code>.director-cut/auth/</code>, auto-ignored by Git, and masked in all logs and chat. Command "Forget Session" deletes it. If the session expires, the build pauses and asks you to sign in again.</div>
+</section>
+
+   </div>
+  </div>
+  <div class="status"><span>&#9096; feature/checkout</span><span>&#127916; Director's Cut: building scene 3/5</span><span style="flex:1"></span><span>Model: Claude Sonnet (own key)</span></div>
+ </div>
+
+ <!-- CHAT (native Chat view) -->
+ <div class="chat" id="chat">
+  <div class="sh">Chat <div><span>+</span><span>&hellip;</span></div></div>
+  <div style="flex:1;overflow:auto" id="msgs">
+   <div class="msg"><div class="who">You</div>@director make a demo of the checkout I just built</div>
+   <div class="msg"><div class="who">Director's Cut</div>Started job <b>checkout-flow</b> from this branch (12 files changed).
+     <div class="tool" onclick="this.classList.toggle('open');this.nextElementSibling.style.display=this.classList.contains('open')?'block':'none'">&#9656; analyze_project &middot; 3 s</div><div class="pre" style="display:none">{ "framework":"next", "routes":["/cart","/checkout","/orders/[id]"] }</div>
+     <div class="tool">&#9656; save_storyboard v1 &middot; 5 scenes</div>
+     Storyboard is ready. Review it in the editor tab, then press <b>Confirm storyboard</b>. I can't confirm for you.</div>
+   <div class="msg"><div class="who">You</div>/edit make the card scene shorter and add a declined card</div>
+   <div class="msg"><div class="who">Director's Cut</div>Updated to v4. Keep or Undo it in the storyboard tab.</div>
+  </div>
+  <div style="border-top:1px solid var(--border);padding:8px">
+   <div class="mut" style="font-size:11px;margin-bottom:4px">Job: <b style="color:#fff">checkout-flow</b> (from the Jobs tree selection) &middot; slash: /new /edit /feedback /status</div>
+   <textarea rows="2" id="cin" placeholder="Ask @director..."></textarea>
+   <div class="row" style="margin-top:6px"><select class="fit" style="width:auto"><option>Agent</option><option>Ask</option></select><select class="fit" style="width:auto"><option>Claude Sonnet (own key)</option><option>GPT-4.1 (Copilot)</option><option>Ollama llama3 (local)</option><option>Manage Models...</option></select><span></span><button class="btn fit" id="csend">Send</button></div>
+  </div>
+ </div>
+ <div class="pal" id="pal"><input value="> Director's Cut" style="border:0;border-bottom:1px solid #454545;padding:8px 12px">
+  <div class="it">Director's Cut: New Video</div><div class="it">Director's Cut: New Video from This Project</div><div class="it">Director's Cut: New Video from Git Range...</div><div class="it">Director's Cut: Open Job...</div><div class="it">Director's Cut: Sign In to Site</div><div class="it">Director's Cut: Check Setup</div><div class="it">Director's Cut: Create Config (director-cut.yaml)</div></div>
+ <div class="modal" id="modal"><div class="box"><b>Open a third-party URL?</b><p>The crew wants to open <code>https://example-partner.com/docs</code>. It is not your project or localhost.</p><div class="row"><span></span><button class="btn s fit" onclick="modal.classList.remove('show')">Do not open</button><button class="btn fit" onclick="modal.classList.remove('show')">Open it</button></div></div></div>
+</div>
+
+<script>
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const names={brief:"Brief: checkout-flow",story:"Storyboard: checkout-flow",scenes:"Scenes: checkout-flow",final:"Final cut: checkout-flow",setup:"Welcome: Director's Cut",cfg:"director-cut.yaml",login:"Sign in to site"};
+function show(v){ $$('.view').forEach(e=>e.classList.toggle('on',e.id==='v-'+v)); $$('.mocknav [data-v]').forEach(b=>b.classList.toggle('on',b.dataset.v===v)); $('#tabname').textContent=names[v]; }
+$$('.mocknav [data-v]').forEach(b=>b.onclick=()=>show(b.dataset.v));
+$$('[data-go]').forEach(b=>b.onclick=()=>show(b.dataset.go));
+$$('[data-s]').forEach(b=>{ if(!b.closest('.mocknav')) b.onclick=()=>{ if(!b.classList.contains('lock')) show(b.dataset.s); }});
+$$('#tree [data-v]').forEach(e=>e.onclick=()=>{ $$('#tree div').forEach(x=>x.classList.remove('sel')); e.classList.add('sel'); show(e.dataset.v); });
+$('#tchat').onclick=()=>$('#chat').classList.toggle('show');
+$('#tpal').onclick=()=>$('#pal').classList.toggle('show');
+const S=[["The problem","stage",12],["Add to cart","record",16],["Pay with card","record",18],["Order tracking","record",24],["Wrap up","card",10]];
+function renderSC(){ $('#sc').innerHTML=S.map((s,i)=>`<div class="scn"><div class="n">${i+1}<br><span class="mut">&#8942;&#8942;</span></div><div><input value="${s[0]}" style="font-weight:600"><div class="row" style="margin-top:4px"><select><option ${s[1]=='record'?'selected':''}>record (real app)</option><option ${s[1]=='stage'?'selected':''}>stage (faux screen)</option><option ${s[1]=='card'?'selected':''}>card</option></select><input value="${s[2]} s" style="max-width:80px"></div><input style="margin-top:4px" value="Narration for scene ${i+1}..." class="mut"></div><div><button class="btn s">Ask AI</button> <button class="btn s">&#8593;</button> <button class="btn s">&#8595;</button> <button class="btn d">&#10005;</button></div></div>`).join(''); }
+renderSC();
+const SL=[["The problem","accepted"],["Add to cart","accepted"],["Pay with card","ready"],["Order tracking","building"],["Wrap up","pending"]];
+function renderSL(){ $('#sl').innerHTML=SL.map((s,i)=>`<div class="scn ${i==2?'sel':''}"><div class="n">${i+1}</div><div>${s[0]}</div><span class="badge ${s[1]=='accepted'?'ok':s[1]=='ready'?'warn':''}">${s[1]}</span></div>`).join(''); const all=SL.every(x=>x[1]=='accepted'); $('#finalstep').classList.toggle('lock',!all); }
+renderSL();
+$('#acc').onclick=()=>{SL[2][1]='accepted';SL[3][1]='accepted';SL[4][1]='accepted';renderSL();$('#acc').disabled=true;$('#acc').textContent='Accepted';$('.sub',$('#v-scenes')||document).textContent;};
+$('#askbtn').onclick=()=>{$('#keep').style.display='block';};
+$('#keepb').onclick=$('#undob').onclick=()=>{$('#keep').style.display='none';};
+$('#render').onclick=()=>{ $('#prog').style.display='block'; let n=0; const t=setInterval(()=>{n+=4; $('#pb').style.width=n+'%'; $('#pt').textContent=n<100?('Rendering... '+n+'%'):'Done: final.mp4'; if(n>=100)clearInterval(t);},120); };
+$('#lg1').onclick=()=>{ $('#lg2').disabled=false; };
+$('#lg2').onclick=()=>{ $('#lg3').innerHTML='<span class="ok">&#10003; Session saved 16:42</span>'; };
+$('#csend').onclick=()=>{ const v=$('#cin').value.trim(); if(!v) return; $('#msgs').insertAdjacentHTML('beforeend',`<div class="msg"><div class="who">You</div>${v.replace(/</g,'&lt;')}</div><div class="msg"><div class="who">Director's Cut</div><span class="mut">(mock reply) Working on it...</span></div>`); $('#cin').value=''; };
+let on=false; setInterval(()=>{ on=!on; const c=$('#cur'); if(c){c.style.left=on?'62%':'46%'; c.style.top=on?'66%':'58%';} },1800);
+</script>
+</body></html>

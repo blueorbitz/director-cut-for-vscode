@@ -5,7 +5,8 @@ import { describe, expect, it } from 'vitest';
 import { createJobService } from '../../src/app/jobService';
 import type { JobService } from '../../src/app/jobService';
 import type { JobEvent } from '../../src/app/jobServiceApi';
-import { autoPilot } from '../helpers/fakeModel';
+import { autoPilot, makeModel } from '../helpers/fakeModel';
+import { makeBrief } from '../helpers/fixtures';
 import { fauxScenes, jobBuilding, makeHarness } from '../helpers/appHarness';
 import type { Harness } from '../helpers/appHarness';
 
@@ -19,6 +20,42 @@ function boot(h: Harness = makeHarness()): { h: Harness; svc: JobService; events
 async function readJson(p: string): Promise<unknown> {
   return JSON.parse(await fsp.readFile(p, 'utf8'));
 }
+
+describe('per-role model overrides through the service (R16.6)', () => {
+  const base = makeModel({ id: 'base', vendor: 'v1', name: 'Base' });
+  const other = makeModel({ id: 'strong', vendor: 'v2', name: 'Strong' });
+
+  it('runs the director on the override and the voiceover on the picked model', async () => {
+    const h = makeHarness({ models: [base, other] });
+    h.deps.roleOverrides = () => ({ director: { vendor: 'v2', id: 'strong' } });
+    const t = boot(h);
+    autoPilot(t.h.client);
+    const id = await t.svc.createJob({ title: 'Demo', brief: makeBrief({ source: { type: 'none', value: '' } }) });
+    await t.svc.whenIdle(id);
+    const directorCalls = t.h.client.calls.filter((_, i) => t.h.client.firstPrompt(i).startsWith('You are the director'));
+    expect(directorCalls.length).toBeGreaterThan(0);
+    expect(new Set(directorCalls.map((c) => c.model.id))).toEqual(new Set(['strong']));
+    await t.svc.confirmStoryboard(id);
+    await t.svc.whenIdle(id);
+    const voice = t.h.client.calls.filter((_, i) => t.h.client.firstPrompt(i).startsWith('You are the voiceover agent'));
+    expect(voice.length).toBeGreaterThan(0);
+    for (const c of voice) expect(c.model.id).toBe('base');
+  });
+
+  it('falls back to the picked model with ONE warning when the override is missing', async () => {
+    const h = makeHarness({ models: [base] });
+    h.deps.roleOverrides = () => ({ director: { vendor: 'gone', id: 'nope' } });
+    const t = boot(h);
+    autoPilot(t.h.client);
+    for (const title of ['One', 'Two']) {
+      const id = await t.svc.createJob({ title, brief: makeBrief({ source: { type: 'none', value: '' } }) });
+      await t.svc.whenIdle(id);
+      expect((await t.h.store.get(id)).status).toBe('storyboard_review');
+    }
+    expect(t.h.client.calls.every((c) => c.model.id === 'base')).toBe(true);
+    expect(t.h.logs.warn.filter((w) => w.includes('gone/nope'))).toHaveLength(1);
+  });
+});
 
 describe('scene type diagnostics (R11.5)', () => {
   it('reports the issues of each check, writes typecheck.json into the version and clears after the fix', async () => {

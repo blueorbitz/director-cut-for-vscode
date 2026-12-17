@@ -24,6 +24,7 @@ import { SwitchableService, unavailableService } from './switchableService';
 import { isTrusted } from './trust';
 import { pickWorkspaceFolder, forgetWorkspaceFolder } from './workspaceFolder';
 import { TypeDiagnostics } from './typeDiagnostics';
+import { roleOverridesReader } from './roleOverrides';
 
 /** Returned from activate() in Test mode only, so integration tests can drive the UI with a fake service. */
 export interface TestApi {
@@ -69,6 +70,7 @@ export async function activateHost(context: vscode.ExtensionContext, factories: 
     }
   };
 
+  const roleOverrides = roleOverridesReader(() => vscode.workspace.getConfiguration('directorsCut').get<unknown>('model.roleOverrides'), (m) => log.warn(m));
   const actions = new Actions({ api: switchable, log, models, modelState });
   const panelDeps = { extensionUri: context.extensionUri, api: switchable, actions, log, modelState };
   const panels = new JobPanels(panelDeps);
@@ -146,7 +148,8 @@ export async function activateHost(context: vscode.ExtensionContext, factories: 
         secrets: secretStore(context.secrets),
         taskHost: taskHost(),
         isTrusted,
-        pickModelUi
+        pickModelUi,
+        roleOverrides
       });
       reason = undefined;
       lastNotified = undefined;

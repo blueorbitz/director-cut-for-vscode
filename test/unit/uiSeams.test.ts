@@ -1,6 +1,66 @@
 // Seams between the UI and the service found during integration: each block is one fix. Pure modules only.
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import type { JobServiceDeps } from '../../src/app/jobServiceApi';
+import { defaultLoaded } from '../../src/core/config';
+import { Redactor } from '../../src/core/redact';
+import { buildStack } from '../../src/ui/composition';
 import { TypeIssueTracker } from '../../src/ui/diagnosticsModel';
+import { parseRoleOverrides, roleOverridesReader } from '../../src/ui/roleOverrides';
+import { FakeJobService } from '../helpers/fakeJobService';
+import { FakeModelClient } from '../helpers/fakeModel';
+import { FakePorts } from '../helpers/fakePorts';
+import { makeTempDir } from '../helpers/tmp';
+
+describe('directorsCut.model.roleOverrides setting (R16.6)', () => {
+  it('maps the setting keys to roles and "vendor/id" to model refs', () => {
+    expect(parseRoleOverrides({ director: 'copilot/gpt-4.1', sceneBuilder: 'copilot/claude/sonnet', voiceover: '', chat: 'x/y' })).toEqual({
+      director: { vendor: 'copilot', id: 'gpt-4.1' },
+      'scene-builder': { vendor: 'copilot', id: 'claude/sonnet' },
+      chat: { vendor: 'x', id: 'y' }
+    });
+    expect(parseRoleOverrides(undefined)).toEqual({});
+    expect(parseRoleOverrides('copilot/gpt')).toEqual({});
+  });
+
+  it('skips bad entries and warns once per problem across reads', () => {
+    const warn = vi.fn();
+    const read = roleOverridesReader(() => ({ director: 'no-slash', capture: 'a/b', chat: 'a/b' }), warn);
+    expect(read()).toEqual({ chat: { vendor: 'a', id: 'b' } });
+    expect(read()).toEqual({ chat: { vendor: 'a', id: 'b' } });
+    expect(warn).toHaveBeenCalledTimes(2);
+    expect(warn.mock.calls.map((c) => String(c[0])).join('\n')).toMatch(/no-slash[\s\S]*unknown role "capture"|unknown role "capture"[\s\S]*no-slash/);
+  });
+
+  it('the stack passes the reader to the service, which reads it on every call', async () => {
+    let seen: JobServiceDeps | undefined;
+    let current = { director: { vendor: 'v', id: 'a' } };
+    const stack = await buildStack({
+      workspaceRoot: makeTempDir('dc-stack-'),
+      extensionPath: '/ext',
+      loaded: defaultLoaded(),
+      factories: {
+        createInfra: () => new FakePorts().asPorts(),
+        createModelClient: () => new FakeModelClient(),
+        createJobService: (deps) => {
+          seen = deps;
+          return new FakeJobService();
+        }
+      },
+      log: { debug() {}, info() {}, warn() {}, error() {} },
+      redactor: new Redactor(),
+      storage: { get: () => undefined, set: async () => undefined },
+      secrets: { get: async () => undefined, set: async () => undefined, delete: async () => undefined },
+      taskHost: { isTrusted: () => false, runTask: () => Promise.reject(new Error('no')), startLaunch: () => Promise.reject(new Error('no')) },
+      isTrusted: () => false,
+      pickModelUi: async () => undefined,
+      roleOverrides: () => current
+    });
+    expect(seen?.roleOverrides?.()).toEqual({ director: { vendor: 'v', id: 'a' } });
+    current = { director: { vendor: 'v', id: 'b' } };
+    expect(seen?.roleOverrides?.()).toEqual({ director: { vendor: 'v', id: 'b' } });
+    stack.dispose();
+  });
+});
 
 describe('scene type diagnostics tracker (R11.5)', () => {
   const a = '/jobs/j1/scenes/s1/.building/Scene.tsx';

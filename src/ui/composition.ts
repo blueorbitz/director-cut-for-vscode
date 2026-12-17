@@ -12,6 +12,7 @@ import { JobStore } from '../core/jobStore';
 import type { KeyValueStore, Logger, Ports, SecretStore, TaskHost } from '../core/ports';
 import { harvestEnvSecrets, type Redactor } from '../core/redact';
 import type { ChatModel } from '../agent/modelClient';
+import type { ModelRef, Role } from '../agent/modelPicker';
 import type { InfraOptions } from '../infra';
 
 export interface Factories {
@@ -32,6 +33,8 @@ export interface StackInput {
   taskHost: TaskHost;
   isTrusted: () => boolean;
   pickModelUi: (models: ChatModel[]) => Promise<ChatModel | undefined>;
+  /** Per-role models from the setting directorsCut.model.roleOverrides, read on every run (R16.6). */
+  roleOverrides?: () => Partial<Record<Role, ModelRef>>;
 }
 
 export interface Stack {
@@ -106,7 +109,8 @@ export async function buildStack(input: StackInput): Promise<Stack> {
     pickModelUi: input.pickModelUi,
     storage: input.storage,
     log: input.log,
-    secrets
+    secrets,
+    ...(input.roleOverrides ? { roleOverrides: input.roleOverrides } : {})
   });
 
   // Frozen copy: each job keeps the config it was created with, whatever happens to director-cut.yaml later (R2).

@@ -423,10 +423,30 @@
         "directorsCut.model.roleOverrides": {
           "type": "object",
           "default": {},
-          "markdownDescription": "Model per crew role, for example `{\"director\": \"gpt-4.1\"}`. Roles without an entry use the model you picked.",
-          "additionalProperties": {
-            "type": "string"
-          }
+          "markdownDescription": "Model per crew role as `vendor/id`, for example `{\"director\": \"copilot/gpt-4.1\"}`. Roles without an entry use the model you picked. A model that is not available falls back to the picked one with one warning in the log.",
+          "properties": {
+            "director": {
+              "type": "string",
+              "pattern": "^$|^[^/]+/.+$",
+              "description": "Model for the director (storyboard): vendor/id."
+            },
+            "sceneBuilder": {
+              "type": "string",
+              "pattern": "^$|^[^/]+/.+$",
+              "description": "Model for the scene builder (Scene.tsx): vendor/id."
+            },
+            "voiceover": {
+              "type": "string",
+              "pattern": "^$|^[^/]+/.+$",
+              "description": "Model for the narration writer: vendor/id."
+            },
+            "chat": {
+              "type": "string",
+              "pattern": "^$|^[^/]+/.+$",
+              "description": "Model for the job chat: vendor/id."
+            }
+          },
+          "additionalProperties": false
         },
         "directorsCut.voice.piperPath": {
           "type": "string",

@@ -1,0 +1,13 @@
+{
+  "name": "dc-fake-lm",
+  "displayName": "DC Fake Language Model (test only)",
+  "publisher": "dctest",
+  "version": "0.0.0",
+  "private": true,
+  "engines": { "vscode": "^1.104.0" },
+  "main": "./extension.cjs",
+  "activationEvents": ["onStartupFinished"],
+  "contributes": {
+    "languageModelChatProviders": [{ "vendor": "dc-fake", "displayName": "DC Fake" }]
+  }
+}

@@ -11,7 +11,9 @@ async function run() {
     const tests = require(path.join(__dirname, file));
     for (const [name, fn] of Object.entries(tests)) {
       try {
-        await fn();
+        // A test that waits on a dialog would hang the run. Fail it instead.
+        let timer;
+        await Promise.race([fn(), new Promise((_, reject) => (timer = setTimeout(() => reject(new Error('test timed out after 60 s')), 60000)))]).finally(() => clearTimeout(timer));
         passed++;
         console.log(`  PASS ${file} > ${name}`);
       } catch (err) {

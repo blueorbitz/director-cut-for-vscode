@@ -1,0 +1,173 @@
+// User-facing actions shared by commands, the tree, the panel and the chat participant.
+// Everything that needs a dialog, an editor or a progress notification lives here, so the router stays pure.
+import path from 'node:path';
+import * as vscode from 'vscode';
+import type { ModelClient } from '../agent/modelClient';
+import type { JobServiceApi } from '../app/jobServiceApi';
+import type { Logger } from '../core/ports';
+import { resolveInside } from '../core/paths';
+import type { PanelActions } from './panelRouter';
+import { pickModelUi } from './hostServices';
+import type { ModelState } from './modelState';
+import { versionFile } from './jobsTreeModel';
+import { requireTrust, TRUST_FEATURES } from './trust';
+
+export interface ActionsDeps {
+  api: JobServiceApi;
+  log: Logger;
+  models: () => ModelClient | undefined;
+  modelState: ModelState;
+}
+
+const uri = (p: string): vscode.Uri => vscode.Uri.file(p);
+
+async function exists(u: vscode.Uri): Promise<boolean> {
+  try {
+    await vscode.workspace.fs.stat(u);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export class Actions implements PanelActions {
+  constructor(private readonly d: ActionsDeps) {}
+
+  notify(level: 'info' | 'warn' | 'error', text: string): void {
+    const show = level === 'error' ? vscode.window.showErrorMessage : level === 'warn' ? vscode.window.showWarningMessage : vscode.window.showInformationMessage;
+    void show(text);
+  }
+
+  async confirmThirdParty(_jobId: string, url: string): Promise<boolean> {
+    const yes = 'Allow this URL';
+    const pick = await vscode.window.showWarningMessage(
+      `The crew wants to open a page outside your project: ${url}`,
+      { modal: true, detail: 'Only allow it if you trust the site. The crew will browse it while recording.' },
+      yes
+    );
+    return pick === yes;
+  }
+
+  offerSignedIn(jobId: string): void {
+    const label = 'I am signed in, save session';
+    void vscode.window
+      .showInformationMessage("A browser window opened. Sign in to your site there. Director's Cut never sees your password.", label)
+      .then(async (pick) => {
+        if (pick !== label) return;
+        try {
+          await this.d.api.confirmSignedIn(jobId);
+          void vscode.window.showInformationMessage('Session saved. The recording can continue.');
+        } catch (err) {
+          this.notify('error', err instanceof Error ? err.message : String(err));
+        }
+      });
+  }
+
+  /** Runs the final cut with a progress notification that follows the job's events until it finishes. */
+  async finalCut(jobId: string): Promise<void> {
+    if (!requireTrust(TRUST_FEATURES.build)) return;
+    const { api } = this.d;
+    await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: 'Making the final cut', cancellable: false }, async (progress) => {
+      let finish: () => void = () => undefined;
+      const ended = new Promise<void>((resolve) => (finish = resolve));
+      const off = api.onDidChange((e) => {
+        if (e.jobId !== jobId) return;
+        if (e.message) progress.report({ message: e.message });
+        if (e.kind === 'finished' || e.kind === 'error') finish();
+      });
+      try {
+        await api.makeFinalCut(jobId);
+        // The call may return once rendering started. Wait for the job to leave `rendering`.
+        const stillRendering = async (): Promise<boolean> => (await api.listJobs()).jobs.some((j) => j.id === jobId && j.status === 'rendering');
+        if (await stillRendering()) await ended;
+      } finally {
+        off();
+      }
+    });
+  }
+
+  async compareStoryboards(jobId: string, a: number, b: number): Promise<void> {
+    const dir = this.d.api.jobDir(jobId);
+    const left = uri(versionFile(dir, a));
+    const right = uri(versionFile(dir, b));
+    if (!(await exists(left)) || !(await exists(right))) {
+      this.notify('warn', `Storyboard version ${(await exists(left)) ? b : a} is not on disk.`);
+      return;
+    }
+    await vscode.commands.executeCommand('vscode.diff', left, right, `Storyboard v${a} \u2194 v${b}`);
+  }
+
+  async compareVersions(jobId: string, sceneId: string, a: number, b: number): Promise<void> {
+    const left = uri(this.d.api.sceneFile(jobId, sceneId, a));
+    const right = uri(this.d.api.sceneFile(jobId, sceneId, b));
+    if (!(await exists(left)) || !(await exists(right))) {
+      this.notify('warn', 'One of the scene versions is not on disk.');
+      return;
+    }
+    await vscode.commands.executeCommand('vscode.diff', left, right, `${sceneId} v${a} \u2194 v${b}`);
+  }
+
+  async openSceneFile(jobId: string, sceneId: string): Promise<void> {
+    const view = await this.d.api.getJobView(jobId, { toWebviewUri: (p) => p });
+    const scene = view.storyboard?.scenes.find((s) => s.id === sceneId);
+    const file = uri(this.d.api.sceneFile(jobId, sceneId, scene && scene.version > 0 ? scene.version : undefined));
+    if (!(await exists(file))) {
+      this.notify('info', 'This scene has no code yet.');
+      return;
+    }
+    await vscode.window.showTextDocument(file, { preview: true });
+  }
+
+  async openOutput(jobId: string, name: string): Promise<void> {
+    const outDir = path.join(this.d.api.jobDir(jobId), 'out');
+    const file = uri(resolveInside(outDir, name));
+    if (!(await exists(file))) {
+      this.notify('warn', `${name} is not there yet.`);
+      return;
+    }
+    if (/\.(srt|vtt|json|txt|md)$/i.test(name)) await vscode.window.showTextDocument(file);
+    else await vscode.env.openExternal(file);
+  }
+
+  async revealOutput(jobId: string): Promise<void> {
+    const outDir = uri(path.join(this.d.api.jobDir(jobId), 'out'));
+    const target = (await exists(outDir)) ? outDir : uri(this.d.api.jobDir(jobId));
+    await vscode.commands.executeCommand('revealInExplorer', target);
+  }
+
+  async copyOutput(jobId: string): Promise<void> {
+    const dest = await this.d.api.copyOutput(jobId);
+    this.notify('info', dest ? `Copied the final video to ${dest}.` : 'Nothing to copy yet, or output.copyFinalTo is not set in director-cut.yaml.');
+  }
+
+  async pickModel(): Promise<void> {
+    const client = this.d.models();
+    if (!client) {
+      this.notify('error', "Director's Cut did not start, so there is no model to pick. See the log.");
+      return;
+    }
+    const models = await client.list();
+    const pick = await pickModelUi(models);
+    if (!pick) return;
+    if (!pick.toolCalling) {
+      this.notify('warn', `${pick.name} does not advertise tool calling. The crew needs it, so pick another model.`);
+      return;
+    }
+    await this.d.modelState.set(pick);
+    this.notify('info', `Model set to ${pick.name}.`);
+  }
+
+  async openStoryboardJson(jobId: string): Promise<void> {
+    const file = uri(path.join(this.d.api.jobDir(jobId), 'storyboard.json'));
+    await vscode.commands.executeCommand('vscode.openWith', file, 'default');
+  }
+
+  async openStoryboardEditor(jobId: string): Promise<void> {
+    const file = uri(path.join(this.d.api.jobDir(jobId), 'storyboard.json'));
+    await vscode.commands.executeCommand('vscode.openWith', file, 'directorscut.storyboard');
+  }
+
+  async revealJobFolder(jobId: string): Promise<void> {
+    await vscode.commands.executeCommand('revealInExplorer', uri(this.d.api.jobDir(jobId)));
+  }
+}

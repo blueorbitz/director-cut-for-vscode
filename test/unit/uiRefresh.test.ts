@@ -3,7 +3,7 @@ import { createJobService } from '../../src/app/jobService';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
-import { affectsJobList, Debounced, jobFolderGone } from '../../src/ui/refreshModel';
+import { affectsJobList, Debounced, hasLiveJob, jobFolderGone } from '../../src/ui/refreshModel';
 import { makeHarness } from '../helpers/appHarness';
 import { makeBrief } from '../helpers/fixtures';
 
@@ -49,5 +49,14 @@ describe('panel survives a failed state read (D-16)', () => {
     expect(jobFolderGone({ jobDir: () => dir }, 'j')).toBe(false);
     expect(jobFolderGone({ jobDir: () => path.join(dir, 'missing') }, 'j')).toBe(true);
     expect(jobFolderGone({ jobDir: () => { throw new Error('still starting'); } }, 'j')).toBe(true);
+  });
+});
+
+describe('restart waits for running jobs (D-7)', () => {
+  it('sees a job with a working run, not an interrupted or paused one', () => {
+    expect(hasLiveJob([{ status: 'building', interrupted: false }])).toBe(true);
+    expect(hasLiveJob([{ status: 'rendering', interrupted: false }])).toBe(true);
+    expect(hasLiveJob([{ status: 'building', interrupted: true }])).toBe(false);
+    expect(hasLiveJob([{ status: 'paused', interrupted: false }, { status: 'done', interrupted: false }])).toBe(false);
   });
 });

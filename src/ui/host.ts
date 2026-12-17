@@ -23,6 +23,7 @@ import { STORYBOARD_EDITOR_TYPE, StoryboardEditorProvider } from './storyboardEd
 import { SwitchableService, unavailableService } from './switchableService';
 import { isTrusted } from './trust';
 import { pickWorkspaceFolder, forgetWorkspaceFolder } from './workspaceFolder';
+import { hasLiveJob } from './refreshModel';
 import { TypeDiagnostics } from './typeDiagnostics';
 import { roleOverridesReader } from './roleOverrides';
 
@@ -201,6 +202,31 @@ export async function activateHost(context: vscode.ExtensionContext, factories: 
   /** Serialises start-ups so two config saves in a row cannot build two stacks. */
   const restartStack = (): Promise<void> => (running = running.then(start, start));
 
+  /** A restart disposes the service, which cancels every running job (D-7). Wait for the jobs to stop first. */
+  let restartPending = false;
+  async function restartWhenIdle(): Promise<void> {
+    let busy = false;
+    try {
+      busy = hasLiveJob((await switchable.listJobs()).jobs);
+    } catch {
+      busy = false;
+    }
+    if (!busy) {
+      restartPending = false;
+      await restartStack();
+      return;
+    }
+    if (restartPending) return;
+    restartPending = true;
+    log.info('Settings changed while a job is running. They apply when it stops.');
+    void vscode.window.showInformationMessage("Director's Cut settings changed. They apply when the running job stops.");
+  }
+  context.subscriptions.push({
+    dispose: switchable.onDidChange((e) => {
+      if (restartPending && (e.kind === 'finished' || e.kind === 'error' || e.kind === 'state')) void restartWhenIdle();
+    })
+  });
+
   try {
     const folder = await pickWorkspaceFolder(context.workspaceState);
     if (folder) {
@@ -215,10 +241,10 @@ export async function activateHost(context: vscode.ExtensionContext, factories: 
           const now = JSON.stringify(next);
           if (now === applied) return;
           applied = now;
-          // A running job keeps its frozen copy. New jobs use the new config (R2).
-          void restartStack();
+          // A running job keeps its frozen copy. New jobs use the new config (R2): the restart waits until no job is running.
+          void restartWhenIdle();
         }),
-        vscode.workspace.onDidGrantWorkspaceTrust(() => void restartStack())
+        vscode.workspace.onDidGrantWorkspaceTrust(() => void restartWhenIdle())
       );
     }
     await restartStack();

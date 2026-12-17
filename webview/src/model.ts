@@ -96,7 +96,9 @@ export function reduce(state: AppState, action: Action): AppState {
         next.live = { text: `Job status: ${STATUS_LABEL[action.job.status]}`, n: state.live.n + 1 };
       }
       const sb = action.job.storyboard;
-      if (state.draft?.saving && sb && sb.version !== state.draft.base) next = { ...next, draft: null, crewChanged: false };
+      // A saved draft is replaced by the host's storyboard when the version moved, or (storyboard.json editor, where the version stays) when the scenes themselves changed, for example after undo or redo.
+      const scenesMoved = Boolean(prev?.storyboard && sb && !sameScenes(toEditScenes(sb.scenes), toEditScenes(prev.storyboard.scenes)));
+      if (state.draft?.saving && sb && (sb.version !== state.draft.base || scenesMoved)) next = { ...next, draft: null, crewChanged: false };
       else if (!state.draft) next = { ...next, crewChanged: false };
       return next;
     }

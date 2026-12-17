@@ -1,6 +1,6 @@
 // Pure helpers that keep the jobs tree and the status bar from re-reading every job on every service event (D-14).
 import { existsSync } from 'node:fs';
-import type { JobEventKind, JobServiceApi } from '../app/jobServiceApi';
+import type { JobEventKind, JobServiceApi, JobSummary } from '../app/jobServiceApi';
 
 /** Event kinds that cannot change a job's row in the tree or the status bar text. */
 const LIST_NEUTRAL: ReadonlySet<JobEventKind> = new Set<JobEventKind>(['progress', 'chat', 'typeIssues', 'warning', 'aiChange', 'needUrlConfirm']);
@@ -45,4 +45,9 @@ export function jobFolderGone(api: Pick<JobServiceApi, 'jobDir'>, jobId: string)
   } catch {
     return true;
   }
+}
+
+/** True when a job has a run working on it, so restarting the service would cancel it (D-7). */
+export function hasLiveJob(jobs: readonly Pick<JobSummary, 'status' | 'interrupted'>[]): boolean {
+  return jobs.some((j) => !j.interrupted && (j.status === 'understanding' || j.status === 'building' || j.status === 'rendering'));
 }

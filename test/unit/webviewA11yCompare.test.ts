@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from 'vitest';
-import { initialState, tabForKey } from '../../webview/src/model';
+import { initialState, reduce, tabForKey, toEditScenes } from '../../webview/src/model';
 import { FakeApi, mountApp } from '../webview/dom';
 import type { Mounted } from '../webview/dom';
 import { FIXTURES, makeJob } from '../webview/fixtures';
@@ -80,5 +80,22 @@ describe('run rows show the model (C-16)', () => {
     mounted.push(m);
     await m.host({ t: 'chat', entries: [{ id: 'r1', at: '2026-01-01T10:00:00Z', kind: 'run', run: { role: 'scene-builder', status: 'done', label: 'Writing scene 1', model: 'gpt-4.1' } }] });
     expect(m.container.querySelector('.run-model')?.textContent).toContain('gpt-4.1');
+  });
+});
+
+describe('storyboard.json editor: undo after save shows the document again (D-3)', () => {
+  it('drops a saved draft when the host sends different scenes under the same version', () => {
+    const job = FIXTURES['storyboard-review'].job;
+    const sb = job.storyboard;
+    if (!sb) throw new Error('fixture has no storyboard');
+    const edited = toEditScenes(sb.scenes).map((s, i) => (i === 0 ? { ...s, title: 'New' } : s));
+    let state = initialState(job);
+    state = reduce(state, { t: 'ui/draftEdit', scenes: edited, base: sb.version });
+    state = reduce(state, { t: 'ui/draftSaving' });
+    // Unchanged scenes at the same version: the draft is still waiting for its save.
+    expect(reduce(state, { t: 'state', job }).draft).not.toBeNull();
+    // The document was undone to different scenes while the version stayed the same.
+    const undone = { ...job, storyboard: { ...sb, scenes: sb.scenes.map((s, i) => (i === 0 ? { ...s, title: 'Older' } : s)) } };
+    expect(reduce(state, { t: 'state', job: undone }).draft).toBeNull();
   });
 });

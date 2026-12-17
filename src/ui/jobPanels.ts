@@ -157,6 +157,9 @@ export class WebviewSession implements vscode.Disposable {
       case 'error':
         void this.post({ t: 'toast', level: 'error', text: e.message ?? 'Something went wrong. See the log.' });
         break;
+      case 'warning':
+        void this.post({ t: 'toast', level: 'warn', text: e.message ?? 'Something did not work as planned. See the chat.' });
+        break;
       case 'finished':
         void this.post({ t: 'toast', level: 'info', text: e.message ?? 'Finished.' });
         break;

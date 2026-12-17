@@ -218,6 +218,24 @@ describe("a held run stays 'building' and tells the view why (RunView.holdReason
   });
 });
 
+describe('voice fallback is shown to the user (R17.4)', () => {
+  it('a failed voice adds a chat note and a warning event; the scene is captions only', async () => {
+    const t = boot();
+    autoPilot(t.h.client);
+    t.h.ports.failNext('voice.synthesize', new PortError('NO_PIPER', 'piper is not installed'));
+    const id = await jobBuilding(t.h, fauxScenes(3));
+    await t.svc.startBuilding(id);
+    await t.svc.whenIdle(id);
+    const warnings = t.events.filter((e) => e.kind === 'warning');
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]?.message).toMatch(/^Scene 1: The piper voice failed \(.*piper is not installed.*\)\. This scene has captions only\.$/);
+    const notes = (await t.svc.getChat(id)).filter((c) => c.kind === 'note');
+    expect(notes.some((n) => /Scene 1: .*captions only.*rebuild the scene/.test(n.text ?? ''))).toBe(true);
+    const props = JSON.parse(await fsp.readFile(path.join(t.h.store.sceneDir(id, 's1', 1), 'props.json'), 'utf8')) as { audio: string };
+    expect(props.audio).toBe('');
+  });
+});
+
 describe('events the UI waits for', () => {
   async function accepted(t: ReturnType<typeof boot>): Promise<string> {
     autoPilot(t.h.client);

@@ -23,17 +23,18 @@ async function withFake() {
 const panelTabs = () => vscode.window.tabGroups.all.flatMap((g) => g.tabs).filter((t) => /directorscut\.jobPanel/.test(String(t.input && t.input.viewType)));
 
 module.exports = {
-  async "'finished' and 'error' reach the open panel as toasts; 'removed' closes it"() {
+  async "'finished', 'error' and 'warning' reach the open panel as toasts; 'removed' closes it"() {
     const { api } = await withFake();
     fake.addJob({ id: 'seam-del', title: 'To delete', status: 'scenes_review', step: 'scenes' });
     await vscode.commands.executeCommand('directorsCut.openJob', 'seam-del');
     await waitFor(() => api.panelMessages('seam-del').some((m) => m.t === 'state'), 'state for seam-del');
     fake.emit({ jobId: 'seam-del', kind: 'finished', message: 'The final cut is ready.' });
     fake.emit({ jobId: 'seam-del', kind: 'error', message: 'The final cut failed: boom' });
+    fake.emit({ jobId: 'seam-del', kind: 'warning', message: 'Scene 1: The piper voice failed. This scene has captions only.' });
     await waitFor(() => {
       const toasts = api.panelMessages('seam-del').filter((m) => m.t === 'toast');
-      return toasts.some((m) => m.level === 'info' && /ready/.test(m.text)) && toasts.some((m) => m.level === 'error' && /boom/.test(m.text));
-    }, 'finished and error toasts');
+      return toasts.some((m) => m.level === 'info' && /ready/.test(m.text)) && toasts.some((m) => m.level === 'error' && /boom/.test(m.text)) && toasts.some((m) => m.level === 'warn' && /captions only/.test(m.text));
+    }, 'finished, error and warning toasts');
     const before = panelTabs().length;
     await fake.deleteJob('seam-del');
     await waitFor(() => panelTabs().length === before - 1, 'the panel of the deleted job to close');

@@ -420,8 +420,11 @@ export class SceneBuilder {
       } catch (err) {
         if (err instanceof PortError && err.code === 'ABORTED') throw err;
         if (signal.aborted) throw err;
-        warning = `The ${provider} voice failed (${short((err as Error).message, 200)}). This scene has captions only.`;
+        warning = ctx.redactor.redact(`The ${provider} voice failed (${short((err as Error).message, 200)}). This scene has captions only.`);
         ctx.log.warn(warning);
+        // R17.4: tell the user, in the chat thread and as a toast, not only in the log.
+        await ctx.chat.say(jobId, 'note', `${s.scene.title}: ${warning} Fix the voice in Check Setup, then rebuild the scene to add narration.`).catch(() => undefined);
+        ctx.emit(jobId, 'warning', `${s.scene.title}: ${warning}`);
         provider = 'none';
         res = await call('none');
       }

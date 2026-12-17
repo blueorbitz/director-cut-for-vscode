@@ -23,7 +23,9 @@ export type JobEventKind =
   | 'finished'
   | 'error'
   /** A scene's type check ran. Read the result with getTypeIssues(jobId, sceneId). */
-  | 'typeIssues';
+  | 'typeIssues'
+  /** Something degraded but the run goes on (for example a voice fell back to captions only). Shown as a toast. */
+  | 'warning';
 
 export interface JobEvent {
   jobId: string;

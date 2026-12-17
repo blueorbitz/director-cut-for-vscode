@@ -93,3 +93,77 @@ describe('env harvesting', () => {
     expect(containsSecret('plain text')).toBe(false);
   });
 });
+
+describe('redact: more shapes (A-11, A-12, C-2)', () => {
+  const MASKED: Array<[string, string, string]> = [
+    ['url creds', 'url=https://bob:hunter2pw@db.example.com/x', 'hunter2pw'],
+    ['postgres url', 'DATABASE_URL=postgres://u:p4ssw0rdlong@h/db', 'p4ssw0rdlong'],
+    ['quoted with spaces', 'password: "my secret phrase"', 'my secret phrase'],
+    ['json quoted with spaces', '{"password": "my long pass", "x": 1}', 'my long pass'],
+    ['short password', 'password=abc', 'abc'],
+    ['short token', 'token=abc', 'abc'],
+    ['stripe live', 'sk_' + 'live_51H8abcdefghijklmnopqrstuv', 'sk_' + 'live_51H8abcdefghijklmnopqrstuv'],
+    ['elevenlabs style', 'key sk_0123456789abcdef0123456789abcdef', 'sk_0123456789abcdef0123456789abcdef'],
+    ['gitlab pat', 'glpat-abcdefghij0123456789', 'glpat-abcdefghij0123456789'],
+    ['cookie header', 'Cookie: sid=abc12345; other=topsecretvalue99', 'topsecretvalue99'],
+    ['json authorization', '{"Authorization":"Basic dXNlcjpwYXNzd29yZA==","a":1}', 'dXNlcjpwYXNzd29yZA'],
+    ['json bearer', '{"authorization": "Bearer abc123def456"}', 'abc123def456'],
+    ['single quoted', "secret: 'two words here'", 'two words here'],
+    ['x-api-key header', 'x-api-key: abcdef0123', 'abcdef0123']
+  ];
+  it.each(MASKED)('masks %s', (_n, text, value) => {
+    const out = redact(text);
+    expect(out).toContain(REDACTED);
+    expect(out).not.toContain(value);
+    expect(redact(out)).toBe(out);
+  });
+
+  it('keeps the rest of the JSON line intact', () => {
+    expect(redact('{"password": "my long pass", "x": 1}')).toBe(`{"password": "${REDACTED}", "x": 1}`);
+  });
+
+  const KEPT = ['author: Alice Smith', 'token_count: 123456', 'sessionCount: 3', 'tokens: 5', 'authority=local', 'The author wrote this.'];
+  it.each(KEPT)('does not touch ordinary text: %s', (text) => {
+    expect(redact(text)).toBe(text);
+  });
+
+  it('redactDeep keeps author, sessionCount and tokens', () => {
+    expect(redactDeep({ author: 'Jane', sessionCount: 3, tokens: 5, access_token: 'x', sessionId: 's', apiKey: 'k', 'x-auth-token': 'y' })).toEqual({
+      author: 'Jane',
+      sessionCount: 3,
+      tokens: 5,
+      access_token: REDACTED,
+      sessionId: REDACTED,
+      apiKey: REDACTED,
+      'x-auth-token': REDACTED
+    });
+  });
+});
+
+describe('env harvesting: comments and workspace (A-13, A-11)', () => {
+  it('strips an inline comment from unquoted values', () => {
+    expect(harvestEnvSecrets('API_HOST=abcdefghijk # prod')).toEqual(['abcdefghijk']);
+  });
+  it('also harvests the password of a URL value', () => {
+    const vals = harvestEnvSecrets('DATABASE_URL=postgres://u:hunter2hunter2@h/db');
+    expect(vals).toContain('hunter2hunter2');
+  });
+});
+
+describe('harvestWorkspaceSecrets (A-11, A-13)', () => {
+  it('finds values in nested .env files, skips node_modules and templates', async () => {
+    const { mkdirSync, writeFileSync } = await import('node:fs');
+    const { join } = await import('node:path');
+    const { makeTempDir } = await import('../helpers/tmp');
+    const { harvestWorkspaceSecrets } = await import('../../src/core/workspaceSecrets');
+    const root = makeTempDir('dc-harvest-');
+    mkdirSync(join(root, 'apps', 'web'), { recursive: true });
+    mkdirSync(join(root, 'node_modules', 'x'), { recursive: true });
+    writeFileSync(join(root, '.env.production'), 'TOKEN=prodvalue123456\n');
+    writeFileSync(join(root, 'apps', 'web', '.env'), 'API_HOST=abcdefghijk # prod\n');
+    writeFileSync(join(root, 'node_modules', 'x', '.env'), 'NOPE=shouldnotappear1\n');
+    writeFileSync(join(root, '.env.example'), 'KEY=examplevalue123\n');
+    const vals = (await harvestWorkspaceSecrets(root)).sort();
+    expect(vals).toEqual(['abcdefghijk', 'prodvalue123456']);
+  });
+});

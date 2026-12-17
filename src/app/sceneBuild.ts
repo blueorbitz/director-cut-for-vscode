@@ -15,7 +15,7 @@ import type { TypeIssue } from '../core/ports';
 import type { Scene, Step } from '../core/schemas';
 import { sceneCues, toVtt, type Cue } from '../core/subtitles';
 import { classifyUrl } from '../core/urlSafety';
-import { describeModelError, runRole, type AppContext } from './appContext';
+import { describeModelError, runRole, trustedRunUrls, type AppContext } from './appContext';
 import { VIDEO } from './finalCut';
 import type { Semaphore } from './semaphore';
 
@@ -338,7 +338,7 @@ export class SceneBuilder {
       return new URL(u, base).toString();
     };
     const state = await ctx.store.get(jobId);
-    const own = [base, state.brief.run?.url, ctx.configOf(jobId).config.run.url].filter((x): x is string => !!x);
+    const own = trustedRunUrls([base, state.brief.run?.url, ctx.configOf(jobId).config.run.url]);
     let steps: Step[];
     let startUrl: string;
     try {

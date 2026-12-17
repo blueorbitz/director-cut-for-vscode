@@ -10,7 +10,7 @@ import { resolveWorkspacePath, type AgentEvent } from '../agent/tools/env';
 import { writeJsonAtomic } from '../core/fsAtomic';
 import { classifyUrl } from '../core/urlSafety';
 import type { Request } from '../core/schemas';
-import { describeModelError, runRole, type AppContext } from './appContext';
+import { describeModelError, runRole, trustedRunUrls, type AppContext } from './appContext';
 import { readGitRange, type GitRunner } from './gitRange';
 
 export type UnderstandOutcome = 'storyboard' | 'needsUrl' | 'failed' | 'cancelled' | 'skipped';
@@ -53,7 +53,7 @@ export interface UnderstandOptions {
 
 /** True when the brief points at a URL the user has not allowed yet. */
 export function needsThirdPartyConfirmation(url: string, allowedHosts: readonly string[], ownUrl?: string): boolean {
-  const c = classifyUrl(url, ownUrl ? [ownUrl] : []);
+  const c = classifyUrl(url, trustedRunUrls([ownUrl]));
   return c.needsConfirmation && !allowedHosts.includes(c.host);
 }
 

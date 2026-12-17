@@ -18,3 +18,4 @@ test/integration/.build/
 test/integration/screens/
 
 test/e2e/screens/
+.director-cut/

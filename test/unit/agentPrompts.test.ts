@@ -23,7 +23,9 @@ describe('prompts and skills', () => {
 
   it('puts the skills behind the role prompt and strips frontmatter', () => {
     const p = rolePromptFor('scene-builder');
-    expect(p.startsWith('You are the scene builder')).toBe(true);
+    expect(p.startsWith('ROLE: scene-builder\n')).toBe(true);
+    expect(p).toContain('You are the scene builder');
+    for (const role of ['director', 'capture', 'voiceover', 'chat'] as const) expect(rolePromptFor(role).startsWith('ROLE: ' + role + '\n')).toBe(true);
     expect(p).toContain('# Skill: stageshow');
     expect(p).not.toMatch(/^name: /m);
     expect(rolePromptFor('chat')).not.toContain('# Skill');

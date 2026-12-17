@@ -135,17 +135,11 @@ export interface AutoPilotOptions {
   override?: (role: string, taskText: string, call: SendCall) => Reply | StreamEvent[] | undefined;
 }
 
-const ROLE_MARKERS: Array<[string, string]> = [
-  ['You are the director', 'director'],
-  ['You are the capture agent', 'capture'],
-  ['You are the voiceover agent', 'voiceover'],
-  ['You are the scene builder', 'scene-builder'],
-  ['You are the assistant in the Director', 'chat']
-];
-
+/** Every role prompt starts with a stable marker line, ROLE: <role> (src/agent/prompts/*.md). */
 export function roleOfPrompt(text: string): string {
-  for (const [marker, role] of ROLE_MARKERS) if (text.startsWith(marker)) return role;
-  return 'unknown';
+  const m = /^ROLE: (\S+)/.exec(text);
+  if (m?.[1]) return m[1];
+return 'unknown';
 }
 
 /**

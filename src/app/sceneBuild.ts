@@ -16,7 +16,7 @@ import type { Scene, Step } from '../core/schemas';
 import { sceneCues, toVtt, type Cue } from '../core/subtitles';
 import { classifyUrl } from '../core/urlSafety';
 import { describeModelError, runRole, type AppContext } from './appContext';
-import { VIDEO } from './finalCut';
+import { findClip, VIDEO } from './finalCut';
 import type { Semaphore } from './semaphore';
 
 export const PADDING_SECONDS = 0.6;
@@ -287,9 +287,9 @@ export class SceneBuilder {
   // ------------------------------------------------------------------ capture
 
   private async captureStep(s: Session, opts: BuildOptions, priorDir: string | undefined): Promise<void> {
-    const clipName = 'clip.mp4';
-    if (opts.reuseClip && priorDir && (await pathExists(path.join(priorDir, clipName)))) {
-      for (const f of [clipName, 'events.json']) {
+    const priorClip = opts.reuseClip && priorDir ? await findClip(priorDir) : undefined;
+    if (priorDir && priorClip) {
+      for (const f of [path.basename(priorClip), 'events.json']) {
         if (await pathExists(path.join(priorDir, f))) await fsp.copyFile(path.join(priorDir, f), path.join(s.tmpDir, f));
       }
       return;
@@ -305,7 +305,7 @@ export class SceneBuilder {
     });
     if (s.hold) throw s.hold;
     if (s.failure) throw new SceneFailure(s.failure);
-    if (!(await pathExists(path.join(s.tmpDir, clipName)))) {
+    if (!(await findClip(s.tmpDir))) {
       throw new SceneFailure(s.captureError ?? 'The recording did not produce a clip. Switch this scene to Staged, or fix the steps and rebuild.');
     }
   }
@@ -320,7 +320,7 @@ export class SceneBuilder {
     const { ctx } = this;
     const s = this.session(jobId, sceneId);
     if (s.scene.kind !== 'record') throw new ToolError(`Scene ${sceneId} is ${s.scene.kind}, not record. Nothing to capture.`);
-    if (await pathExists(path.join(s.tmpDir, 'clip.mp4'))) return 'A clip is already in place. It was kept.';
+    if (await findClip(s.tmpDir)) return 'A clip is already in place. It was kept.';
     let base: string | undefined;
     try {
       base = await this.resolveRunUrl(s, signal);
@@ -393,11 +393,12 @@ export class SceneBuilder {
       }
       throw err;
     }
-    if (!(await pathExists(path.join(s.tmpDir, 'clip.mp4')))) {
+    const clip = await findClip(s.tmpDir);
+    if (!clip) {
       s.captureError = 'The recording finished but made no clip.';
       throw new ToolError(s.captureError);
     }
-    return `Recorded scene ${sceneId}: clip.mp4, still.png and events.json are in the build folder.`;
+    return `Recorded scene ${sceneId}: ${path.basename(clip)}, still.png and events.json are in the build folder.`;
   }
 
   // ------------------------------------------------------------------ voice
@@ -573,7 +574,7 @@ export class SceneBuilder {
     const meta = await this.readMeta(s.tmpDir);
     const cues = (await pathExists(path.join(s.tmpDir, 'cues.json'))) ? await readJsonFile(path.join(s.tmpDir, 'cues.json')) : [];
     const hasVoice = await pathExists(path.join(s.tmpDir, 'voice.wav'));
-    const hasClip = await pathExists(path.join(s.tmpDir, 'clip.mp4'));
+    const clip = await findClip(s.tmpDir);
     const lengthSeconds = meta?.lengthSeconds ?? s.scene.seconds;
     const brand = state.brief.brand;
     const props: Record<string, unknown> = {
@@ -587,8 +588,8 @@ export class SceneBuilder {
       audio: hasVoice ? 'voice.wav' : '',
       cues
     };
-    if (hasClip) {
-      props.clip = 'clip.mp4';
+    if (clip) {
+      props.clip = path.basename(clip);
       props.maskRegions = await this.maskRegions(s.tmpDir);
     }
     if (data && Object.keys(data).length > 0) props.data = ctx.redactor.redactDeep(data);

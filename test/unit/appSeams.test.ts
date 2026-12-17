@@ -43,12 +43,12 @@ describe('per-role model overrides through the service (R16.6)', () => {
     autoPilot(t.h.client);
     const id = await t.svc.createJob({ title: 'Demo', brief: makeBrief({ source: { type: 'none', value: '' } }) });
     await t.svc.whenIdle(id);
-    const directorCalls = t.h.client.calls.filter((_, i) => t.h.client.firstPrompt(i).startsWith('You are the director'));
+    const directorCalls = t.h.client.calls.filter((_, i) => t.h.client.firstPrompt(i).startsWith('ROLE: director\n'));
     expect(directorCalls.length).toBeGreaterThan(0);
     expect(new Set(directorCalls.map((c) => c.model.id))).toEqual(new Set(['strong']));
     await t.svc.confirmStoryboard(id);
     await t.svc.whenIdle(id);
-    const voice = t.h.client.calls.filter((_, i) => t.h.client.firstPrompt(i).startsWith('You are the voiceover agent'));
+    const voice = t.h.client.calls.filter((_, i) => t.h.client.firstPrompt(i).startsWith('ROLE: voiceover\n'));
     expect(voice.length).toBeGreaterThan(0);
     for (const c of voice) expect(c.model.id).toBe('base');
   });

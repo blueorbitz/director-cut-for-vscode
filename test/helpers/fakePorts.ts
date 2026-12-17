@@ -56,6 +56,8 @@ export class FakePorts {
 
   /** Results of successive typechecks. When empty, the typecheck is clean. */
   typecheckResults: TypeIssue[][] = [];
+  /** File name the fake capture writes. The real capture.mjs writes clip.webm (no ffmpeg step). */
+  clipName = 'clip.mp4';
   appStarts = 0;
   appStops = 0;
   authExists = false;
@@ -131,7 +133,7 @@ export class FakePorts {
     capture: (req: CaptureRequest): Promise<CaptureResult> =>
       this.enter('capture.capture', [{ ...req, signal: undefined, onProgress: undefined }], req.signal, async () => {
         await fsp.mkdir(req.outDir, { recursive: true });
-        const clip = path.join(req.outDir, 'clip.mp4');
+        const clip = path.join(req.outDir, this.clipName);
         const still = path.join(req.outDir, 'still.png');
         const events = path.join(req.outDir, 'events.json');
         await fsp.writeFile(clip, 'fake-clip');

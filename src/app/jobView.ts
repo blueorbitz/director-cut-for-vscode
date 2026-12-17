@@ -18,7 +18,7 @@ import type { AppContext } from './appContext';
 import { readPendingUrl } from './director';
 import type { OrchRunView } from './orchestrator';
 import { AI_CHANGE_FILE, type AiChangeMarker } from '../agent/tools/storyboardTools';
-import { OUT_FILES } from './finalCut';
+import { findClip, OUT_FILES } from './finalCut';
 
 const STEP_ORDER: readonly StepName[] = ['brief', 'storyboard', 'scenes', 'final'];
 
@@ -108,7 +108,7 @@ export async function buildJobView(ctx: AppContext, id: string, uris: UriMapper,
     if (shown !== version) view.selectedVersion = shown;
     if (shown > 0) {
       const dir = store.sceneDir(id, sc.id, shown);
-      const preview = sc.kind === 'record' ? ((await uri(path.join(dir, 'clip.mp4'))) ?? (await uri(path.join(dir, 'preview.mp4')))) : await uri(path.join(dir, 'preview.mp4'));
+      const preview = sc.kind === 'record' ? ((await uri((await findClip(dir)) ?? path.join(dir, 'clip.mp4'))) ?? (await uri(path.join(dir, 'preview.mp4')))) : await uri(path.join(dir, 'preview.mp4'));
       const still = await uri(path.join(dir, 'still.png'));
       const captions = await uri(path.join(dir, 'captions.vtt'));
       const audio = await uri(path.join(dir, 'voice.wav'));

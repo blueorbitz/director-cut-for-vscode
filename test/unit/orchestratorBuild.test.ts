@@ -3,6 +3,7 @@ import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { createAppContext } from '../../src/app/appContext';
 import { Orchestrator } from '../../src/app/orchestrator';
+import { findClip } from '../../src/app/finalCut';
 import { PortError } from '../../src/core/ports';
 import type { Scene } from '../../src/core/schemas';
 import { JobStore } from '../../src/core/jobStore';
@@ -105,6 +106,22 @@ describe('Orchestrator: building scenes', () => {
     expect(runs.slice(0, 3).map((r) => r.role)).toEqual(['capture', 'voiceover', 'scene-builder']);
   });
 
+  it('takes the clip.webm the real capture script writes: props, panel preview and the final cut use it', async () => {
+    const t = make();
+    t.h.ports.clipName = 'clip.webm';
+    autoPilot(t.h.client);
+    const id = await jobBuilding(t.h, [recordScene('r1'), ...fillers(2)], withApp());
+    t.orch.start(id);
+    await t.orch.whenIdle();
+    const state = await t.h.store.get(id);
+    expect(state.scenes.r1).toMatchObject({ status: 'ready', version: 1 });
+    const v1 = t.h.store.sceneDir(id, 'r1', 1);
+    expect(await exists(path.join(v1, 'clip.webm'))).toBe(true);
+    const props = JSON.parse(await fsp.readFile(path.join(v1, 'props.json'), 'utf8'));
+    expect(props.clip).toBe('clip.webm');
+    expect(await findClip(v1)).toBe(path.join(v1, 'clip.webm'));
+  });
+
   it('resolves relative scene URLs against the running app and fails a scene with no app URL', async () => {
     const t = make();
     autoPilot(t.h.client);
@@ -136,7 +153,7 @@ describe('Orchestrator: building scenes', () => {
     const state = await t.h.store.get(id);
     expect(state.scenes.s1?.status).toBe('ready');
     expect(t.h.ports.count('scene.typecheck')).toBe(3 + 2);
-    const idx = t.h.client.calls.map((_, i) => i).filter((i) => t.h.client.firstPrompt(i).startsWith('You are the scene builder'));
+    const idx = t.h.client.calls.map((_, i) => i).filter((i) => t.h.client.firstPrompt(i).startsWith('ROLE: scene-builder\n'));
     const second = t.h.client.calls[idx[1] ?? 0]?.messages.at(-1)?.parts.map((p) => (p.type === 'toolResult' ? p.text : '')).join('');
     expect(second).toContain('Scene.tsx:3:5 Type error one');
     expect(second).toContain('fixesLeft 3');

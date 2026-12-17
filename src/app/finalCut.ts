@@ -11,6 +11,18 @@ import { buildScriptMarkdown, toSrt, toVtt, type Cue } from '../core/subtitles';
 import type { JobStore } from '../core/jobStore';
 
 export const VIDEO = { fps: 30, width: 1920, height: 1080 } as const;
+/** Names a recorded clip may have: capture.mjs writes clip.webm; clip.mp4 when it was converted (design 9). */
+export const CLIP_NAMES = ['clip.mp4', 'clip.webm'] as const;
+
+/** The recorded clip in a scene folder, or undefined. */
+export async function findClip(dir: string): Promise<string | undefined> {
+  for (const name of CLIP_NAMES) {
+    const p = path.join(dir, name);
+    if (await pathExists(p)) return p;
+  }
+  return undefined;
+}
+
 export const OUT_FILES = ['final.mp4', 'subtitles.srt', 'subtitles.vtt', 'script.md', 'storyboard.json'] as const;
 
 export class FinalCutError extends Error {
@@ -54,7 +66,7 @@ export async function collect(store: JobStore, jobId: string, state: JobState, s
     const cues = cuesFile ? ((await readJsonFile(cuesFile)) as unknown[]).filter(isCue) : [];
     const narrationFile = await opt(dir, 'narration.txt');
     const voice = await opt(dir, 'voice.wav');
-    const clip = await opt(dir, 'clip.mp4');
+    const clip = await findClip(dir);
     out.push({
       scene,
       version: st.acceptedVersion,

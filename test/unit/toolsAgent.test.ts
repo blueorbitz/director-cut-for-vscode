@@ -450,3 +450,25 @@ describe('explore_url trust (A-01, A-17)', () => {
     expect(pulled).toBeLessThan(10);
   });
 });
+describe('read tools and links (A-02, A-03)', () => {
+  it('read_file and list_files refuse a junction into auth state and an NTFS stream of .env', async () => {
+    const { mkdirSync, symlinkSync, writeFileSync } = await import('node:fs');
+    const t = await setup();
+    const auth = path.join(t.workspaceRoot, '.director-cut', 'auth');
+    mkdirSync(auth, { recursive: true });
+    writeFileSync(path.join(auth, 'state.json'), '{"cookies":[{"name":"sid","value":"LIVECOOKIE"}]}');
+    symlinkSync(auth, path.join(t.workspaceRoot, 'link'), 'junction');
+    writeFileSync(path.join(t.workspaceRoot, '.env'), 'DATABASE_URL=postgres://u:hunter2hunter2@h/db');
+    for (const [tool, input] of [
+      ['read_file', { path: 'link/state.json' }],
+      ['list_files', { path: 'link' }],
+      ['read_file', { path: '.env::$DATA' }],
+      ['read_file', { path: '.env' }]
+    ] as const) {
+      const r = await t.call('director', tool, input);
+      expect(r.ok, `${tool} ${JSON.stringify(input)}`).toBe(false);
+      expect(r.text).not.toContain('LIVECOOKIE');
+      expect(r.text).not.toContain('hunter2hunter2');
+    }
+  });
+});

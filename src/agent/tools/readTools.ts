@@ -50,7 +50,7 @@ export function readFileTool(env: ToolEnv): ToolDef {
     async handler(input) {
       const rel = String(input.path);
       const abs = resolveWorkspacePath(env, rel);
-      if (isSecretFile(abs)) throw new ToolError(`path: ${rel} may hold secrets and is not shared`);
+      if (isSecretFile(path.relative(env.workspaceRoot, abs))) throw new ToolError(`path: ${rel} may hold secrets and is not shared`);
       let st;
       try {
         st = await fsp.stat(abs);

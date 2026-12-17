@@ -4,6 +4,7 @@
 import { promises as fsp } from 'node:fs';
 import path from 'node:path';
 import { resolveWorkspacePath, isSecretFile, type ToolEnv } from './env';
+import { isInside } from '../../core/paths';
 import { ToolError, type ToolDef } from '../toolRegistry';
 
 const SKIP_DIRS = new Set([
@@ -46,8 +47,11 @@ export interface Analysis {
   git?: { range?: string; commits: string[]; changedFiles: string[]; areas: Array<{ area: string; files: number }>; changedPages: string[]; changedRoutes: string[] };
 }
 
+/** Reads a regular file. A link (symlink or junction), a secret file or anything else is read as empty text. */
 async function readText(p: string): Promise<string> {
   try {
+    const lst = await fsp.lstat(p);
+    if (lst.isSymbolicLink() || !lst.isFile() || isSecretFile(path.basename(p))) return '';
     const fh = await fsp.open(p, 'r');
     try {
       const buf = Buffer.alloc(MAX_READ);
@@ -61,7 +65,7 @@ async function readText(p: string): Promise<string> {
   }
 }
 
-async function walk(root: string): Promise<string[]> {
+async function walk(root: string, skipAbs: readonly string[]): Promise<string[]> {
   const out: string[] = [];
   const visit = async (dir: string, rel: string): Promise<void> => {
     if (out.length >= MAX_FILES) return;
@@ -76,7 +80,8 @@ async function walk(root: string): Promise<string[]> {
       if (out.length >= MAX_FILES) return;
       const r = rel ? `${rel}/${e.name}` : e.name;
       if (e.isDirectory()) {
-        if (!SKIP_DIRS.has(e.name)) await visit(path.join(dir, e.name), r);
+        const sub = path.join(dir, e.name);
+        if (!SKIP_DIRS.has(e.name) && !skipAbs.some((d) => isInside(d, sub))) await visit(sub, r);
       } else if (e.isFile()) {
         out.push(r);
       }
@@ -255,10 +260,10 @@ function deriveFeatures(readme: Analysis['readme'], pages: Analysis['pages'], ro
 }
 
 /** Scans `root`. Throws when it is not a folder. */
-export async function analyzeProject(root: string, gitRange?: GitRangeInput): Promise<Analysis> {
+export async function analyzeProject(root: string, gitRange?: GitRangeInput, skipAbs: readonly string[] = []): Promise<Analysis> {
   const st = await fsp.stat(root).catch(() => undefined);
   if (!st?.isDirectory()) throw new Error(`project path not found: ${path.basename(root)}`);
-  const files = await walk(root);
+  const files = await walk(root, skipAbs);
   const readme = await findReadme(root);
   const pkg = await readPackage(root);
   const pr = await findPagesAndRoutes(root, files);
@@ -326,7 +331,7 @@ export function analyzeProjectTool(env: ToolEnv): ToolDef {
         if (!gitRange) gitRange = { range: src.range ?? src.value, changedFiles: [], commits: [] };
       }
       try {
-        return JSON.stringify(await analyzeProject(abs, gitRange), null, 2);
+        return JSON.stringify(await analyzeProject(abs, gitRange, env.denyDirs), null, 2);
       } catch (err) {
         throw new ToolError(`path: ${(err as Error).message}`);
       }

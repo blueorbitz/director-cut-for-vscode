@@ -6,7 +6,7 @@
 import { promises as fsp } from 'node:fs';
 import path from 'node:path';
 import { systemClock, type Clock } from './clock';
-import { appendJsonl, pathExists, readJsonFile, readJsonl, writeJsonAtomic } from './fsAtomic';
+import { appendJsonl, defaultOps, pathExists, readJsonFile, readJsonl, renameWithRetry, writeJsonAtomic } from './fsAtomic';
 import { uniqueJobId } from './ids';
 import { assertJobId, assertSceneId } from './paths';
 import {
@@ -64,6 +64,29 @@ export class OwnerBusyError extends Error {
     this.name = 'OwnerBusyError';
   }
 }
+
+/** Thrown by saveStoryboard when `expectedVersion` is not the current version: someone saved in between. */
+export class StoryboardConflictError extends Error {
+  constructor(
+    readonly expected: number,
+    readonly actual: number
+  ) {
+    super(`The storyboard changed (version ${actual}, expected ${expected}). Read it again and retry.`);
+    this.name = 'StoryboardConflictError';
+  }
+}
+
+/** Thrown by commitSceneBuild when the scene was edited, removed or cancelled while it was building. The build folder is gone. */
+export class BuildSupersededError extends Error {
+  constructor(sceneId: string) {
+    super(`Scene ${sceneId} changed while it was building. The build was dropped.`);
+    this.name = 'BuildSupersededError';
+  }
+}
+
+/** A running owner refreshes `owner.at` every OWNER_HEARTBEAT_MS; one that did not for OWNER_STALE_MS is dead, whatever its pid says. */
+export const OWNER_HEARTBEAT_MS = 30_000;
+export const OWNER_STALE_MS = 120_000;
 
 const RUNNING: readonly JobStatus[] = ['understanding', 'building', 'rendering'];
 
@@ -181,9 +204,24 @@ export class JobStore {
   async create(input: { title: string; brief: Brief; id?: string }): Promise<JobState> {
     await fsp.mkdir(this.jobsDir(), { recursive: true });
     const existing = await this.listIds();
-    const id = input.id ? assertJobId(input.id) : uniqueJobId(input.title, existing);
-    if (existing.includes(id)) throw new Error(`Job ${id} already exists.`);
     const now = this.clock.iso();
+    // Claim the folder with a non-recursive mkdir: of two creates with the same title, one gets the next suffix.
+    let id = '';
+    for (;;) {
+      id = input.id ? assertJobId(input.id) : uniqueJobId(input.title, existing);
+      if (existing.includes(id)) {
+        if (input.id) throw new Error(`Job ${id} already exists.`);
+        continue;
+      }
+      try {
+        await fsp.mkdir(this.jobDir(id));
+        break;
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err;
+        if (input.id) throw new Error(`Job ${id} already exists.`);
+        existing.push(id);
+      }
+    }
     const state: JobState = {
       schema: SCHEMA_VERSION,
       id,
@@ -199,7 +237,6 @@ export class JobStore {
       updatedAt: now,
       counters: { request: 0 }
     };
-    await fsp.mkdir(this.jobDir(id), { recursive: true });
     await this.writeState(state);
     this.emit(id, 'created');
     return state;
@@ -301,7 +338,18 @@ export class JobStore {
 
   // ------------------------------------------------------------ storyboard
 
+  /**
+   * The storyboard of a version, or the current one. state.json decides which version is current, so a crash between the
+   * version file, state.json and the storyboard.json mirror (C-11, B-16b) never shows a storyboard the state does not know.
+   */
   async getStoryboard(id: string, version?: number): Promise<Storyboard | undefined> {
+    if (version === undefined) {
+      const current = await this.readState(id).then((s) => s.storyboardVersion, () => 0);
+      if (current > 0) {
+        const file = path.join(this.versionsDir(id), `${current}.json`);
+        if (await pathExists(file)) return parseStoryboard(await readJsonFile(file));
+      }
+    }
     const file = version === undefined ? this.storyboardPath(id) : path.join(this.versionsDir(id), `${version}.json`);
     if (!(await pathExists(file))) return undefined;
     return parseStoryboard(await readJsonFile(file));
@@ -326,10 +374,19 @@ export class JobStore {
   }
 
   /** Validates and saves a new storyboard version. Changed and new scenes go back to pending. */
-  async saveStoryboard(id: string, scenesInput: readonly unknown[], by: 'user' | 'crew', summary?: string): Promise<SaveStoryboardResult> {
+  async saveStoryboard(
+    id: string,
+    scenesInput: readonly unknown[],
+    by: 'user' | 'crew',
+    summary?: string,
+    opts: { expectedVersion?: number } = {}
+  ): Promise<SaveStoryboardResult> {
     const scenes: Scene[] = parseScenes(scenesInput);
     const result = await this.withJob(id, async () => {
       const state = await this.readState(id);
+      if (opts.expectedVersion !== undefined && opts.expectedVersion !== state.storyboardVersion) {
+        throw new StoryboardConflictError(opts.expectedVersion, state.storyboardVersion);
+      }
       const previous = state.storyboardVersion > 0 ? await this.getStoryboard(id, state.storyboardVersion) : undefined;
       const diff = diffScenes(previous?.scenes ?? [], scenes);
       const version = state.storyboardVersion + 1;
@@ -340,8 +397,9 @@ export class JobStore {
         at: this.clock.iso(),
         summary: summary?.trim() || (previous ? describeDiff(diff) : `first storyboard, ${scenes.length} scenes`)
       };
+      // Order: version file, then state.json (the truth), then the storyboard.json mirror. A crash in between leaves
+      // a mirror that is behind state.json, never a storyboard the state does not know (C-11, B-16b).
       await writeJsonAtomic(path.join(this.versionsDir(id), `${version}.json`), storyboard);
-      await writeJsonAtomic(this.storyboardPath(id), storyboard);
 
       const nextScenes: JobState['scenes'] = {};
       const rebuild = new Set([...diff.changed, ...diff.added]);
@@ -353,6 +411,7 @@ export class JobStore {
       state.scenes = nextScenes;
       state.storyboardVersion = version;
       await this.writeState(state);
+      await writeJsonAtomic(this.storyboardPath(id), storyboard);
       return { storyboard, diff, state };
     });
     this.emit(id, 'storyboard');
@@ -410,23 +469,35 @@ export class JobStore {
   async beginSceneBuild(id: string, sceneId: string): Promise<{ tmpDir: string; version: number }> {
     const root = this.sceneRoot(id, sceneId);
     const tmpDir = path.join(root, '.building');
-    await fsp.rm(tmpDir, { recursive: true, force: true });
+    await this.rmDir(tmpDir);
     await fsp.mkdir(tmpDir, { recursive: true });
     return { tmpDir, version: (await this.latestSceneVersionOnDisk(id, sceneId)) + 1 };
   }
 
-  async commitSceneBuild(id: string, sceneId: string): Promise<number> {
+  /** Removes a folder; on Windows a lingering child process or a scanner can hold it for a moment (B-11). */
+  private async rmDir(dir: string): Promise<void> {
+    await fsp.rm(dir, { recursive: true, force: true, maxRetries: 6, retryDelay: 50 });
+  }
+
+  /**
+   * Moves the build folder to the next version folder and records it in state.json. With `requireStatus` the commit
+   * happens only when the scene is still in that status (the scene was not edited, removed or cancelled meanwhile);
+   * otherwise the build folder is deleted and BuildSupersededError is thrown (B-9).
+   */
+  async commitSceneBuild(id: string, sceneId: string, opts: { requireStatus?: SceneStatus } = {}): Promise<number> {
     const version = await this.withJob(id, async () => {
       const tmpDir = path.join(this.sceneRoot(id, sceneId), '.building');
       if (!(await pathExists(tmpDir))) throw new Error(`No build in progress for scene ${sceneId}.`);
-      const next = (await this.latestSceneVersionOnDisk(id, sceneId)) + 1;
-      await fsp.rename(tmpDir, this.sceneDir(id, sceneId, next));
       const state = await this.readState(id);
       const sc = state.scenes[sceneId];
-      if (sc) {
-        sc.version = next;
-        await this.writeState(state);
+      if (!sc || (opts.requireStatus !== undefined && sc.status !== opts.requireStatus)) {
+        await this.rmDir(tmpDir);
+        throw new BuildSupersededError(sceneId);
       }
+      const next = (await this.latestSceneVersionOnDisk(id, sceneId)) + 1;
+      await renameWithRetry(defaultOps, tmpDir, this.sceneDir(id, sceneId, next));
+      sc.version = next;
+      await this.writeState(state);
       return next;
     });
     this.emit(id, 'scene');
@@ -434,7 +505,7 @@ export class JobStore {
   }
 
   async discardSceneBuild(id: string, sceneId: string): Promise<void> {
-    await fsp.rm(path.join(this.sceneRoot(id, sceneId), '.building'), { recursive: true, force: true });
+    await this.rmDir(path.join(this.sceneRoot(id, sceneId), '.building'));
   }
 
   // ------------------------------------------------------------ request queue
@@ -472,7 +543,21 @@ export class JobStore {
     const o = state.owner;
     if (!o) return 'none';
     if (o.sessionId === this.sessionId) return 'self';
+    // A reused pid, or a new session in the same process, must not look live forever (C-10, B-16a): the owner
+    // refreshes `at` while it works, so a record that was not refreshed for OWNER_STALE_MS is dead.
+    const age = this.clock.now().getTime() - Date.parse(o.at);
+    if (Number.isFinite(age) && age > OWNER_STALE_MS) return 'stale';
     return this.pidAlive(o.pid) ? 'live' : 'stale';
+  }
+
+  /** The owner's heartbeat: refreshes `owner.at` while this session works on the job. Does nothing for another owner. */
+  async touchOwner(id: string): Promise<void> {
+    await this.withJob(id, async () => {
+      const s = await this.readState(id);
+      if (!s.owner || s.owner.sessionId !== this.sessionId) return;
+      s.owner.at = this.clock.iso();
+      await this.writeState(s);
+    });
   }
 
   /** True when the job was running but nothing is working on it now. */
@@ -498,7 +583,12 @@ export class JobStore {
   // ------------------------------------------------------------ logs
 
   async appendLog(id: string, name: 'chat.jsonl' | 'agent-runs.jsonl', value: unknown): Promise<void> {
-    await appendJsonl(path.join(this.jobDir(id), name), value);
+    try {
+      // A removed job must not come back because a late run row arrives (B-12a).
+      await appendJsonl(path.join(this.jobDir(id), name), value, { createDir: false });
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
+    }
   }
 
   async readLog(id: string, name: 'chat.jsonl' | 'agent-runs.jsonl'): Promise<unknown[]> {

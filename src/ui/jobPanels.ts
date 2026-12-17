@@ -17,6 +17,8 @@ export interface PanelDeps {
   actions: PanelActions;
   log: Logger;
   modelState: ModelState;
+  /** Settles when the service has had its first start-up attempt. Restored panels wait for it. */
+  ready?: Promise<void>;
 }
 
 /** Everything one webview host needs, shared by the job panel and the storyboard editor. */
@@ -271,7 +273,13 @@ export class JobPanels implements vscode.WebviewPanelSerializer, vscode.Disposab
   /** Restores panels after a window reload. The webview app stores {jobId} with setState. */
   async deserializeWebviewPanel(panel: vscode.WebviewPanel, state: unknown): Promise<void> {
     const jobId = typeof state === 'object' && state !== null && typeof (state as { jobId?: unknown }).jobId === 'string' ? (state as { jobId: string }).jobId : undefined;
-    if (!jobId || this.panels.has(jobId)) {
+    if (!jobId) {
+      panel.dispose();
+      return;
+    }
+    // The extension may still be starting: wait, or jobDir() would throw on the stand-in service.
+    await this.deps.ready;
+    if (this.panels.has(jobId)) {
       panel.dispose();
       return;
     }

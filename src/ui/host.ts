@@ -63,6 +63,9 @@ export async function activateHost(context: vscode.ExtensionContext, factories: 
   let fallbackModels: ReturnType<Factories['createModelClient']> | undefined;
   let lastNotified: string | undefined;
   let running = Promise.resolve();
+  /** Settles once the first start-up attempt ended (service or the unavailable stand-in is in place). Restored panels wait for it. */
+  let markReady: () => void = () => undefined;
+  const ready = new Promise<void>((resolve) => (markReady = resolve));
   /** Set when an integration test injected its own service; start-ups then leave it in place. */
   let testService: JobServiceApi | undefined;
 
@@ -78,7 +81,7 @@ export async function activateHost(context: vscode.ExtensionContext, factories: 
 
   const roleOverrides = roleOverridesReader(() => vscode.workspace.getConfiguration('directorsCut').get<unknown>('model.roleOverrides'), (m) => log.warn(m));
   const actions = new Actions({ api: switchable, log, models, modelState });
-  const panelDeps = { extensionUri: context.extensionUri, api: switchable, actions, log, modelState };
+  const panelDeps = { extensionUri: context.extensionUri, api: switchable, actions, log, modelState, ready };
   const panels = new JobPanels(panelDeps);
   const tree = new JobsTree(switchable);
   const statusBar = new StatusBar(switchable, modelState);
@@ -219,6 +222,8 @@ export async function activateHost(context: vscode.ExtensionContext, factories: 
     log.error(`Activation problem: ${reason}`);
     switchable.set(unavailableService(reason));
     void vscode.window.showErrorMessage(`Director's Cut could not start: ${reason}`);
+  } finally {
+    markReady();
   }
 
   if (context.extensionMode !== vscode.ExtensionMode.Test) return {};

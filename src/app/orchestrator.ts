@@ -391,7 +391,7 @@ export class Orchestrator {
         () =>
           renderFinalCut({ store: ctx.store, render: (m, s, p) => ctx.deps.ports.render.finalCut(m, s, p) }, jobId, signal, (p) => {
             if (p.percent !== undefined) fin.progress = p.percent / 100;
-            ctx.emit(jobId, 'progress', p.label ?? 'Rendering the final cut');
+            ctx.emit(jobId, 'progress', p.label ?? 'Rendering the final cut', p.percent);
           }),
         signal
       );

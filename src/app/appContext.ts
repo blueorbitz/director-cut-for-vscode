@@ -63,7 +63,7 @@ export interface AppContext {
   readonly options: ServiceOptions;
   /** Events raised by tools while a run is going: used to learn that a URL needs confirmation. */
   readonly agentEvents: Array<(e: AgentEvent) => void>;
-  emit(jobId: string, kind: JobEvent['kind'], message?: string): void;
+  emit(jobId: string, kind: JobEvent['kind'], message?: string, percent?: number): void;
 }
 
 export function describeModelError(err: unknown): string {
@@ -95,7 +95,8 @@ export function createAppContext(deps: JobServiceDeps, options: ServiceOptions =
   const redactor = new Redactor();
   redactor.addLiterals(deps.secrets ?? []);
   const bus = new EventBus();
-  const emit = (jobId: string, kind: JobEvent['kind'], message?: string): void => bus.emit({ jobId, kind, ...(message ? { message } : {}) });
+  const emit = (jobId: string, kind: JobEvent['kind'], message?: string, percent?: number): void =>
+    bus.emit({ jobId, kind, ...(message ? { message } : {}), ...(percent !== undefined ? { percent } : {}) });
   const agentEvents: Array<(e: AgentEvent) => void> = [];
 
   const picker = new ModelPicker({

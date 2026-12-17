@@ -16,7 +16,8 @@
   "main": "./dist/extension.js",
   "activationEvents": [
     "workspaceContains:director-cut.yaml",
-    "onView:directorscut.jobs"
+    "onView:directorscut.jobs",
+    "onWebviewPanel:directorscut.jobPanel"
   ],
   "capabilities": {
     "untrustedWorkspaces": {

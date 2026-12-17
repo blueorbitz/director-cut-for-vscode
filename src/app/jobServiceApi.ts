@@ -32,6 +32,8 @@ export interface JobEvent {
   kind: JobEventKind;
   /** Short text for the live region or a toast, when there is one. */
   message?: string;
+  /** For 'progress' events of a long step (the final cut): 0 to 100 when the step reports a figure. */
+  percent?: number;
   /** The scene the event is about, when there is one (always set for 'typeIssues'). */
   sceneId?: string;
 }

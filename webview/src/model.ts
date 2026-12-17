@@ -138,6 +138,8 @@ export function reduce(state: AppState, action: Action): AppState {
       return next;
     }
   }
+  // A message type this build does not know (a newer host, a test-only message) must never wipe the state.
+  return state;
 }
 
 /** True when unsaved edits would be replaced by what the host now holds. */
@@ -201,8 +203,27 @@ export function nextSceneId(scenes: readonly { id: string }[]): string {
   return `s${n}`;
 }
 
+/** 'panel' is the job panel with every step; 'storyboard' is the storyboard.json custom editor (one step, no step bar). */
+export type ViewMode = 'panel' | 'storyboard';
+
+export interface HostPage {
+  mode: ViewMode;
+  jobId?: string;
+  /** Integration tests only: answer 'dc:dump' with the rendered text. */
+  test: boolean;
+}
+
+/** Reads what the host put on <body>: data-mode, data-job-id and data-test. */
+export function readHostPage(data: Record<string, string | undefined>): HostPage {
+  const page: HostPage = { mode: data.mode === 'storyboard' ? 'storyboard' : 'panel', test: data.test === '1' };
+  if (data.jobId) page.jobId = data.jobId;
+  return page;
+}
+
 /** What vscode.getState / setState holds. */
 export interface Persisted {
+  /** The job this webview shows. The host reads it to restore the panel after a reload. */
+  jobId?: string;
   step?: StepName;
   tab?: Tab;
   scroll?: number;

@@ -4,7 +4,10 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 async function run() {
-  const files = fs.readdirSync(__dirname).filter((f) => f.endsWith('.test.cjs')).sort();
+  const files = fs.readdirSync(__dirname).filter((f) => f.endsWith('.test.cjs'))
+    // DC_INT_ONLY=04_seams runs only the files whose name contains it.
+    .filter((f) => !process.env.DC_INT_ONLY || f.includes(process.env.DC_INT_ONLY))
+    .sort();
   let failed = 0;
   let passed = 0;
   for (const file of files) {

@@ -41,6 +41,50 @@ module.exports = {
   },
 
 
+  async 'the real webview app gets the job id and mode: panel shows the Brief form, then the Storyboard rows'() {
+    const { ext, api } = await withFake();
+    assert.ok(fs.existsSync(path.join(ext.extensionPath, 'dist', 'webview', 'index.js')), 'dist/webview/index.js is built');
+    fake.addJob({ id: 'seam-web', title: 'Webview demo', status: 'draft', step: 'brief' });
+    await vscode.commands.executeCommand('directorsCut.openJob', 'seam-web');
+    const brief = await waitFor(async () => {
+      const d = await api.dumpWebview('seam-web');
+      return /What should the video show\?/.test(d.text) && /Save brief/.test(d.text) ? d : undefined;
+    }, 'the Brief form in the real webview');
+    assert.match(brief.html, /aria-label="Steps"/, 'the panel has the step bar');
+    assert.doesNotMatch(brief.html, /not built yet/, 'not the placeholder page');
+
+    fake.jobs.get('seam-web').status = 'storyboard_review';
+    fake.jobs.get('seam-web').step = 'storyboard';
+    await api.pushPanelState('seam-web');
+    let lastText = '';
+    const sb = await waitFor(async () => {
+      const d = await api.dumpWebview('seam-web');
+      lastText = `${d.text}\nHTML: ${d.html.slice(0, 1500)}\nErrors: ${d.errors.join('\n')}`;
+      return (d.html.match(/class="scene-title"/g) || []).length === 3 ? d : undefined;
+    }, 'three storyboard scene rows').catch((err) => {
+      throw new Error(`${err.message}\nWebview text: ${lastText.slice(0, 800)}`);
+    });
+    assert.match(sb.html, /aria-label="Scene 3 title"/);
+    await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+  },
+
+  async 'the storyboard custom editor runs the real app in storyboard mode: rows, no step bar'() {
+    const { api } = await withFake();
+    fake.addJob({ id: 'seam-sb', title: 'Editor demo', status: 'storyboard_review', step: 'storyboard' });
+    const file = path.join(jobsRoot(), 'seam-sb', 'storyboard.json');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const sb = { version: 1, by: 'crew', at: '2026-01-01T00:00:00.000Z', summary: 'First draft', scenes: fake.jobs.get('seam-sb').scenes };
+    fs.writeFileSync(file, JSON.stringify(sb, null, 2) + '\n');
+    await vscode.commands.executeCommand('vscode.openWith', vscode.Uri.file(file), 'directorscut.storyboard');
+    const d = await waitFor(async () => {
+      const x = await api.dumpWebview('seam-sb', 'storyboard');
+      return (x.html.match(/class="scene-title"/g) || []).length === 3 ? x : undefined;
+    }, 'storyboard rows in the custom editor');
+    assert.doesNotMatch(d.html, /aria-label="Steps"/, 'no step bar in storyboard mode');
+    assert.doesNotMatch(d.html, /role="tablist"/, 'no Job/Chat tabs in storyboard mode');
+    await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+  },
+
   async 'scene type errors appear in Problems on Scene.tsx and clear when fixed'() {
     await withFake();
     const file = path.join(jobsRoot(), 'seam-1', 'scenes', 's1', 'failed', 'Scene.tsx');

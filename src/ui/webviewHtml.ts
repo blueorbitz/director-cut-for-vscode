@@ -32,6 +32,8 @@ export interface AppHtmlOptions {
   /** Webview URIs of dist/webview/index.js and index.css. Undefined while the webview app is not built. */
   scriptUri?: string;
   styleUri?: string;
+  /** Integration tests only (DC_TEST=1): lets the app answer the test-only 'dc:dump' message. */
+  test?: boolean;
 }
 
 // Shown until the webview app exists. Prints every message the host sends, so the host can be tested alone.
@@ -54,7 +56,7 @@ pre { white-space: pre-wrap; word-break: break-word; font-family: var(--vscode-e
 `;
 
 export function appHtml(o: AppHtmlOptions): string {
-  const attrs = `data-mode="${esc(o.mode)}" data-job-id="${esc(o.jobId)}"`;
+  const attrs = `data-mode="${esc(o.mode)}" data-job-id="${esc(o.jobId)}"${o.test ? ' data-test="1"' : ''}`;
   const head = `<meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="${csp(o.cspSource, o.nonce)}"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>${esc(o.title)}</title>`;
   if (o.scriptUri) {
     const style = o.styleUri ? `<link rel="stylesheet" href="${esc(o.styleUri)}">` : '';

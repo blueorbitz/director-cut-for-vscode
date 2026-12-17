@@ -49,6 +49,7 @@ function overlay(job: JobView, doc: vscode.TextDocument): JobView {
 export class StoryboardEditorProvider implements vscode.CustomTextEditorProvider, vscode.Disposable {
   private readonly diagnostics = vscode.languages.createDiagnosticCollection('directorscut-storyboard');
   private readonly subs: vscode.Disposable[] = [];
+  private readonly sessions = new Map<string, WebviewSession>();
 
   constructor(private readonly deps: PanelDeps) {
     this.subs.push(
@@ -90,13 +91,20 @@ export class StoryboardEditorProvider implements vscode.CustomTextEditorProvider
       saveStoryboard: (scenes) => this.applyScenes(document, scenes)
     });
     session.onGone = () => panel.dispose();
+    this.sessions.set(jobId, session);
     const change = vscode.workspace.onDidChangeTextDocument((e) => {
       if (e.document.uri.toString() === document.uri.toString()) void session.pushState();
     });
     panel.onDidDispose(() => {
       change.dispose();
       session.dispose();
+      if (this.sessions.get(jobId) === session) this.sessions.delete(jobId);
     });
+  }
+
+  /** The webview session of an open storyboard editor (integration tests). */
+  sessionOf(jobId: string): WebviewSession | undefined {
+    return this.sessions.get(jobId);
   }
 
   /** Replaces the scenes in the document with one WorkspaceEdit, keeping every other field. */

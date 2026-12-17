@@ -12,7 +12,7 @@ import { registerCommands } from './commands';
 import { buildStack, type Factories, type Stack } from './composition';
 import { ConfigHost } from './configHost';
 import { mementoStore, pickModelUi, secretStore, taskHost } from './hostServices';
-import { JOB_PANEL_TYPE, JobPanels } from './jobPanels';
+import { JOB_PANEL_TYPE, JobPanels, type WebviewDump } from './jobPanels';
 import { JobsTree } from './jobsTree';
 import type { TreeNode } from './jobsTreeModel';
 import { createLogger } from './logger';
@@ -37,6 +37,10 @@ export interface TestApi {
   applyScenes(doc: vscode.TextDocument, scenes: Scene[]): Promise<void>;
   chatHandler: vscode.ChatRequestHandler;
   models(): ModelClient | undefined;
+  /** Rendered text and HTML of the real webview app of a job panel or storyboard editor (needs DC_TEST=1). */
+  dumpWebview(jobId: string, where?: 'panel' | 'storyboard'): Promise<WebviewDump>;
+  /** Sends the current state to an open job panel now. */
+  pushPanelState(jobId: string): Promise<void>;
   /** Expands a job in the Jobs view (for screenshots). */
   revealJob(jobId: string): Promise<void>;
 }
@@ -231,6 +235,13 @@ export async function activateHost(context: vscode.ExtensionContext, factories: 
       applyScenes: (doc, scenes) => editor.applyScenes(doc, scenes),
       chatHandler: chatParticipant.handler,
       models,
+      dumpWebview: (jobId, where = 'panel') => {
+        const s = where === 'panel' ? panels.sessionOf(jobId) : editor.sessionOf(jobId);
+        return s ? s.dump() : Promise.reject(new Error(`No open ${where} for ${jobId}.`));
+      },
+      pushPanelState: async (jobId) => {
+        await panels.sessionOf(jobId)?.pushState();
+      },
       revealJob: async (jobId) => {
         const node = (await tree.getChildren()).find((n) => n.jobId === jobId && n.kind === 'job');
         if (node && tree.view) await tree.view.reveal(node, { expand: 2, select: true, focus: true });

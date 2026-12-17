@@ -11,7 +11,7 @@ import { ScenesView } from './components/scenes';
 import { Banners, LiveRegion, StepBar, Toast } from './components/shell';
 import { StoryboardView } from './components/storyboard';
 import { draftConflicts, initialState, readPersisted, reachedStep, reduce, STATUS_LABEL } from './model';
-import type { AppState, Persisted, Tab, VsApi } from './model';
+import type { AppState, Persisted, Tab, ViewMode, VsApi } from './model';
 
 const STATUS_TONE: Record<JobView['status'], ChipTone> = {
   draft: 'mute',
@@ -34,13 +34,17 @@ export interface AppProps {
   initialStep?: StepName;
   initialTab?: Tab;
   initialScene?: string;
+  /** 'storyboard' is the storyboard.json editor: the storyboard step only, no step bar and no chat tab. */
+  mode?: ViewMode;
+  /** Job id from the host page. Kept with setState so the host can restore the panel after a reload. */
+  jobId?: string;
 }
 
 function isHostMessage(v: unknown): v is HostToView {
   return typeof v === 'object' && v !== null && typeof (v as { t?: unknown }).t === 'string';
 }
 
-export function App({ api, initial, initialStep, initialTab, initialScene }: AppProps) {
+export function App({ api, initial, initialStep, initialTab, initialScene, mode = 'panel', jobId }: AppProps) {
   const persisted = useMemo(() => readPersisted(api), [api]);
   const [state, dispatch] = useReducer(reduce, initial ?? initialState());
   const [viewStep, setViewStep] = useState<StepName | undefined>(initialStep ?? persisted.step);
@@ -83,6 +87,8 @@ export function App({ api, initial, initialStep, initialTab, initialScene }: App
   const step: StepName | undefined = job ? (viewStep && reachedStep(job, viewStep) ? viewStep : job.step) : undefined;
   useEffect(() => {
     const next: Persisted = { tab };
+    const id = jobId ?? job?.id ?? persisted.jobId;
+    if (id) next.jobId = id;
     if (step) next.step = step;
     if (scene) next.scene = scene;
     if (state.draft) next.draft = state.draft;
@@ -90,7 +96,7 @@ export function App({ api, initial, initialStep, initialTab, initialScene }: App
     const prev = readPersisted(api);
     if (prev.scroll !== undefined) next.scroll = prev.scroll;
     api.setState(next);
-  }, [api, step, tab, scene, state.draft, briefDraft]);
+  }, [api, step, tab, scene, state.draft, briefDraft, jobId, job?.id, persisted.jobId]);
 
   // Restore the draft once, and the scroll position once the first state has rendered.
   const restored = useRef(false);
@@ -138,6 +144,7 @@ export function App({ api, initial, initialStep, initialTab, initialScene }: App
             <Chip tone={STATUS_TONE[job.status]} icon={job.status === 'building' || job.status === 'rendering' || job.status === 'understanding' ? 'sync' : undefined}>
               {STATUS_LABEL[job.status]}
             </Chip>
+            {mode === 'storyboard' ? null : (
             <div className="tabs" role="tablist" aria-label="Panel">
               <button type="button" role="tab" id="tab-job" aria-selected={tab === 'job'} aria-controls="panel-main" onClick={() => setTab('job')}>
                 Job
@@ -146,9 +153,15 @@ export function App({ api, initial, initialStep, initialTab, initialScene }: App
                 Chat
               </button>
             </div>
+            )}
           </header>
           {state.toast ? <Toast toast={state.toast} onClose={() => dispatch({ t: 'ui/toastClear' })} /> : null}
           <Banners job={job} post={post} />
+          {mode === 'storyboard' ? (
+            <main id="panel-main">
+              <StoryboardView job={job} draft={state.draft} conflict={draftConflicts(state)} dispatch={dispatch} post={post} />
+            </main>
+          ) : (
           <main id="panel-main" role="tabpanel" aria-labelledby={tab === 'job' ? 'tab-job' : 'tab-chat'}>
             {tab === 'chat' ? (
               <ChatView entries={state.chat} streaming={state.streaming} model={state.model} post={post} />
@@ -162,6 +175,7 @@ export function App({ api, initial, initialStep, initialTab, initialScene }: App
               </>
             )}
           </main>
+          )}
         </>
       )}
     </div>

@@ -42,8 +42,24 @@ export function renderWebviewHtml(deps: Pick<PanelDeps, 'extensionUri'>, webview
     jobId,
     title,
     scriptUri: built ? at('index.js') : undefined,
-    styleUri: built && css ? at('index.css') : undefined
+    styleUri: built && css ? at('index.css') : undefined,
+    test: TEST_DUMP
   });
+}
+
+/** The test-only 'dc:dump' exchange exists only when the extension host runs with DC_TEST=1. */
+const TEST_DUMP = process.env.DC_TEST === '1';
+
+export interface WebviewDump {
+  text: string;
+  html: string;
+  /** Uncaught errors the page saw (newest last). */
+  errors: string[];
+}
+
+function isDumpReply(raw: unknown): raw is { t: 'dc:dump'; id: string; text: string; html: string; errors?: unknown[] } {
+  const m = raw as { t?: unknown; id?: unknown; text?: unknown; html?: unknown } | null;
+  return !!m && m.t === 'dc:dump' && typeof m.id === 'string' && typeof m.text === 'string' && typeof m.html === 'string';
 }
 
 /** Sends state and events to one webview and routes what it sends back. Used by the panel and the storyboard editor. */
@@ -64,6 +80,11 @@ export class WebviewSession implements vscode.Disposable {
   ) {
     this.subs.push(
       webview.onDidReceiveMessage((raw: unknown) => {
+        if (TEST_DUMP && isDumpReply(raw)) {
+          this.dumps.get(raw.id)?.({ text: raw.text, html: raw.html, errors: Array.isArray(raw.errors) ? raw.errors.map(String) : [] });
+          this.dumps.delete(raw.id);
+          return;
+        }
         void routeViewMessage(
           {
             api: deps.api,
@@ -84,6 +105,25 @@ export class WebviewSession implements vscode.Disposable {
 
   /** The last messages sent to the webview. Read by integration tests and when debugging. */
   readonly sent: HostToView[] = [];
+  private readonly dumps = new Map<string, (d: WebviewDump) => void>();
+  private dumpN = 0;
+
+  /** Integration tests only (DC_TEST=1): asks the webview app for its rendered text and HTML. */
+  dump(timeoutMs = 5000): Promise<WebviewDump> {
+    if (!TEST_DUMP) return Promise.reject(new Error('dc:dump is available only when DC_TEST=1.'));
+    const id = `dump-${++this.dumpN}`;
+    return new Promise<WebviewDump>((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.dumps.delete(id);
+        reject(new Error('The webview did not answer dc:dump.'));
+      }, timeoutMs);
+      this.dumps.set(id, (d) => {
+        clearTimeout(timer);
+        resolve(d);
+      });
+      void this.webview.postMessage({ t: 'dc:dump', id });
+    });
+  }
 
   post(msg: HostToView): Thenable<boolean> {
     this.sent.push(msg);
@@ -233,6 +273,11 @@ export class JobPanels implements vscode.WebviewPanelSerializer, vscode.Disposab
       return;
     }
     this.attach(panel, jobId);
+  }
+
+  /** The webview session of an open job panel (integration tests). */
+  sessionOf(jobId: string): WebviewSession | undefined {
+    return this.panels.get(jobId)?.session;
   }
 
   /** Messages recently sent to the webview of a job panel. */

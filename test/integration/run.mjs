@@ -47,7 +47,7 @@ async function main() {
         `--user-data-dir=${userDataDir}`,
         `--extensions-dir=${extensionsDir}`
       ],
-      extensionTestsEnv: { DC_TEST_WORKSPACE: workspace, DC_TEST_FAKE_SERVICE: fakeServiceBundle }
+      extensionTestsEnv: { DC_TEST: '1', DC_INT_ONLY: process.env.DC_INT_ONLY || '', DC_TEST_WORKSPACE: workspace, DC_TEST_FAKE_SERVICE: fakeServiceBundle }
     });
   } catch (err) {
     console.error('Integration tests failed:', err);

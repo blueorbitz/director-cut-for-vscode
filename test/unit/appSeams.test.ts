@@ -8,7 +8,9 @@ import type { JobEvent } from '../../src/app/jobServiceApi';
 import { PortError } from '../../src/core/ports';
 import { autoPilot, makeModel } from '../helpers/fakeModel';
 import { makeBrief } from '../helpers/fixtures';
-import { fauxScenes, jobBuilding, makeHarness } from '../helpers/appHarness';
+import { fauxScenes, jobBuilding, jobInReview, makeHarness } from '../helpers/appHarness';
+import type { Scene } from '../../src/core/schemas';
+import { mergeFormScenes } from '../../src/core/storyboardOps';
 import type { Harness } from '../helpers/appHarness';
 
 function boot(h: Harness = makeHarness()): { h: Harness; svc: JobService; events: JobEvent[] } {
@@ -55,6 +57,48 @@ describe('per-role model overrides through the service (R16.6)', () => {
     }
     expect(t.h.client.calls.every((c) => c.model.id === 'base')).toBe(true);
     expect(t.h.logs.warn.filter((w) => w.includes('gone/nope'))).toHaveLength(1);
+  });
+});
+
+describe('saveStoryboard keeps the fields the form does not post', () => {
+  const rec: Scene = {
+    id: 's1',
+    title: 'Record',
+    kind: 'record',
+    seconds: 8,
+    narration: 'Show it.',
+    url: 'http://localhost:3000/',
+    steps: [{ action: 'goto', url: 'http://localhost:3000/' }, { action: 'click', selector: '#go' }],
+    notes: 'Use the demo account.',
+    roadmap: true
+  };
+  const form = (s: Scene): Scene => {
+    const f: Scene = { id: s.id, title: s.title, kind: s.kind, seconds: s.seconds, narration: s.narration };
+    if (s.roadmap) f.roadmap = true;
+    return f;
+  };
+
+  it('mergeFormScenes: form fields win, url/steps/notes survive, roadmap follows the form, new ids pass', () => {
+    const renamed: Scene = { id: 's1', title: 'Renamed', kind: 'record', seconds: 8, narration: 'Show it.' };
+    const added: Scene = { id: 's9', title: 'New', kind: 'card', seconds: 5, narration: '' };
+    const out = mergeFormScenes([renamed, added], [rec]);
+    expect(out[0]).toEqual({ id: 's1', title: 'Renamed', kind: 'record', seconds: 8, narration: 'Show it.', url: rec.url, steps: rec.steps, notes: rec.notes });
+    expect(out[1]).toEqual(added);
+    expect(mergeFormScenes([form(rec)], [rec])).toEqual([rec]);
+  });
+
+  it('JobService.saveStoryboard merges with the stored scenes of the same id', async () => {
+    const t = boot();
+    const scenes = [rec, ...fauxScenes(3).slice(1)];
+    const id = await jobInReview(t.h, scenes);
+    const posted = scenes.map(form).map((s) => (s.id === 's1' ? { ...s, title: 'Record, shorter', seconds: 6 } : s));
+    posted.push({ id: 's4', title: 'Outro', kind: 'card', seconds: 4, narration: 'Bye.' });
+    await t.svc.saveStoryboard(id, posted);
+    const sb = await t.h.store.getStoryboard(id);
+    expect(sb?.by).toBe('user');
+    expect(sb?.scenes[0]).toEqual({ ...rec, title: 'Record, shorter', seconds: 6 });
+    expect(sb?.scenes[3]).toEqual({ id: 's4', title: 'Outro', kind: 'card', seconds: 4, narration: 'Bye.' });
+    expect(sb?.scenes.map((s) => s.id)).toEqual(['s1', 's2', 's3', 's4']);
   });
 });
 

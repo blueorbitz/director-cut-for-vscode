@@ -6,6 +6,7 @@ import type { ChatModel } from '../agent/modelClient';
 import { classifyUrl, hostOf } from '../core/urlSafety';
 import { authStatePathOf } from '../core/config';
 import { pathExists, readJsonFile } from '../core/fsAtomic';
+import { mergeFormScenes } from '../core/storyboardOps';
 import { resolveInside } from '../core/paths';
 import type { TypeIssue } from '../core/ports';
 import { FAILED_DIR, TYPECHECK_FILE, type LastTypecheck, type TypecheckRecord } from './sceneBuild';
@@ -262,8 +263,10 @@ class JobServiceImpl implements JobService {
   async saveStoryboard(id: string, scenes: Scene[]): Promise<void> {
     const s = await this.store.get(id);
     this.assertEditable(s.status);
-    parseScenes(scenes);
-    await this.store.saveStoryboard(id, this.ctx.redactor.redactDeep(scenes), 'user');
+    // The form posts only id, title, kind, seconds, narration and roadmap: keep url, steps and notes of known scenes.
+    const stored = s.storyboardVersion > 0 ? ((await this.store.getStoryboard(id))?.scenes ?? []) : [];
+    const merged = parseScenes(mergeFormScenes(parseScenes(scenes), stored));
+    await this.store.saveStoryboard(id, this.ctx.redactor.redactDeep(merged), 'user');
     await this.afterStoryboardChange(id);
   }
 

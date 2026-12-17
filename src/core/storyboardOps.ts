@@ -152,3 +152,19 @@ export function describeDiff(d: StoryboardDiff): string {
   if (d.reordered) parts.push('reordered');
   return parts.join('; ') || 'no change';
 }
+
+/**
+ * Merges scenes posted by the storyboard form with the stored scenes of the same id, so fields the form does not
+ * carry (url, steps, notes) survive a save. The form's fields win; `roadmap` follows the form (absent means off).
+ * New ids pass as they are. Order and membership come from the form.
+ */
+export function mergeFormScenes(posted: readonly Scene[], stored: readonly Scene[]): Scene[] {
+  const byId = new Map(stored.map((s) => [s.id, s]));
+  return posted.map((p) => {
+    const old = byId.get(p.id);
+    if (!old) return { ...p };
+    const merged: Scene = { ...old, ...p };
+    if (!p.roadmap) delete merged.roadmap;
+    return merged;
+  });
+}

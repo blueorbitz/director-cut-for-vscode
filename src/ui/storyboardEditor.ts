@@ -3,6 +3,7 @@
 import path from 'node:path';
 import * as vscode from 'vscode';
 import { parseScenes, type Scene } from '../core/schemas';
+import { mergeFormScenes } from '../core/storyboardOps';
 import type { JobView } from '../shared/protocol';
 import { samePath, storyboardSpans } from './diagnosticsModel';
 import { renderWebviewHtml, WebviewSession, webviewOptions, type PanelDeps } from './jobPanels';
@@ -109,9 +110,10 @@ export class StoryboardEditorProvider implements vscode.CustomTextEditorProvider
 
   /** Replaces the scenes in the document with one WorkspaceEdit, keeping every other field. */
   async applyScenes(document: vscode.TextDocument, input: Scene[]): Promise<void> {
-    const scenes = parseScenes(input);
     const parsed = readDoc(document);
     if (!parsed) throw new Error('The storyboard file is not valid JSON. Fix it in the JSON editor first.');
+    // The form posts only the fields it shows; url, steps and notes of known scenes stay as the document has them.
+    const scenes = parseScenes(mergeFormScenes(parseScenes(input), parsed.scenes));
     const text = `${JSON.stringify({ ...parsed.raw, scenes }, null, 2)}\n`;
     if (text === document.getText()) return;
     const edit = new vscode.WorkspaceEdit();

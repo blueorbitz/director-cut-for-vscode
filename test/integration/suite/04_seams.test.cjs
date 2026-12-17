@@ -85,6 +85,24 @@ module.exports = {
     await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
   },
 
+  async 'a form save in the storyboard editor keeps url, steps and notes in the document'() {
+    const { api } = await withFake();
+    const file = path.join(jobsRoot(), 'seam-merge', 'storyboard.json');
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fake.addJob({ id: 'seam-merge', title: 'Merge demo', status: 'storyboard_review', step: 'storyboard' });
+    const scenes = fake.jobs.get('seam-merge').scenes.map((s, i) => (i === 0 ? { ...s, url: 'http://localhost:3000/', steps: [{ action: 'click', selector: '#go' }], notes: 'demo account' } : s));
+    fs.writeFileSync(file, JSON.stringify({ version: 1, by: 'crew', at: '2026-01-01T00:00:00.000Z', summary: 'x', scenes }, null, 2) + '\n');
+    const doc = await vscode.workspace.openTextDocument(vscode.Uri.file(file));
+    const posted = scenes.map((s) => ({ id: s.id, title: s.id === 's1' ? 'Renamed' : s.title, kind: s.kind, seconds: s.seconds, narration: s.narration }));
+    await api.applyScenes(doc, posted);
+    const saved = JSON.parse(doc.getText()).scenes[0];
+    assert.strictEqual(saved.title, 'Renamed');
+    assert.strictEqual(saved.url, 'http://localhost:3000/');
+    assert.deepStrictEqual(saved.steps, [{ action: 'click', selector: '#go' }]);
+    assert.strictEqual(saved.notes, 'demo account');
+    await doc.save();
+  },
+
   async 'scene type errors appear in Problems on Scene.tsx and clear when fixed'() {
     await withFake();
     const file = path.join(jobsRoot(), 'seam-1', 'scenes', 's1', 'failed', 'Scene.tsx');

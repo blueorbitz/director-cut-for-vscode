@@ -9,6 +9,8 @@
 //                   "assets": { "audio": "<abs voice.wav>", "clip": "<abs clip.mp4>" } } ],
 //     "music": { "file": "<abs>", "volume": 0.25, "duckedVolume": 0.08 } }
 //
+// SIGTERM or SIGINT stops the render, removes temp files and exits 130.
+//
 // Prints one JSON object per line:
 //   {"type":"progress","percent":42,"stage":"rendering"}
 //   {"type":"done","output":"..."}   or   {"type":"error","message":"..."}
@@ -21,7 +23,10 @@ import { ALIASES } from "./bundle-scene.mjs";
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const NODE_MODULES = path.join(HERE, "node_modules");
 const slash = (p) => p.split(path.sep).join("/");
-const say = (o) => console.log(JSON.stringify(o));
+const say = (o) => process.stdout.write(JSON.stringify(o) + "\n");
+const exit = (code) => process.stdout.write("", () => process.exit(code));
+/** Temp dirs of renders in flight, so an abort can remove them even mid-bundle. */
+const activeWork = new Set();
 
 /** Copy a file into the public dir under a unique name and return its "__static/..." reference. */
 function stage(publicDir, file, name) {
@@ -64,12 +69,13 @@ registerRoot(Root);
   return { source, total };
 }
 
-export async function render(manifest) {
+export async function render(manifest, { cancelSignal } = {}) {
   const { bundle } = await import("@remotion/bundler");
   const { renderMedia, selectComposition } = await import("@remotion/renderer");
   const work = fs.mkdtempSync(path.join(os.tmpdir(), "dc-final-"));
   const publicDir = path.join(work, "public");
   fs.mkdirSync(publicDir);
+  activeWork.add(work);
   try {
     if (!manifest.scenes?.length) throw new Error("no scenes to render");
     const { source } = buildEntry(manifest, publicDir);
@@ -89,12 +95,13 @@ export async function render(manifest) {
         resolveLoader: { ...(config.resolveLoader || {}), modules: ["node_modules", NODE_MODULES] },
       }),
     });
-    const comp = await selectComposition({ serveUrl, id: "final" });
+    const comp = await selectComposition({ serveUrl, id: "final", ...(cancelSignal ? { cancelSignal } : {}) });
     fs.mkdirSync(path.dirname(path.resolve(manifest.output)), { recursive: true });
     let last = -1;
     await renderMedia({
       composition: comp,
       serveUrl,
+      ...(cancelSignal ? { cancelSignal } : {}),
       codec: "h264",
       audioCodec: "aac",
       outputLocation: path.resolve(manifest.output),
@@ -109,17 +116,38 @@ export async function render(manifest) {
     say({ type: "progress", percent: 100, stage: "done" });
     say({ type: "done", output: path.resolve(manifest.output) });
   } finally {
+    activeWork.delete(work);
     fs.rmSync(work, { recursive: true, force: true });
   }
 }
 
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const { makeCancelSignal } = await import("@remotion/renderer");
+  const { cancelSignal, cancel } = makeCancelSignal();
+  let aborted = false;
+  let running = Promise.resolve();
+  const onSignal = async () => {
+    if (aborted) return;
+    aborted = true;
+    cancel();
+    // Give Remotion a moment to close its browser; a bundling step cannot be interrupted.
+    await Promise.race([running.catch(() => {}), new Promise((r) => setTimeout(r, 5000))]);
+    for (const dir of activeWork) fs.rmSync(dir, { recursive: true, force: true });
+    say({ type: "error", code: "ABORTED", message: "aborted" });
+    exit(130);
+  };
+  process.on("SIGTERM", onSignal);
+  process.on("SIGINT", onSignal);
   try {
     const file = process.argv[2];
     if (!file) throw new Error("usage: render.mjs <manifest.json>");
-    await render(JSON.parse(fs.readFileSync(file, "utf8")));
+    running = render(JSON.parse(fs.readFileSync(file, "utf8")), { cancelSignal });
+    await running;
+    exit(0);
   } catch (err) {
-    say({ type: "error", message: String(err?.message || err).slice(0, 4000) });
-    process.exit(1);
+    if (!aborted) {
+      say({ type: "error", message: String(err?.message || err).slice(0, 4000) });
+      exit(1);
+    }
   }
 }

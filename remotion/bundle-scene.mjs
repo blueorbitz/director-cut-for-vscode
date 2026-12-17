@@ -8,6 +8,7 @@
 // them. Prints one JSON line:
 //   {"ok": true, "bundle": "...", "still": "...", "durationInFrames": 123}
 //   {"ok": false, "stage": "typecheck|bundle|still|input", "errors": [{...}]}
+// SIGTERM or SIGINT stops the work and exits 130 with stage "aborted".
 import fs from "node:fs";
 import path from "node:path";
 import { createHash } from "node:crypto";
@@ -149,10 +150,15 @@ export async function bundleScene(sceneFile, outFile) {
 }
 
 // --------------------------------------------------------------------- still
+/** Temp dirs in flight, so an abort can remove them. */
+const activeWork = new Set();
+let cancelSignal;
+
 export async function renderSceneStill(sceneFile, props, outFile, frame) {
   const { bundle } = await import("@remotion/bundler");
   const { renderStill, selectComposition } = await import("@remotion/renderer");
   const work = fs.mkdtempSync(path.join(path.dirname(outFile), ".still-"));
+  activeWork.add(work);
   try {
     const entry = path.join(work, "index.tsx");
     fs.writeFileSync(
@@ -180,10 +186,11 @@ registerRoot(Root);
         resolveLoader: { ...(config.resolveLoader || {}), modules: ["node_modules", NODE_MODULES] },
       }),
     });
-    const comp = await selectComposition({ serveUrl, id: "scene", inputProps: props });
+    const comp = await selectComposition({ serveUrl, id: "scene", inputProps: props, ...(cancelSignal ? { cancelSignal } : {}) });
     const at = Math.min(comp.durationInFrames - 1, frame ?? Math.floor(comp.durationInFrames / 2));
-    await renderStill({ composition: comp, serveUrl, output: outFile, frame: at, inputProps: props });
+    await renderStill({ composition: comp, serveUrl, output: outFile, frame: at, inputProps: props, ...(cancelSignal ? { cancelSignal } : {}) });
   } finally {
+    activeWork.delete(work);
     fs.rmSync(work, { recursive: true, force: true });
   }
 }
@@ -231,8 +238,26 @@ if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === imp
     console.log(JSON.stringify({ ok: false, stage: "input", errors: [{ message: "usage: bundle-scene.mjs <scene-dir>" }] }));
     process.exit(2);
   }
+  const { makeCancelSignal } = await import("@remotion/renderer");
+  const cancelling = makeCancelSignal();
+  cancelSignal = cancelling.cancelSignal;
+  let aborted = false;
+  let running = Promise.resolve();
+  const onSignal = async () => {
+    if (aborted) return;
+    aborted = true;
+    cancelling.cancel();
+    await Promise.race([running.catch(() => {}), new Promise((r) => setTimeout(r, 5000))]);
+    for (const d of activeWork) fs.rmSync(d, { recursive: true, force: true });
+    const line = { ok: false, stage: "aborted", errors: [{ file: "", line: 0, column: 0, message: "aborted" }] };
+    process.stdout.write(JSON.stringify(line) + "\n", () => process.exit(130));
+  };
+  process.on("SIGTERM", onSignal);
+  process.on("SIGINT", onSignal);
   const fi = args.indexOf("--frame");
-  const res = await run(dir, { still: !args.includes("--no-still"), frame: fi >= 0 ? Number(args[fi + 1]) : undefined });
-  console.log(JSON.stringify(res));
-  process.exit(res.ok ? 0 : 1);
+  running = run(dir, { still: !args.includes("--no-still"), frame: fi >= 0 ? Number(args[fi + 1]) : undefined });
+  const res = await running;
+  if (!aborted) {
+    process.stdout.write(JSON.stringify(res) + "\n", () => process.exit(res.ok ? 0 : 1));
+  }
 }

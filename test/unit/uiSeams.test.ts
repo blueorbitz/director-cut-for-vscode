@@ -1,5 +1,9 @@
 // Seams between the UI and the service found during integration: each block is one fix. Pure modules only.
-import { describe, expect, it, vi } from 'vitest';
+import path from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createInfra } from '../../src/infra';
+import { pcmToWav } from '../../src/infra/voice/wav';
+import { API_KEY_CHOICES, SECRET_KEYS, saveApiKey, secretStoreFrom } from '../../src/ui/apiKeys';
 import type { JobServiceDeps } from '../../src/app/jobServiceApi';
 import { defaultLoaded } from '../../src/core/config';
 import { Redactor } from '../../src/core/redact';
@@ -109,6 +113,69 @@ describe('startUnderstanding message', () => {
     expect(fake.callsOf('startUnderstanding')[0]?.args).toEqual(['j1', model]);
     expect(fake.jobs.get('j1')?.status).toBe('understanding');
   });
+});
+
+describe('Set API Key stores what infra reads', () => {
+  class FakeSecretStorage {
+    readonly data = new Map<string, string>();
+    get(key: string): Promise<string | undefined> {
+      return Promise.resolve(this.data.get(key));
+    }
+    store(key: string, value: string): Promise<void> {
+      this.data.set(key, value);
+      return Promise.resolve();
+    }
+    delete(key: string): Promise<void> {
+      this.data.delete(key);
+      return Promise.resolve();
+    }
+  }
+
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('the key names are the provider names', () => {
+    expect(SECRET_KEYS).toEqual({ openai: 'openai', elevenlabs: 'elevenlabs' });
+    expect(API_KEY_CHOICES.map((c) => SECRET_KEYS[c.name])).toEqual(['openai', 'elevenlabs']);
+  });
+
+  for (const name of ['openai', 'elevenlabs'] as const) {
+    it(`a ${name} key saved by the command handler is sent by createInfra's voice provider and masked`, async () => {
+      const storage = new FakeSecretStorage();
+      const redactor = new Redactor();
+      const KEY = `${name}-key-0123456789abcdef`;
+      expect(await saveApiKey(storage, redactor, name, `  ${KEY}  `)).toBe(true);
+      expect(await saveApiKey(storage, redactor, name, '   ')).toBe(false);
+      expect(storage.data.get(name)).toBe(KEY);
+      expect(redactor.redact(`token ${KEY}`)).not.toContain(KEY);
+
+      const sent: Array<{ url: string; headers: Record<string, string> }> = [];
+      vi.stubGlobal('fetch', (url: string, init: RequestInit) => {
+        sent.push({ url, headers: init.headers as Record<string, string> });
+        const body = name === 'openai' ? pcmToWav(Buffer.alloc(16000), 8000) : Buffer.alloc(22050);
+        return Promise.resolve(new Response(new Uint8Array(body), { status: 200 }));
+      });
+      const root = makeTempDir('dc-keys-');
+      const config = defaultLoaded().config;
+      config.voice.elevenlabs.voiceId = 'voice-1';
+      const ports = createInfra({
+        workspaceRoot: root,
+        extensionPath: root,
+        runtimeRoot: path.join(root, 'rt'),
+        authStatePath: path.join(root, 'auth.json'),
+        config,
+        taskHost: { isTrusted: () => true, runTask: () => Promise.reject(new Error('no')), startLaunch: () => Promise.reject(new Error('no')) },
+        secrets: secretStoreFrom(storage),
+        log: { debug() {}, info() {}, warn() {}, error() {} },
+        isTrusted: () => true
+      });
+      const out = path.join(root, 'v.wav');
+      const r = await ports.voice.synthesize({ text: 'hello there', outWav: out, provider: name, signal: new AbortController().signal });
+      expect(r.wavPath).toBe(out);
+      expect(sent).toHaveLength(1);
+      const h = sent[0]?.headers ?? {};
+      expect(name === 'openai' ? h.Authorization : h['xi-api-key']).toBe(name === 'openai' ? `Bearer ${KEY}` : KEY);
+    });
+  }
 });
 
 describe('scene type diagnostics tracker (R11.5)', () => {

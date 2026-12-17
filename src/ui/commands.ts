@@ -18,7 +18,7 @@ import { canCancel, canPause, canResume, STATUS_TEXT, versionFile } from './jobs
 import type { ModelState } from './modelState';
 import type { SetupView } from './setupView';
 import { requireTrust, TRUST_FEATURES } from './trust';
-import { SECRET_KEYS } from './hostServices';
+import { API_KEY_CHOICES, saveApiKey } from './apiKeys';
 
 export interface CommandDeps {
   context: vscode.ExtensionContext;
@@ -363,19 +363,11 @@ export function registerCommands(d: CommandDeps): vscode.Disposable[] {
   reg('pickModel', () => d.actions.pickModel(), false);
   reg('showLog', () => d.channel.show(true), false);
   reg('setApiKey', async () => {
-    const which = await vscode.window.showQuickPick(
-      [
-        { label: 'OpenAI', description: 'Text to speech', key: SECRET_KEYS.openai },
-        { label: 'ElevenLabs', description: 'Text to speech', key: SECRET_KEYS.elevenlabs }
-      ],
-      { title: 'Which key?' }
-    );
+    const which = await vscode.window.showQuickPick([...API_KEY_CHOICES], { title: 'Which key?' });
     if (!which) return;
     const value = await vscode.window.showInputBox({ title: `${which.label} API key`, prompt: 'Stored in VS Code Secret Storage. Never written to your project.', password: true, ignoreFocusOut: true });
     if (!value) return;
-    await d.context.secrets.store(which.key, value.trim());
-    d.redactor.addLiterals([value.trim()]);
-    void vscode.window.showInformationMessage(`${which.label} key saved.`);
+    if (await saveApiKey(d.context.secrets, d.redactor, which.name, value)) void vscode.window.showInformationMessage(`${which.label} key saved.`);
   }, false);
 
   return subs;

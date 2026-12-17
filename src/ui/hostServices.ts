@@ -2,6 +2,7 @@
 import * as vscode from 'vscode';
 import type { ChatModel } from '../agent/modelClient';
 import type { KeyValueStore, SecretStore, TaskHandle, TaskHost } from '../core/ports';
+import { secretStoreFrom } from './apiKeys';
 import { isTrusted } from './trust';
 
 export function mementoStore(memento: vscode.Memento): KeyValueStore {
@@ -12,15 +13,9 @@ export function mementoStore(memento: vscode.Memento): KeyValueStore {
 }
 
 export function secretStore(secrets: vscode.SecretStorage): SecretStore {
-  return {
-    get: async (key) => secrets.get(key),
-    set: async (key, value) => secrets.store(key, value),
-    delete: async (key) => secrets.delete(key)
-  };
+  return secretStoreFrom(secrets);
 }
 
-/** Secret keys used for cloud voices. Infra reads them through SecretStore.get(provider). */
-export const SECRET_KEYS = { openai: 'openai', elevenlabs: 'elevenlabs' } as const;
 
 export function taskHost(): TaskHost {
   return {

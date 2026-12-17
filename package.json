@@ -523,6 +523,7 @@
     "lint": "eslint .",
     "test": "vitest run",
     "test:int": "npm run build && node test/integration/run.mjs",
+    "test:shots": "npm run build && node test/integration/shots/run.mjs",
     "check": "npm run typecheck && npm run lint && npm test",
     "package": "npm run build && vsce package --allow-missing-repository --no-dependencies"
   },

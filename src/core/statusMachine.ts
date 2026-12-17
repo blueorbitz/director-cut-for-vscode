@@ -68,6 +68,13 @@ export class TransitionError extends Error {
   }
 }
 
+export class GateError extends Error {
+  constructor(readonly gate: string, readonly actor: Actor) {
+    super(`Only the user can ${gate}. Refused for ${actor}.`);
+    this.name = 'GateError';
+  }
+}
+
 export function assertTransition(from: JobStatus, to: JobStatus, actor: Actor): void {
   if (!can(from, to, actor)) throw new TransitionError(from, to, actor);
 }

@@ -1,6 +1,6 @@
 # Design: Director's Cut for VS Code
 
-Status: DRAFT for approval. Phase 2 of 3 (requirements approved, tasks next).
+Status: APPROVED with the changes in section 16. Phase 2 of 3 (requirements approved, tasks next).
 Traces to `requirements.md` (R1 to R23). Behaviour reference: Kiro Crew app v0.4.0 at `C:\Users\PakWai\Documents\JsWorkspace\director-cut`. UI reference: `docs/mockups/index.html`.
 
 ## 1. Principles
@@ -39,18 +39,28 @@ Traces to `requirements.md` (R1 to R23). Behaviour reference: Kiro Crew app v0.4
 
 Layer rules: `core` imports nothing above it. `agent` imports `core` only. `app` imports `core`, `agent`, `infra`. `ui` imports `app` only. Enforced by an eslint import-boundary rule (R22.7).
 
-### 2.1 Runtime payload
+### 2.1 Runtime payload (project level)
 
-The VSIX carries source only: `remotion/src`, `remotion/*.mjs`, `remotion/package.json`, prompts, skills, schemas, webview bundle. Heavy dependencies install on first need into `context.globalStorageUri/runtime/`:
+The VSIX carries source only: `remotion/src`, `remotion/*.mjs`, `remotion/package.json` and its lockfile, prompts, skills, schemas, webview bundle. Heavy dependencies install on first need into the **project**, at `<folder>/runtime/` (default `.director-cut/runtime/`, set by `runtime.folder` in `director-cut.yaml`). Nothing is written to a global location.
 
-| Item | How | Size |
-|---|---|---|
-| Remotion packages (`remotion/package.json` deps) | `npm ci` with the bundled lockfile | about 200 MB with Chromium headless shell |
-| Remotion browser | `ensure-browser.mjs` | included above |
-| Playwright + Chromium | `npm i playwright` then `playwright install chromium`, `PLAYWRIGHT_BROWSERS_PATH` set to runtime dir | about 150 MB |
-| Piper binary + voice | download on request, checksum verified | about 60 MB |
+| Item | Where | How | Size |
+|---|---|---|---|
+| Remotion packages | `runtime/node_modules` | `npm ci` with the bundled lockfile | about 200 MB |
+| Remotion browser | `runtime/node_modules/.remotion` | `ensure-browser.mjs` | included above |
+| Playwright + Chromium | `runtime/browsers` | `npm i playwright`, then `playwright install chromium` with `PLAYWRIGHT_BROWSERS_PATH=runtime/browsers` | about 150 MB |
+| Piper binary + voice | `runtime/piper` | download on request, checksum verified | about 60 MB |
+| npm cache | `runtime/.npm-cache` | `npm_config_cache` is pointed here, so npm's global cache is not touched | grows with installs |
 
-`RuntimeInstaller` runs these with `withProgress`, is idempotent, verifies a marker file with versions, and exposes `check()` for R1.3. VSIX install needs no network (R23.1). First setup does.
+What stays outside the project, because it is not ours to install: Node.js (required on PATH), optional ffmpeg and ffprobe (path in settings, or `runtime.downloadFfmpeg: true` fetches a static build into `runtime/ffmpeg`), and the extension's own files in VS Code's extensions folder.
+
+Rules:
+- `<folder>/.gitignore` ignores `runtime/` (R2.6).
+- `RuntimeInstaller` writes `runtime/runtime.json` (extension version, lockfile hash, package versions). It reinstalls when the lockfile hash changes, and `check()` compares it for R1.3. It is idempotent.
+- Cost: each project holds its own copy, about 400 MB. `director-cut.yaml` can point `runtime.folder` at a shared folder (for example one outside any repo) if disk use matters more than isolation. `Director's Cut: Remove Runtime` deletes the folder.
+- Windows path length: setup warns when the project path is longer than 100 characters (deep `node_modules` can hit MAX_PATH) and explains how to turn on long paths or shorten it.
+- Search and file watching: setup offers to add `.director-cut/runtime` to `files.watcherExclude` and `search.exclude` in `.vscode/settings.json`. It asks first and never changes settings silently.
+- Installing runs package install scripts, so it is blocked in an untrusted workspace (R18.7) and starts only after the user clicks Install.
+- VSIX install needs no network (R23.1). The first setup in a project does.
 
 ## 3. Repository layout
 
@@ -273,9 +283,9 @@ Tools (new vs Kiro Crew `mcp/server.py` in bold): `get_job`, `analyze_project`, 
 
 `write_scene` refuses a `ready` scene unless the orchestrator reset it (as in Kiro Crew). `set_scene_status` is used by the orchestrator only; not given to models.
 
-### 7.5 VS Code agent mode exposure (optional)
+### 7.5 VS Code agent mode
 
-A small subset (`start_job`, `get_job`, `queue_edit`) is registered with `vscode.lm.registerTool` and declared in `languageModelTools`, so Copilot agent mode can say "make a demo of this branch". `start_job` only creates a draft job and opens its panel. Gates are never exposed (R14.4).
+Not exposed. The extension registers no `languageModelTools`, so Copilot agent mode cannot call into a job. The crew stays isolated and every action goes through `JobService` (decision from review, 2026-12-17).
 
 ## 8. Chat and sessions (R15)
 
@@ -347,8 +357,8 @@ This poll is only for app readiness and is not UI polling (R21.3). Only what the
 | Commands | `directorsCut.newVideo`, `.newVideoFromProject`, `.newVideoFromGitRange`, `.openJob`, `.resume`, `.pause`, `.cancel`, `.confirmStoryboard`, `.acceptScene`, `.rebuildScene`, `.makeFinalCut`, `.revealOutput`, `.checkSetup`, `.createConfig`, `.signIn`, `.forgetSession`, `.openChat`, `.deleteJob`, `.showLog` |
 | Menus | `view/title` (new, refresh), `view/item/context` (pause, resume, cancel, reveal, delete), `explorer/context` (folder), `scm/title` (branch) with `when` clauses |
 | Chat | `chatParticipants` (section 8.2) |
-| LM tools | `languageModelTools` for the subset in 7.5 |
 | Config | `directorsCut.model.roleOverrides`, `.voice.piperPath`, `.ffmpegPath`, `.ffprobePath`, `.logLevel` |
+| Commands (extra) | `directorsCut.removeRuntime` |
 | Walkthrough | `walkthroughs` with steps: check setup, create config, pick a model, make a first video |
 | Capabilities | `untrustedWorkspaces: {supported:"limited"}`; read-only features work in untrusted workspaces |
 | Activation | `onView:directorscut.jobs`, `onCommand:*` (implicit), `onChatParticipant`, `workspaceContains:director-cut.yaml` |
@@ -401,6 +411,7 @@ run: { mode: task|launch|url, task: "", launch: "", url: "", readyWhen: "", time
 auth: { enabled: false, site: "", storage: ".director-cut/auth/state.json" }
 voice: { provider: piper|openai|elevenlabs|none, piper: { model: "" } }
 output: { copyFinalTo: "" }
+runtime: { folder: .director-cut/runtime, downloadFfmpeg: false }
 git: { keep: [config, storyboards, state], ignore: [media, auth] }
 ```
 
@@ -412,6 +423,7 @@ git: { keep: [config, storyboards, state], ignore: [media, auth] }
 - Workspace Trust: `if (!vscode.workspace.isTrusted)` gate in `AppRunner`, `analyze`, and any script execution. Read-only browsing of existing jobs still works.
 - Webview: CSP above; message validation; no `eval`; no remote content.
 - Generated `Scene.tsx` runs only in the Remotion bundler child process with a timeout. It is scanned for `fetch(`, `XMLHttpRequest`, `import(` of non-allowlisted modules, and `process.` use, and fails the scene on a hit.
+- Runtime install: blocked in untrusted workspaces; package scripts run only after the user clicks Install.
 - Secrets: SecretStorage for cloud TTS keys. The auth state file is a secret (git-ignored, excluded from context, masked in logs).
 - Outbound: only to the picked model's provider (through VS Code), the chosen TTS provider, the user's URLs, and package downloads during setup.
 
@@ -476,15 +488,17 @@ git: { keep: [config, storyboards, state], ignore: [media, auth] }
 |---|---|---|
 | Orchestrator in code, no producer agent | Fixed order, resumable, cheaper, no handoff bugs | Less flexible. The `chat` role and request queue cover user-directed changes |
 | Own chat tab plus `@director` over one thread file | Same experience as Kiro Crew, works without Copilot Chat | Two UIs to build. Panel chat is small |
-| Remotion prepared preview mp4 instead of Remotion Player in webview | Smaller webview, same look as the final | Extra render per scene. Low quality and short |
-| Install heavy runtime on first use | Small VSIX, shareable offline | First run needs network. Walkthrough explains |
+| Low-quality preview mp4 per scene instead of Remotion Player in the webview (approved) | Smaller webview, same look as the final | Extra render per scene. Low quality and short |
+| No agent mode tools (approved) | Isolated, full control | Cannot say "make a demo" in Copilot agent mode. Use `@director` |
+| Install heavy runtime on first use, inside the project (`.director-cut/runtime`) | Small VSIX, no global pollution, same setup for colleagues | About 400 MB per project, and the first run needs network. `runtime.folder` can share one copy |
 | Storyboard as custom editor over the real file | Native undo, dirty, Git | More code than a plain webview. Worth it for the native feel |
 | Hand-written validators | No runtime dependency, same as Kiro Crew | Schema drift. A test compares with the generated JSON schema |
 | Keep `faux` on disk, "Staged" in UI | Jobs stay portable to Kiro Crew | Naming gap. Documented |
 | Model failures pause, not fail | User may just need to switch model | None |
 
-## 16. Open points for you
+## 16. Resolved in review (2026-12-17)
 
-1. **Preview of faux scenes:** I plan a low-quality preview mp4 per scene rather than the Remotion Player. Say if you prefer the live Player.
-2. **YAML help:** Completion and hover in `director-cut.yaml` need a YAML extension. Validation works without it. Say if you want a hard dependency on the Red Hat YAML extension.
-3. **Agent mode tools (7.5):** included as a small optional subset. Say if you want it out of v1.
+1. Scene preview: low-quality preview video per scene. Approved.
+2. YAML help: no dependency on a YAML extension. Own validation only.
+3. Agent mode tools: dropped from v1.
+4. Heavy runtime: installed at project level under `.director-cut/runtime`, not in global storage.

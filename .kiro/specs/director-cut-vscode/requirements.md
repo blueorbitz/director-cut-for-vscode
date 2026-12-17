@@ -1,6 +1,6 @@
 # Requirements: Director's Cut for VS Code
 
-Status: DRAFT for approval. Phase 1 of 3 (requirements, design, tasks).
+Status: APPROVED (2026-12-17), with the runtime change in R1.4. Phase 1 of 3 (requirements, design, tasks).
 Inputs: `docs/PLAN.md`, `docs/mockups/index.html` (approved), spike results in the plan, and the Kiro Crew app at `C:\Users\PakWai\Documents\JsWorkspace\director-cut` (v0.4.0) as the behaviour reference.
 
 ## Introduction
@@ -11,7 +11,7 @@ Director's Cut for VS Code lets a developer turn software they built into a narr
 
 - **Job**: one video, from brief to final cut. Has an id, a status and a folder.
 - **Storyboard**: the ordered list of 3 to 12 scenes with narration, kind and length. Versioned.
-- **Scene**: one segment. Kind is `record` (real recording), `stage` (faux product screen) or `card` (short title or closing card). Status is `pending`, `building`, `ready`, `accepted` or `failed`.
+- **Scene**: one segment. Kind is `record` (real recording), `faux` (staged product screen, shown as "Staged") or `card` (short title or closing card). Status is `pending`, `building`, `ready`, `accepted` or `failed`.
 - **Crew**: the set of AI roles: director (storyboard), capture, voiceover, scene-builder. Orchestrated by the extension.
 - **Gate**: an action only the user can perform, never the AI.
 - **Picked model**: the model selected in the Chat view model picker.
@@ -34,7 +34,7 @@ Minimum VS Code: 1.104 (spike run on 1.151).
 1. WHEN the extension is first installed, THE Extension SHALL open a Walkthrough listing the setup checks.
 2. THE Extension SHALL check: Node.js 18 or newer (required), Remotion packages and browser (required), Playwright Chromium (needed for `record` scenes), ffmpeg and ffprobe (optional), a voice provider (optional), and a usable model (required).
 3. WHEN the command `Director's Cut: Check Setup` runs, THE Extension SHALL show each check as pass, warning or fail with the exact fix command or an Install button.
-4. THE Extension SHALL download Remotion's browser and Playwright Chromium to extension storage on first need, with a cancellable progress notification, and SHALL NOT bundle them in the VSIX.
+4. THE Extension SHALL install Remotion packages, Remotion's browser, Playwright Chromium and, on request, Piper into the project at `<folder>/runtime/` on first need, with a cancellable progress notification. It SHALL point the npm cache there too, SHALL NOT write to any global location, and SHALL NOT bundle them in the VSIX. The `runtime.folder` setting SHALL allow another location. `Remove Runtime` SHALL delete it.
 5. IF a required tool is missing, THEN THE Extension SHALL block starting a build and explain why. Missing optional tools SHALL only disable the feature that needs them (no voice: captions only; no ffmpeg: no clip conversion).
 6. THE Extension SHALL activate only on its commands, its views, the `@director` participant, or opening a `director-cut.yaml`, not on VS Code startup.
 
@@ -44,10 +44,10 @@ Minimum VS Code: 1.104 (spike run on 1.151).
 
 1. THE Extension SHALL read `director-cut.yaml` at the workspace root. The command `Director's Cut: Create Config` SHALL write one with defaults and comments.
 2. THE Extension SHALL provide a JSON schema so the YAML gets validation, completion and hover help in the editor.
-3. The config SHALL support: `folder` (default `.director-cut`), `defaults` (length, look, audience, tone), `brand` (name, color, logo), `run` (mode `task`, `launch` or `url`, task or launch name, url, readiness url), `auth` (enabled, site, storage path), `voice`, `output.copyFinalTo`, and `git` (what to keep and ignore).
+3. The config SHALL support: `folder` (default `.director-cut`), `defaults` (length, look, audience, tone), `brand` (name, color, logo), `run` (mode `task`, `launch` or `url`, task or launch name, url, readiness url), `auth` (enabled, site, storage path), `voice`, `runtime` (folder, downloadFfmpeg), `output.copyFinalTo`, and `git` (what to keep and ignore).
 4. WHEN the config is missing, THE Extension SHALL work with built-in defaults and use `.director-cut/`.
 5. WHEN the config is invalid, THE Extension SHALL show the errors in the Problems panel with line numbers and SHALL NOT start a build until fixed.
-6. WHEN the data folder is first created, THE Extension SHALL create `<folder>/.gitignore` that ignores generated media, `auth/` and temporary files, and keeps the config, `storyboard.json` files and `state.json` unless `git` settings say otherwise.
+6. WHEN the data folder is first created, THE Extension SHALL create `<folder>/.gitignore` that ignores generated media, `runtime/`, `auth/` and temporary files, and keeps the config, `storyboard.json` files and `state.json` unless `git` settings say otherwise.
 7. User-level settings (`directorsCut.*` in VS Code settings) SHALL hold only tool paths and per-role model choices, never project data or secrets.
 8. WHEN the workspace has several folders, THE Extension SHALL ask which folder to use, and remember it per window.
 

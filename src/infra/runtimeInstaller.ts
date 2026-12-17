@@ -1,0 +1,307 @@
+﻿import { createHash } from 'node:crypto';
+import { createWriteStream, promises as fsp } from 'node:fs';
+import path from 'node:path';
+import { Readable } from 'node:stream';
+import { pipeline } from 'node:stream/promises';
+import { writeJsonAtomic, pathExists, readJsonFile } from '../core/fsAtomic';
+import { isInside, resolveInside } from '../core/paths';
+import { PortError, type Logger, type ProgressFn } from '../core/ports';
+import { PIPER_BINARIES, PIPER_DEFAULT_VOICE, PIPER_VOICES, type Asset } from './piperAssets';
+import type { ProcessRunner } from './processRunner';
+import { browsersDir, npmCacheDir, piperBinary, piperDir, resolveNode, resolveNpm, runtimeFile } from './runtimePaths';
+
+export interface RuntimeInfo {
+  extensionVersion: string;
+  lockfileHash: string;
+  installedAt: string;
+}
+
+export interface PiperAssets {
+  binary: Asset | undefined;
+  voices: Record<string, { model: Asset; config: Asset } | undefined>;
+}
+
+export interface RuntimeInstallerOptions {
+  workspaceRoot: string;
+  extensionPath: string;
+  runtimeRoot: string;
+  isTrusted: () => boolean;
+  runner: ProcessRunner;
+  log: Logger;
+  /** Path of the node binary for scripts. Resolved from PATH when omitted. */
+  nodePath?: string;
+  fetch?: typeof fetch;
+  /** Test hook. Defaults to the pinned constants in piperAssets.ts. */
+  piperAssets?: PiperAssets;
+  now?: () => Date;
+}
+
+/** Marks a folder as one this installer created, so removeRuntime never deletes anything else. */
+const MARKER = '.director-cut-runtime';
+
+export async function lockfileHashOf(extensionPath: string): Promise<string> {
+  const buf = await fsp.readFile(path.join(extensionPath, 'remotion', 'package-lock.json'));
+  return createHash('sha256').update(buf).digest('hex');
+}
+
+export async function readRuntimeInfo(runtimeRoot: string): Promise<RuntimeInfo | undefined> {
+  try {
+    const v = (await readJsonFile(runtimeFile(runtimeRoot))) as Partial<RuntimeInfo> | undefined;
+    if (v && typeof v.lockfileHash === 'string' && typeof v.extensionVersion === 'string' && typeof v.installedAt === 'string') {
+      return { extensionVersion: v.extensionVersion, lockfileHash: v.lockfileHash, installedAt: v.installedAt };
+    }
+  } catch {
+    // missing or unreadable
+  }
+  return undefined;
+}
+
+async function extensionVersionOf(extensionPath: string): Promise<string> {
+  try {
+    const pkg = JSON.parse(await fsp.readFile(path.join(extensionPath, 'package.json'), 'utf8')) as { version?: string };
+    return pkg.version ?? '0.0.0';
+  } catch {
+    return '0.0.0';
+  }
+}
+
+export class RuntimeInstaller {
+  private readonly fetchFn: typeof fetch;
+
+  constructor(private readonly o: RuntimeInstallerOptions) {
+    this.fetchFn = o.fetch ?? fetch;
+    if (!path.isAbsolute(o.runtimeRoot)) throw new PortError('BAD_INPUT', `runtime folder must be absolute: ${o.runtimeRoot}`);
+  }
+
+  private requireTrust(what: string): void {
+    if (!this.o.isTrusted()) {
+      throw new PortError('UNTRUSTED', `${what} is blocked in an untrusted workspace. Trust the workspace first.`);
+    }
+  }
+
+  private inside(rel: string): string {
+    return resolveInside(this.o.runtimeRoot, rel);
+  }
+
+  private aborted(_signal: AbortSignal): PortError {
+    return new PortError('ABORTED', 'aborted');
+  }
+
+  private nodeAndNpm(): { node: string; npm: { cmd: string; prefix: string[] } } {
+    const node = resolveNode(this.o.nodePath);
+    if (!node) throw new PortError('NODE_MISSING', 'Node.js 18 or newer was not found. Install it from https://nodejs.org');
+    const npm = resolveNpm(node);
+    if (!npm) throw new PortError('NPM_MISSING', `npm was not found next to ${node}. Reinstall Node.js.`);
+    return { node, npm };
+  }
+
+  // ------------------------------------------------------------------ runtime
+
+  /** True when the installed runtime matches this extension's lockfile and its packages are present. */
+  async isCurrent(): Promise<boolean> {
+    const info = await readRuntimeInfo(this.o.runtimeRoot);
+    if (!info) return false;
+    if (info.lockfileHash !== (await lockfileHashOf(this.o.extensionPath))) return false;
+    return pathExists(path.join(this.o.runtimeRoot, 'node_modules', 'remotion', 'package.json'));
+  }
+
+  async installRuntime(onProgress: ProgressFn, signal: AbortSignal): Promise<void> {
+    this.requireTrust('Installing the runtime');
+    const root = this.o.runtimeRoot;
+    const srcRoot = path.join(this.o.extensionPath, 'remotion');
+    if (!(await pathExists(path.join(srcRoot, 'package-lock.json')))) {
+      throw new PortError('INSTALL_FAILED', `The extension has no runtime payload at ${srcRoot}`);
+    }
+    const hash = await lockfileHashOf(this.o.extensionPath);
+    const version = await extensionVersionOf(this.o.extensionPath);
+    const current = await this.isCurrent();
+
+    onProgress({ percent: 1, label: 'Copying runtime files' });
+    await fsp.mkdir(root, { recursive: true });
+    await fsp.writeFile(this.inside(MARKER), 'Created by Director\'s Cut. Safe to delete with the command "Remove Runtime".\n');
+    await this.copyPayload(srcRoot);
+    if (signal.aborted) throw this.aborted(signal);
+
+    if (current) {
+      onProgress({ percent: 100, label: 'Runtime is up to date' });
+      await writeJsonAtomic(this.inside('runtime.json'), { ...(await readRuntimeInfo(root)), extensionVersion: version, lockfileHash: hash });
+      return;
+    }
+
+    const { node, npm } = this.nodeAndNpm();
+    const env = {
+      npm_config_cache: npmCacheDir(root),
+      npm_config_audit: 'false',
+      npm_config_fund: 'false',
+      npm_config_update_notifier: 'false',
+      npm_config_progress: 'false'
+    };
+    onProgress({ percent: 5, label: 'Installing packages (npm ci)' });
+    let lines = 0;
+    const res = await this.o.runner.run({
+      cmd: npm.cmd,
+      args: [...npm.prefix, 'ci'],
+      cwd: root,
+      env,
+      signal,
+      label: 'npm ci',
+      onLine: () => {
+        lines++;
+      },
+      onStderr: (l) => {
+        if (/^npm (http|info|warn)/.test(l)) return;
+        onProgress({ percent: Math.min(60, 5 + Math.floor(lines / 2)), label: l.slice(0, 120) });
+      }
+    });
+    if (signal.aborted || res.aborted) throw this.aborted(signal);
+    if (res.code !== 0) throw new PortError('INSTALL_FAILED', `npm ci failed (exit ${String(res.code)}): ${(res.stderrTail || res.stdoutTail).slice(-600)}`);
+
+    onProgress({ percent: 65, label: 'Downloading the render browser' });
+    const br = await this.o.runner.run({ cmd: node, args: ['ensure-browser.mjs'], cwd: root, signal, label: 'ensure-browser' });
+    if (signal.aborted || br.aborted) throw this.aborted(signal);
+    if (br.code !== 0) throw new PortError('INSTALL_FAILED', `Downloading the render browser failed (exit ${String(br.code)}): ${(br.stderrTail || br.stdoutTail).slice(-600)}`);
+
+    const info: RuntimeInfo = { extensionVersion: version, lockfileHash: hash, installedAt: (this.o.now?.() ?? new Date()).toISOString() };
+    await writeJsonAtomic(this.inside('runtime.json'), info);
+    onProgress({ percent: 100, label: 'Runtime installed' });
+  }
+
+  /** Copies src/, scripts, package.json, package-lock.json and docs. Never node_modules or test. */
+  private async copyPayload(srcRoot: string): Promise<void> {
+    const entries = await fsp.readdir(srcRoot, { withFileTypes: true });
+    await fsp.rm(this.inside('src'), { recursive: true, force: true });
+    for (const e of entries) {
+      if (e.name === 'node_modules' || e.name === 'test' || e.name.startsWith('.')) continue;
+      const to = this.inside(e.name);
+      if (e.isDirectory()) {
+        if (e.name !== 'src') continue;
+        await fsp.cp(path.join(srcRoot, e.name), to, { recursive: true });
+      } else if (e.isFile()) {
+        await fsp.copyFile(path.join(srcRoot, e.name), to);
+      }
+    }
+  }
+
+  // --------------------------------------------------------------- playwright
+
+  async installPlaywright(onProgress: ProgressFn, signal: AbortSignal): Promise<void> {
+    this.requireTrust('Installing the browser');
+    const root = this.o.runtimeRoot;
+    const cli = path.join(root, 'node_modules', 'playwright', 'cli.js');
+    if (!(await pathExists(cli))) throw new PortError('RUNTIME_MISSING', 'Install the runtime first.');
+    const { node } = this.nodeAndNpm();
+    onProgress({ percent: 5, label: 'Downloading Chromium for recording' });
+    const res = await this.o.runner.run({
+      cmd: node,
+      args: [cli, 'install', 'chromium'],
+      cwd: root,
+      env: { PLAYWRIGHT_BROWSERS_PATH: browsersDir(root) },
+      signal,
+      label: 'playwright install',
+      onLine: (l) => onProgress({ label: l.slice(0, 120) }),
+      onStderr: (l) => onProgress({ label: l.slice(0, 120) })
+    });
+    if (signal.aborted || res.aborted) throw this.aborted(signal);
+    if (res.code !== 0) throw new PortError('INSTALL_FAILED', `Playwright install failed (exit ${String(res.code)}): ${(res.stderrTail || res.stdoutTail).slice(-600)}`);
+    onProgress({ percent: 100, label: 'Chromium installed' });
+  }
+
+  // -------------------------------------------------------------------- piper
+
+  private piperAssets(): PiperAssets {
+    return this.o.piperAssets ?? { binary: PIPER_BINARIES[`${process.platform}-${process.arch}`], voices: PIPER_VOICES };
+  }
+
+  async installPiper(onProgress: ProgressFn, signal: AbortSignal, voice: string = PIPER_DEFAULT_VOICE): Promise<void> {
+    this.requireTrust('Installing Piper');
+    const assets = this.piperAssets();
+    const bin = assets.binary;
+    if (!bin) throw new PortError('UNSUPPORTED', `No official Piper build is pinned for ${process.platform}-${process.arch}.`);
+    const v = assets.voices[voice];
+    if (!v) throw new PortError('UNSUPPORTED', `Voice ${voice} is not pinned. Available: ${Object.keys(assets.voices).join(', ')}`);
+    for (const a of [bin, v.model, v.config]) {
+      if (!/^[0-9a-f]{64}$/.test(a.sha256)) {
+        throw new PortError('CHECKSUM_UNKNOWN', `No verified checksum for ${a.file}. Refusing to install without verification.`);
+      }
+    }
+    const root = this.o.runtimeRoot;
+    await fsp.mkdir(root, { recursive: true });
+    await fsp.writeFile(this.inside(MARKER), 'Created by Director\'s Cut.\n', { flag: 'a' });
+    await fsp.mkdir(this.inside('tmp'), { recursive: true });
+    const archive = this.inside(path.join('tmp', bin.file));
+    try {
+      onProgress({ percent: 0, label: 'Downloading Piper' });
+      await this.download(bin, archive, (f) => onProgress({ percent: Math.floor(f * 55), label: 'Downloading Piper' }), signal);
+      const dir = piperDir(root);
+      this.inside(path.relative(root, dir));
+      await fsp.rm(dir, { recursive: true, force: true });
+      await fsp.mkdir(dir, { recursive: true });
+      onProgress({ percent: 56, label: 'Unpacking Piper' });
+      await this.extract(archive, dir, signal);
+      const voices = this.inside(path.join('piper', 'voices'));
+      await fsp.mkdir(voices, { recursive: true });
+      onProgress({ percent: 60, label: `Downloading voice ${voice}` });
+      await this.download(v.model, path.join(voices, v.model.file), (f) => onProgress({ percent: 60 + Math.floor(f * 38), label: `Downloading voice ${voice}` }), signal);
+      await this.download(v.config, path.join(voices, v.config.file), () => undefined, signal);
+      if (!(await pathExists(piperBinary(root)))) {
+        throw new PortError('INSTALL_FAILED', `Piper archive did not contain ${piperBinary(root)}`);
+      }
+      onProgress({ percent: 100, label: 'Piper installed' });
+    } finally {
+      await fsp.rm(archive, { force: true });
+    }
+  }
+
+  /** Downloads `asset` to `dest` (inside the runtime) and verifies its SHA-256 before the file is kept. */
+  async download(asset: Asset, dest: string, onFraction: (f: number) => void, signal: AbortSignal): Promise<void> {
+    this.inside(path.relative(this.o.runtimeRoot, dest));
+    await fsp.mkdir(path.dirname(dest), { recursive: true });
+    const part = `${dest}.part`;
+    try {
+      const res = await this.fetchFn(asset.url, { signal, redirect: 'follow' });
+      if (!res.ok || !res.body) throw new PortError('DOWNLOAD_FAILED', `Download of ${asset.file} failed: HTTP ${res.status}`);
+      const total = Number(res.headers.get('content-length') ?? 0);
+      const hash = createHash('sha256');
+      let got = 0;
+      const body = Readable.fromWeb(res.body as never);
+      body.on('data', (chunk: Buffer) => {
+        hash.update(chunk);
+        got += chunk.length;
+        if (total > 0) onFraction(Math.min(1, got / total));
+      });
+      await pipeline(body, createWriteStream(part), { signal });
+      const actual = hash.digest('hex');
+      if (actual !== asset.sha256.toLowerCase()) {
+        throw new PortError('CHECKSUM_MISMATCH', `Checksum mismatch for ${asset.file}: expected ${asset.sha256}, got ${actual}. The file was discarded.`);
+      }
+      await fsp.rename(part, dest);
+      onFraction(1);
+    } catch (err) {
+      await fsp.rm(part, { force: true });
+      if (err instanceof PortError) throw err;
+      if (signal.aborted) throw this.aborted(signal);
+      throw new PortError('DOWNLOAD_FAILED', `Download of ${asset.file} failed: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  private async extract(archive: string, into: string, signal: AbortSignal): Promise<void> {
+    // bsdtar (Windows 10+, macOS) reads zip and tar.gz; on Windows use the system one, not a GNU tar from Git.
+    const tar = process.platform === 'win32' ? path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe') : 'tar';
+    const res = await this.o.runner.run({ cmd: tar, args: ['-xf', archive, '-C', into], signal, label: 'tar' });
+    if (signal.aborted || res.aborted) throw this.aborted(signal);
+    if (res.code !== 0) throw new PortError('INSTALL_FAILED', `Unpacking failed (exit ${String(res.code)}): ${res.stderrTail.slice(-400)}`);
+  }
+
+  // ------------------------------------------------------------------- remove
+
+  async removeRuntime(): Promise<void> {
+    const root = path.resolve(this.o.runtimeRoot);
+    if (root === path.parse(root).root) throw new PortError('REFUSED', 'Refusing to remove a drive root.');
+    if (isInside(root, this.o.workspaceRoot) || isInside(root, this.o.extensionPath)) {
+      throw new PortError('REFUSED', 'Refusing to remove a folder that contains the workspace or the extension.');
+    }
+    if (!(await pathExists(path.join(root, MARKER)))) return;
+    await fsp.rm(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  }
+}
+

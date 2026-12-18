@@ -3,6 +3,7 @@ import * as vscode from 'vscode';
 import type { JobServiceApi, JobSummary } from '../app/jobServiceApi';
 import { STATUS_TEXT } from './jobsTreeModel';
 import type { ModelState } from './modelState';
+import { jobStatusText, statusBarText } from './statusBarText';
 import { affectsJobList, Debounced, REFRESH_DEBOUNCE_MS } from './refreshModel';
 
 const ACTIVE = ['understanding', 'building', 'rendering', 'paused', 'awaiting_confirmation'];
@@ -39,16 +40,11 @@ export class StatusBar implements vscode.Disposable {
   private updateModel(): void {
     const st = this.modelState.status();
     const m = this.modelState.current;
-    if (st.source === 'picked' && m) {
-      this.model.text = `$(sparkle) ${m.name}`;
-      this.model.tooltip = `Director's Cut uses ${m.name} (${m.vendor}). Click to change. A change applies to the next step.`;
-    } else if (st.source === 'default') {
-      this.model.text = `$(sparkle) ${st.label} (default)`;
-      this.model.tooltip = `No model picked: Director's Cut uses the default model ${st.label}. Click to pick another.`;
-    } else {
-      this.model.text = '$(sparkle) Pick model';
-      this.model.tooltip = "Pick the language model Director's Cut uses, or set directorsCut.model.default.";
-    }
+    // Icons only: the words live in the tooltip, so the status bar stays short.
+    const t = statusBarText({ source: st.source, ...(m ? { model: m.name, vendor: m.vendor } : {}), ...(st.label ? { label: st.label } : {}) });
+    this.model.text = t.text;
+    this.model.tooltip = t.tooltip;
+    this.model.accessibilityInformation = { label: t.tooltip };
     this.model.show();
   }
 
@@ -66,8 +62,8 @@ export class StatusBar implements vscode.Disposable {
     }
     const running = ['understanding', 'building', 'rendering'].includes(j.status) && !j.interrupted;
     const status = j.interrupted ? 'Interrupted' : STATUS_TEXT[j.status];
-    this.job.text = `$(${running ? 'sync~spin' : j.interrupted ? 'warning' : 'device-camera-video'}) ${j.title}: ${status}`;
-    this.job.tooltip = `Open "${j.title}"`;
+    this.job.text = jobStatusText(running, j.interrupted);
+    this.job.tooltip = `Director's Cut: ${j.title}: ${status}. Click to open.`;
     this.job.command = { command: 'directorsCut.openJob', title: 'Open job', arguments: [j.id] };
     this.job.accessibilityInformation = { label: `Director's Cut: ${j.title}, ${status}` };
     this.job.show();

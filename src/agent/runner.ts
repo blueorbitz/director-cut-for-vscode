@@ -12,6 +12,9 @@ import { systemClock } from '../core/clock';
 
 export const MAX_STEPS = 25;
 export const RESULTS_NOTE = 'Tool results above. Continue.';
+
+/** Tools that only read, for the read budget. */
+export const READ_TOOLS: ReadonlySet<string> = new Set(['read_file', 'list_files']);
 const BACKOFF_MS = [1000, 2000, 4000];
 
 export interface RunRow {
@@ -56,6 +59,16 @@ export interface RunRequest {
   label?: string;
   /** Called with each piece of assistant text as it arrives. */
   onText?: (text: string) => void;
+  /**
+   * The run is not done until this is true (for example "Scene.tsx was written and passes"). When the model stops
+   * early, it is told so and goes on, up to `nudges` times.
+   */
+  mustFinish?: { done: () => boolean; nudge: string; nudges?: number };
+  /**
+   * At most this many calls to the read tools (read_file, list_files) in the run. After that a read returns a short
+   * note instead, so the model stops exploring and does the task.
+   */
+  readBudget?: number;
 }
 
 export interface RunResult {
@@ -225,6 +238,8 @@ export class AgentRunner {
       const messages: Msg[] = [{ role: 'user', parts: [{ type: 'text', text: built.text }] }];
       const tools = deps.registry.specsFor(req.role);
       const usedCallIds = new Set<string>();
+      let nudgesLeft = req.mustFinish ? (req.mustFinish.nudges ?? 2) : 0;
+      let readCount = 0;
 
       for (;;) {
         if (req.signal.aborted) throw new ModelError('cancelled', 'cancelled');
@@ -238,7 +253,16 @@ export class AgentRunner {
         const { text: stepText, calls: rawCalls } = await this.sendWithRetry(req, messages, tools);
         const calls = normalizeCalls(rawCalls, steps, usedCallIds);
         text = stepText;
-        if (calls.length === 0) break;
+        if (calls.length === 0) {
+          // Stopped talking before the job is done: say so and go on.
+          if (req.mustFinish && !req.mustFinish.done() && nudgesLeft > 0) {
+            nudgesLeft -= 1;
+            if (stepText) messages.push({ role: 'assistant', parts: [{ type: 'text', text: stepText }] });
+            messages.push({ role: 'user', parts: [{ type: 'text', text: req.mustFinish.nudge }] });
+            continue;
+          }
+          break;
+        }
 
         const assistantParts: MsgPart[] = [];
         if (stepText) assistantParts.push({ type: 'text', text: stepText });
@@ -249,6 +273,10 @@ export class AgentRunner {
         for (const c of calls) {
           toolCalls += 1;
           const ctx = { actor: 'agent' as const, role: req.role, jobId: req.jobId, signal: req.signal, reads, ...(req.sceneId ? { sceneId: req.sceneId } : {}) };
+          if (req.readBudget !== undefined && READ_TOOLS.has(c.name) && ++readCount > req.readBudget) {
+            resultParts.push({ type: 'toolResult', id: c.id, text: `Read limit reached (${req.readBudget} reads). Do not read more files. Do the task now with what you know.` });
+            continue;
+          }
           const r = await deps.registry.invoke(c.name, c.input, ctx);
           if (!r.ok) toolFailures += 1;
           resultParts.push({ type: 'toolResult', id: c.id, text: r.text });

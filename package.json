@@ -699,6 +699,7 @@
     "typecheck": "tsc --noEmit && tsc --noEmit -p webview/tsconfig.json",
     "lint": "eslint .",
     "test": "vitest run",
+    "kit-api": "node scripts/kit-api.mjs",
     "test:int": "npm run build && node test/integration/run.mjs",
     "test:shots": "npm run build && node test/integration/shots/run.mjs",
     "check": "npm run typecheck && npm run lint && npm test",

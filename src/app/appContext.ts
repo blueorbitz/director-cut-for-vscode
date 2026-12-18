@@ -210,6 +210,8 @@ export interface RoleRun {
   sceneFiles?: Array<{ path: string; text: string }>;
   chatLines?: string[];
   onText?: (t: string) => void;
+  mustFinish?: { done: () => boolean; nudge: string; nudges?: number };
+  readBudget?: number;
 }
 
 /** Picks the model for the role and runs it. */
@@ -225,6 +227,8 @@ export async function runRole(ctx: AppContext, r: RoleRun): Promise<RunResult> {
     rolePrompt: rolePromptFor(r.role),
     ...(r.label ? { label: r.label } : {}),
     ...(r.onText ? { onText: r.onText } : {}),
+    ...(r.mustFinish ? { mustFinish: r.mustFinish } : {}),
+    ...(r.readBudget !== undefined ? { readBudget: r.readBudget } : {}),
     context: {
       ...(r.snapshot ? { snapshot: r.snapshot } : {}),
       ...(r.sceneFiles ? { sceneFiles: r.sceneFiles } : {}),

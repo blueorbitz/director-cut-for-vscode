@@ -25,6 +25,8 @@ export const PREVIEW_MARKER = 'preview.full';
 export const PADDING_SECONDS = 0.6;
 /** One check after the first write, then up to three fixes (R10.4). */
 export const MAX_TYPE_FIXES = 3;
+/** Reads the scene builder may do before it must write. It used to read 40+ files and stop without writing. */
+export const SCENE_READ_BUDGET = 12;
 
 /** Result of the last type check, written next to Scene.tsx in the build folder (so it lands in v<n>/). */
 export const TYPECHECK_FILE = 'typecheck.json';
@@ -219,7 +221,13 @@ export class SceneBuilder {
       await this.voiceStep(session, opts, priorDir);
       await this.codeStep(session, opts, priorDir, priorVersion);
       if (session.failure) throw new SceneFailure(session.failure);
-      if (!session.written) throw new SceneFailure('The scene builder did not write a Scene.tsx that passes the type check.');
+      if (!session.written) {
+        throw new SceneFailure(
+          session.typeChecks === 0
+            ? 'The scene builder stopped without writing Scene.tsx. Rebuild, or try another model.'
+            : 'The scene builder did not write a Scene.tsx that passes the type check.'
+        );
+      }
       await this.finishStep(session);
       if (session.superseded) throw new BuildSupersededError(scene.id);
       // Inside the store lock: a scene edited, removed or cancelled meanwhile is not committed (B-9).
@@ -522,11 +530,17 @@ export class SceneBuilder {
         `Build scene ${s.scene.id} ("${s.scene.title}", kind ${s.scene.kind}, ${s.scene.seconds} seconds).`,
         feedback ? `The user gave this feedback. Change only what it asks:\n"""\n${feedback}\n"""` : '',
         sceneFiles.length ? 'The previous version of Scene.tsx is included below.' : '',
-        'Call write_scene with the whole file.'
+        `Read at most ${SCENE_READ_BUDGET} files, then call write_scene with the whole file. The scene is not done until write_scene says ok.`
       ]
         .filter(Boolean)
         .join('\n'),
-      ...(sceneFiles.length ? { sceneFiles } : {})
+      ...(sceneFiles.length ? { sceneFiles } : {}),
+      readBudget: SCENE_READ_BUDGET,
+      mustFinish: {
+        done: () => s.written || !!s.failure,
+        nudge: 'You have not saved the scene yet. Call write_scene now with the whole Scene.tsx. Do not read more files.',
+        nudges: 2
+      }
     });
   }
 

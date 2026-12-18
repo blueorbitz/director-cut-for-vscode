@@ -102,6 +102,66 @@ function estimateTokens(messages: readonly Msg[]): number {
   return Math.ceil(chars / 4);
 }
 
+type Call = { id: string; name: string; input: Record<string, unknown> };
+
+/**
+ * Gives every tool call of a step its own id, and drops a call the provider sent twice.
+ * Some providers send an empty id, or the same id for every call, or reuse ids across steps. The model API then
+ * refuses the next request: "Tool call part must be followed by a User message with a LanguageModelToolResultPart
+ * with a matching callId". The ids only have to match inside our own message list, so we pick them.
+ */
+export function normalizeCalls(calls: readonly Call[], step: number, used: Set<string> = new Set()): Call[] {
+  const seen = new Set<string>();
+  const out: Call[] = [];
+  for (const c of calls) {
+    const key = `${c.id}\u0000${c.name}\u0000${JSON.stringify(c.input)}`;
+    if (c.id && seen.has(key)) continue;
+    seen.add(key);
+    // Keep the provider's id when it is usable; pick our own when it is empty or already taken in this run.
+    let id = c.id;
+    if (!id || used.has(id)) {
+      let n = out.length;
+      do id = `call_${step}_${n++}`;
+      while (used.has(id));
+    }
+    used.add(id);
+    out.push({ ...c, id });
+  }
+  return out;
+}
+/**
+ * Makes sure every assistant tool call is answered by a tool result in the very next user message, and that every
+ * tool result answers a call. Anything left over is fixed so the provider never sees a broken pair.
+ */
+export function repairToolPairs(messages: Msg[]): void {
+  for (let i = 0; i < messages.length; i++) {
+    const m = messages[i];
+    if (!m || m.role !== 'assistant') continue;
+    const ids = m.parts.filter((p) => p.type === 'toolCall').map((p) => (p as { id: string }).id);
+    if (ids.length === 0) continue;
+    let next = messages[i + 1];
+    if (!next || next.role !== 'user') {
+      next = { role: 'user', parts: [{ type: 'text', text: RESULTS_NOTE }] };
+      messages.splice(i + 1, 0, next);
+    }
+    const answered = new Set(next.parts.filter((p) => p.type === 'toolResult').map((p) => (p as { id: string }).id));
+    const missing = ids.filter((id) => !answered.has(id));
+    if (missing.length > 0) next.parts.unshift(...missing.map((id) => ({ type: 'toolResult' as const, id, text: 'No result was recorded for this call.' })));
+    const known = new Set(ids);
+    next.parts = next.parts.filter((p) => p.type !== 'toolResult' || known.has(p.id));
+    if (!next.parts.some((p) => p.type === 'text')) next.parts.push({ type: 'text', text: RESULTS_NOTE });
+  }
+  // A tool result with no call right before it is dropped.
+  for (let i = 0; i < messages.length; i++) {
+    const m = messages[i];
+    if (!m || m.role !== 'user' || !m.parts.some((p) => p.type === 'toolResult')) continue;
+    const prev = messages[i - 1];
+    const ids = new Set(prev && prev.role === 'assistant' ? prev.parts.filter((p) => p.type === 'toolCall').map((p) => (p as { id: string }).id) : []);
+    m.parts = m.parts.filter((p) => p.type !== 'toolResult' || ids.has(p.id));
+    if (m.parts.length === 0) m.parts.push({ type: 'text', text: RESULTS_NOTE });
+  }
+}
+
 /**
  * Keeps a request inside the model window (C-7). Old tool results are replaced by a stub, oldest first,
  * then the newest ones are cut. The first message (role prompt and task) is never cut: when it alone
@@ -164,6 +224,7 @@ export class AgentRunner {
       ctxFiles = built.files;
       const messages: Msg[] = [{ role: 'user', parts: [{ type: 'text', text: built.text }] }];
       const tools = deps.registry.specsFor(req.role);
+      const usedCallIds = new Set<string>();
 
       for (;;) {
         if (req.signal.aborted) throw new ModelError('cancelled', 'cancelled');
@@ -173,7 +234,9 @@ export class AgentRunner {
         }
         steps += 1;
         fitToWindow(messages, req.model.maxInputTokens);
-        const { text: stepText, calls } = await this.sendWithRetry(req, messages, tools);
+        repairToolPairs(messages);
+        const { text: stepText, calls: rawCalls } = await this.sendWithRetry(req, messages, tools);
+        const calls = normalizeCalls(rawCalls, steps, usedCallIds);
         text = stepText;
         if (calls.length === 0) break;
 
@@ -245,6 +308,8 @@ export class AgentRunner {
         return { text, calls };
       } catch (err) {
         if (req.signal.aborted) throw new ModelError('cancelled', 'cancelled', err);
+        // The shape of what was sent (roles, part kinds, call ids; no text), so a refused request can be traced in the log.
+        if (!/cancel/i.test((err as Error).message ?? '')) this.deps.log.warn(`Model refused the request: ${this.deps.redact((err as Error).message)}. Shape: ${messages.map((m) => `[${m.parts.map((p) => (p.type === 'text' ? 'text' : `:${p.id}`)).join(',')}]`).join(' ')}`);
         // A retry after output repeats the streamed text in the chat, so only an empty attempt is retried.
         if (err instanceof ModelError && err.kind === 'provider' && !produced && attempt < BACKOFF_MS.length) {
           this.deps.log.warn(`Model provider error, retrying in ${BACKOFF_MS[attempt]} ms: ${this.deps.redact(err.message)}`);

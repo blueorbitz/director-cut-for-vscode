@@ -24,6 +24,8 @@ export interface ModelPickerDeps {
   log: Logger;
   /** Per-role overrides from settings. Read on every call so a settings change applies at once. */
   roleOverrides?: () => Partial<Record<Role, ModelRef>>;
+  /** The default model from settings. Used when the user has not picked one, so no Quick Pick opens in the middle of a run. */
+  defaultModel?: () => ModelRef | undefined;
 }
 
 function same(m: ChatModel, ref: ModelRef): boolean {
@@ -80,6 +82,15 @@ export class ModelPicker {
     if (ref) {
       const found = models.find((m) => same(m, ref));
       if (found) return found;
+    }
+    const def = this.deps.defaultModel?.();
+    if (def) {
+      const found = models.find((m) => same(m, def));
+      if (found) return found;
+      if (!this.warned.has('default')) {
+        this.warned.add('default');
+        this.deps.log.warn(`The default model (${def.vendor}/${def.id}) is not available. Asking you to pick one.`);
+      }
     }
     const picked = await this.deps.pickUi(models);
     if (!picked) throw new ModelError('noModel', 'No model was picked. Pick a model to continue.');

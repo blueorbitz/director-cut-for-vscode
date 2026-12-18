@@ -33,3 +33,18 @@ export async function syncRememberedModel(store: KeyValueStore): Promise<boolean
   await store.set(REMEMBERED_MODEL_KEY, { id: shown.id, vendor: shown.vendor });
   return true;
 }
+
+export interface ModelRefLike {
+  id: string;
+  vendor: string;
+}
+
+/**
+ * What every surface shows for "the model": the one the user picked, else the configured default, else nothing.
+ * Never opens a Quick Pick. A build uses the same order (ModelPicker).
+ */
+export function describeModel(current: ChatModel | undefined, defaultRef: ModelRefLike | undefined): { label?: string; source: 'picked' | 'default' | 'none' } {
+  if (current) return { label: current.name, source: 'picked' };
+  if (defaultRef) return { label: `${defaultRef.vendor}/${defaultRef.id}`, source: 'default' };
+  return { source: 'none' };
+}

@@ -8,7 +8,7 @@ import { Chip } from './components/common';
 import type { ChipTone } from './components/common';
 import { FinalView } from './components/final';
 import { ScenesView } from './components/scenes';
-import { Banners, LiveRegion, StepBar, Toast } from './components/shell';
+import { Banners, LiveRegion, ModelBar, StepBar, Toast } from './components/shell';
 import { StoryboardView } from './components/storyboard';
 import { draftConflicts, initialState, readPersisted, reachedStep, reduce, STATUS_LABEL, tabForKey } from './model';
 import type { AppState, Persisted, Tab, ViewMode, VsApi } from './model';
@@ -144,6 +144,7 @@ export function App({ api, initial, initialStep, initialTab, initialScene, mode 
             <Chip tone={STATUS_TONE[job.status]} icon={job.status === 'building' || job.status === 'rendering' || job.status === 'understanding' ? 'sync' : undefined}>
               {STATUS_LABEL[job.status]}
             </Chip>
+            <ModelBar model={state.model} source={state.modelSource} post={post} />
             {mode === 'storyboard' ? null : (
             <div
               className="tabs"

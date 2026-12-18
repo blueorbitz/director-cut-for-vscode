@@ -563,6 +563,12 @@
     "configuration": {
       "title": "Director's Cut",
       "properties": {
+        "directorsCut.model.default": {
+          "type": "string",
+          "default": "",
+          "pattern": "^$|^[^/]+/.+$",
+          "markdownDescription": "Model used when you have not picked one, as `vendor/id`, for example `copilot/gpt-4.1`. Nothing asks you to pick a model in the middle of a build. Picking a model in the panel or the status bar always wins. You can change the model at any step."
+        },
         "directorsCut.model.roleOverrides": {
           "type": "object",
           "default": {},

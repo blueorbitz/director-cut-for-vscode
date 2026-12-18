@@ -37,9 +37,18 @@ export class StatusBar implements vscode.Disposable {
   }
 
   private updateModel(): void {
+    const st = this.modelState.status();
     const m = this.modelState.current;
-    this.model.text = `$(sparkle) ${m ? m.name : 'Pick model'}`;
-    this.model.tooltip = m ? `Director's Cut uses ${m.name} (${m.vendor}). Click to change.` : "Pick the language model Director's Cut uses.";
+    if (st.source === 'picked' && m) {
+      this.model.text = `$(sparkle) ${m.name}`;
+      this.model.tooltip = `Director's Cut uses ${m.name} (${m.vendor}). Click to change. A change applies to the next step.`;
+    } else if (st.source === 'default') {
+      this.model.text = `$(sparkle) ${st.label} (default)`;
+      this.model.tooltip = `No model picked: Director's Cut uses the default model ${st.label}. Click to pick another.`;
+    } else {
+      this.model.text = '$(sparkle) Pick model';
+      this.model.tooltip = "Pick the language model Director's Cut uses, or set directorsCut.model.default.";
+    }
     this.model.show();
   }
 

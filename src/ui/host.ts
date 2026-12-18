@@ -29,7 +29,7 @@ import { isTrusted, requireTrust } from './trust';
 import { pickWorkspaceFolder, forgetWorkspaceFolder } from './workspaceFolder';
 import { TypeDiagnostics } from './typeDiagnostics';
 import { suggestYamlExtension } from './yamlHint';
-import { roleOverridesReader } from './roleOverrides';
+import { parseModelRef, roleOverridesReader } from './roleOverrides';
 import { refreshSecrets } from './workspaceSecrets';
 
 /** Settings that are read when the stack starts. The role overrides and the log level are read on every use. */
@@ -69,7 +69,11 @@ export async function activateHost(context: vscode.ExtensionContext, factories: 
   log.info(`Director's Cut active (VS Code ${vscode.version}).`);
 
   const storage = mementoStore(context.workspaceState);
-  const modelState = new ModelState(storage);
+  const defaultModel = () => {
+    const raw = vscode.workspace.getConfiguration('directorsCut').get<unknown>('model.default');
+    return typeof raw === 'string' ? parseModelRef(raw) : undefined;
+  };
+  const modelState = new ModelState(storage, defaultModel);
   const switchable = new SwitchableService(unavailableService('it is still starting'));
   let stack: Stack | undefined;
   let reason: string | undefined = 'it is still starting';
@@ -93,6 +97,11 @@ export async function activateHost(context: vscode.ExtensionContext, factories: 
     }
   };
 
+  context.subscriptions.push(
+    vscode.workspace.onDidChangeConfiguration((e) => {
+      if (e.affectsConfiguration('directorsCut.model.default')) modelState.refresh();
+    })
+  );
   const roleOverrides = roleOverridesReader(() => vscode.workspace.getConfiguration('directorsCut').get<unknown>('model.roleOverrides'), (m) => log.warn(m));
   const actions = new Actions({ api: switchable, log, models, modelState });
   const panelDeps = { extensionUri: context.extensionUri, api: switchable, actions, log, modelState, ready };
@@ -180,6 +189,7 @@ export async function activateHost(context: vscode.ExtensionContext, factories: 
           return picked;
         },
         roleOverrides,
+        defaultModel,
         tools: toolPaths(),
         resolveRun: (brief) => resolveRunSettings(brief, () => askRunChoice()),
         onBlocked: (b) => {

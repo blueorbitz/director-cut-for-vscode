@@ -185,7 +185,8 @@ export class WebviewSession implements vscode.Disposable {
         try {
           const job = this.extra.transform ? this.extra.transform(await this.deps.api.getJobView(this.jobId, uriMapper(this.webview))) : await this.deps.api.getJobView(this.jobId, uriMapper(this.webview));
           this.onTitle?.(job.title);
-          await this.post({ t: 'state', job, model: this.deps.modelState.current?.name });
+          const ms = this.deps.modelState.status();
+          await this.post({ t: 'state', job, ...(ms.label ? { model: ms.label } : {}), modelSource: ms.source });
           await this.pushChat();
         } catch (err) {
           const text = err instanceof Error ? err.message : String(err);

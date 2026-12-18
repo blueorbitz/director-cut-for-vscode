@@ -145,3 +145,31 @@ export function Toast({ toast, onClose }: { toast: ToastView; onClose: () => voi
     </div>
   );
 }
+
+/**
+ * The model the crew uses, on every step. Always visible, always clickable: a change applies to the next step.
+ * picked: the user chose it. default: the configured fallback. none: nothing yet.
+ */
+export function ModelBar({ model, source, post }: { model?: string | undefined; source?: 'picked' | 'default' | 'none' | undefined; post: Post }) {
+  const none = !model || source === 'none';
+  const label = none ? 'No model selected' : source === 'default' ? `${model} (default)` : model;
+  const hint = none
+    ? 'Choose the model the crew uses. It applies to the next step.'
+    : source === 'default'
+      ? 'You have not picked a model, so the default from settings is used. Click to pick one for this job.'
+      : 'The model the crew uses. Click to change it. A change applies to the next step.';
+  return (
+    <button
+      type="button"
+      className={`model-chip model-bar${none ? ' model-none' : ''}`}
+      onClick={() => post({ t: 'pickModel' })}
+      title={hint}
+      aria-label={`Model: ${label}. Change model.`}
+      data-source={none ? 'none' : (source ?? 'picked')}
+    >
+      <Icon name={none ? 'warning' : 'check'} />
+      <span>{label}</span>
+      <Icon name="chevron-down" />
+    </button>
+  );
+}

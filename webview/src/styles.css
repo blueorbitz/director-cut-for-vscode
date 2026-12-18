@@ -736,6 +736,18 @@ input[type='checkbox'] {
   cursor: pointer;
   max-width: 100%;
 }
+.model-chip.model-none {
+  background: transparent;
+  color: var(--vscode-foreground);
+  border: 1px dashed var(--vscode-editorWarning-foreground);
+}
+.model-chip.model-none .codicon {
+  color: var(--vscode-editorWarning-foreground);
+}
+.model-chip:focus-visible {
+  outline: 1px solid var(--vscode-focusBorder);
+  outline-offset: 2px;
+}
 .model-chip span {
   overflow: hidden;
   text-overflow: ellipsis;

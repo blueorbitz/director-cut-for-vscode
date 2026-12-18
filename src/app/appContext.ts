@@ -137,7 +137,8 @@ export function createAppContext(deps: JobServiceDeps, options: ServiceOptions =
     storage: deps.storage,
     pickUi: deps.pickModelUi,
     log: deps.log,
-    ...(deps.roleOverrides ? { roleOverrides: deps.roleOverrides } : {})
+    ...(deps.roleOverrides ? { roleOverrides: deps.roleOverrides } : {}),
+    ...(deps.defaultModel ? { defaultModel: deps.defaultModel } : {})
   });
 
   const toolEnv: ToolEnv = {

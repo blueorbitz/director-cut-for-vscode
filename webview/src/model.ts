@@ -37,6 +37,8 @@ export interface ToastView {
 export interface AppState {
   job?: JobView;
   model?: string;
+  /** Where `model` comes from: picked by the user, the configured default, or nothing yet. */
+  modelSource?: 'picked' | 'default' | 'none';
   chat: ChatEntryView[];
   /** Id of the chat entry that is streaming right now. */
   streaming?: string;
@@ -92,6 +94,8 @@ export function reduce(state: AppState, action: Action): AppState {
       const prev = state.job;
       let next: AppState = { ...state, job: action.job };
       if (action.model !== undefined) next.model = action.model;
+      else delete next.model;
+      if (action.modelSource !== undefined) next.modelSource = action.modelSource;
       if (prev && prev.status !== action.job.status) {
         next.live = { text: `Job status: ${STATUS_LABEL[action.job.status]}`, n: state.live.n + 1 };
       }

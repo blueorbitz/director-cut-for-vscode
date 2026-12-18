@@ -185,6 +185,8 @@ export interface JobServiceDeps {
   secrets?: string[];
   /** Per-role model overrides from settings, read on every run. Additive. */
   roleOverrides?: () => Partial<Record<Role, ModelRef>>;
+  /** The default model from settings, used when the user has not picked one. */
+  defaultModel?: () => ModelRef | undefined;
 }
 
 /** Signature of the factory in src/app/jobService.ts. */

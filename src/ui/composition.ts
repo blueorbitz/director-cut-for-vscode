@@ -37,6 +37,8 @@ export interface StackInput {
   pickModelUi: (models: ChatModel[]) => Promise<ChatModel | undefined>;
   /** Per-role models from the setting directorsCut.model.roleOverrides, read on every run (R16.6). */
   roleOverrides?: () => Partial<Record<Role, ModelRef>>;
+  /** The setting directorsCut.model.default: the model used until the user picks one. */
+  defaultModel?: () => ModelRef | undefined;
   /** Shows why a call did not start (untrusted workspace, failed setup check). Without it the thrown BlockedError carries the text. */
   onBlocked?: (blocked: Blocked) => void;
   /** R3.5: asks what to do when look is real and there is no way to run the app. */
@@ -108,7 +110,8 @@ export async function buildStack(input: StackInput): Promise<Stack> {
     storage: input.storage,
     log: input.log,
     secrets,
-    ...(input.roleOverrides ? { roleOverrides: input.roleOverrides } : {})
+    ...(input.roleOverrides ? { roleOverrides: input.roleOverrides } : {}),
+    ...(input.defaultModel ? { defaultModel: input.defaultModel } : {})
   });
 
   // One guard for every entry point (commands, panel, chat): Workspace Trust and the setup preflight (A-06, A-07).

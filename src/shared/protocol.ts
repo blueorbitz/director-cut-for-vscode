@@ -2,6 +2,9 @@
 // Types plus one hand-written validator. No `vscode` import. Shared by src/ui and webview/.
 import type { Brief, JobStatus, SceneKind, SceneStatus, Scene } from '../core/schemas';
 
+/** Where the shown model comes from: picked by the user, the configured default, or nothing yet. */
+export type ModelSource = 'picked' | 'default' | 'none';
+
 export type StepName = 'brief' | 'storyboard' | 'scenes' | 'final';
 export type StepState = 'locked' | 'reached' | 'current';
 
@@ -109,7 +112,7 @@ export interface ChatEntryView {
 }
 
 export type HostToView =
-  | { t: 'state'; job: JobView; model?: string }
+  | { t: 'state'; job: JobView; model?: string; modelSource?: ModelSource }
   | { t: 'chat'; entries: ChatEntryView[] }
   | { t: 'chatDelta'; id: string; text: string }
   | { t: 'chatDone'; id: string }

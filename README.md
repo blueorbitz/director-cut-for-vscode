@@ -35,6 +35,17 @@ code --uninstall-extension pakwai.director-cut
 
 This removes the extension only. Project files stay. To free the disk space of a project, run `Director's Cut: Remove Runtime`, or delete `.director-cut/runtime`. Jobs live in `.director-cut/jobs`.
 
+## Models
+
+The crew uses the model you picked: click the model chip at the top of the panel (it shows on every step), the status bar item, or the Chat picker. A change applies to the next step.
+
+Set a fallback so nothing asks you to pick mid-build. In VS Code settings:
+
+```json
+{ "directorsCut.model.default": "copilot/gpt-4.1" }
+```n
+Order: the model you picked, then the default, then one Quick Pick. A model that cannot call tools is refused. Per-role models: `directorsCut.model.roleOverrides`.
+
 ## Develop
 
 ```

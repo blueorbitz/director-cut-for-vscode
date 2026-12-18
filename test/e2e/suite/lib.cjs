@@ -94,8 +94,6 @@ async function createJob({ variant = 'main', title = 'Show the fixture shop', st
   log(`createJob ${variant}: model ${modelId}`);
   const before = new Set(jobIds());
   const done = vscode.commands.executeCommand('directorsCut.newVideoFromProject');
-  await ctl({ op: 'quickpick', title: 'New video', text: 'Full form' });
-  await ctl({ op: 'quickpick', title: 'New video: title', text: title, clear: true });
   await done;
   log('createJob: command finished');
   const jobId = await waitFor(() => jobIds().find((j) => !before.has(j)), 'the new job folder');

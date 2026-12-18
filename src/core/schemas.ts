@@ -44,6 +44,8 @@ export const MAX_SCENES = 12;
 export const MIN_LENGTH = 15;
 export const MAX_LENGTH = 600;
 export const DEFAULT_LENGTH = 60;
+/** Title of a draft job until the brief text names it. */
+export const DRAFT_TITLE = 'New video';
 
 export class SchemaError extends Error {
   readonly path: string;

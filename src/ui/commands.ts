@@ -6,8 +6,8 @@ import type { JobServiceApi, JobSummary } from '../app/jobServiceApi';
 import type { LoadedConfig } from '../core/config';
 import type { Logger, Ports } from '../core/ports';
 import type { Redactor } from '../core/redact';
+import { DRAFT_TITLE } from '../core/schemas';
 import type { Brief, Look } from '../core/schemas';
-import { LOOKS } from '../core/schemas';
 import type { StepName } from '../shared/protocol';
 import type { Actions } from './actions';
 import { suggestYamlExtension } from './yamlHint';
@@ -18,8 +18,6 @@ import type { JobsTree } from './jobsTree';
 import { canCancel, canPause, canResume, STATUS_TEXT, versionFile } from './jobsTreeModel';
 import type { ModelState } from './modelState';
 import type { SetupView } from './setupView';
-import { applySubjectAnswers, askSubjectQuestions, lacksSubject, resolveRunSettings } from './briefChecks';
-import { askRunChoice } from './runChoice';
 import { BlockedError } from './serviceGuard';
 import { requireTrust, TRUST_FEATURES } from './trust';
 import { API_KEY_CHOICES, saveApiKey } from './apiKeys';
@@ -137,66 +135,14 @@ export function registerCommands(d: CommandDeps): vscode.Disposable[] {
     };
   }
 
-  /** The full path (R3): a draft job with a title, opened on the Brief step. The crew starts when the user presses Start. */
-  async function fullFormFlow(source: Brief['source'], prefill: string, over: Partial<Brief>): Promise<void> {
-    let brief = briefFrom(over.text ?? prefill, source, over);
-    // R3.4: no subject and no source: up to three short questions before the form opens.
-    if (lacksSubject(brief)) {
-      const answers = await askSubjectQuestions((q) =>
-        Promise.resolve(vscode.window.showInputBox({ title: q.title, prompt: q.prompt, ignoreFocusOut: true, validateInput: q.required ? (v) => (v.trim().length < 3 ? 'Write at least a few words.' : undefined) : undefined }))
-      );
-      if (!answers) return;
-      brief = applySubjectAnswers(brief, answers);
-    }
-    const title = await vscode.window.showInputBox({
-      title: 'New video: title',
-      prompt: 'A short name for the video. You fill in the brief next.',
-      value: ((brief.text || prefill).split('\n')[0] ?? '').slice(0, 80),
-      ignoreFocusOut: true,
-      validateInput: (v) => (v.trim().length === 0 ? 'Give the video a title.' : undefined)
-    });
-    if (title === undefined) return;
-    const id = await api.createDraft({ title: title.trim().slice(0, 80), brief });
-    await d.panels.open(id, 'brief');
-  }
-
-  /** Asks Quick (three prompts) or Full form, then runs it. */
+  /**
+   * New Video opens the brief form in an editor tab at once. No Quick Pick questions: the form has every field,
+   * and the crew starts when the user presses Start. The draft is named from the brief text when it is saved.
+   */
   async function newVideoFlow(source: Brief['source'], prefill = '', over: Partial<Brief> = {}): Promise<void> {
     if (!requireTrust(TRUST_FEATURES.build)) return;
-    const how = await vscode.window.showQuickPick(
-      [
-        { label: 'Quick', description: 'Three questions, the crew starts at once', value: 'quick' as const },
-        { label: 'Full form', description: 'Every brief field in the panel; press Start when ready', value: 'full' as const }
-      ],
-      { title: 'New video', placeHolder: 'How do you want to describe the video?' }
-    );
-    if (!how) return;
-    if (how.value === 'full') return fullFormFlow(source, prefill, over);
-    await quickFlow(source, prefill, over);
-  }
-
-  /** The fast path: three prompts. */
-  async function quickFlow(source: Brief['source'], prefill: string, over: Partial<Brief>): Promise<void> {
-    const text = await vscode.window.showInputBox({
-      title: 'New video (1 of 3)',
-      prompt: 'What should the video show?',
-      value: prefill.split('\n')[0] ?? '',
-      ignoreFocusOut: true,
-      validateInput: (v) => (v.trim().length < 3 ? 'Write at least a few words.' : undefined)
-    });
-    if (text === undefined) return;
-    const defaults = d.loaded().config.defaults;
-    const lengths = [30, 60, 90, 120].map((s) => ({ label: `${s} seconds`, description: s === defaults.lengthSeconds ? 'default' : '', value: s }));
-    const length = await vscode.window.showQuickPick(lengths, { title: 'New video (2 of 3)', placeHolder: 'How long?' });
-    if (!length) return;
-    const looks = LOOKS.map((l) => ({ label: l, description: l === defaults.look ? 'default' : '', value: l }));
-    const look = await vscode.window.showQuickPick(looks, { title: 'New video (3 of 3)', placeHolder: 'Real product, staged screens, or auto?' });
-    if (!look) return;
-    const brief = briefFrom(over.text ?? (prefill ? `${text}\n\n${prefill.split('\n').slice(1).join('\n')}`.trim() : text), source, { ...over, lengthSeconds: length.value, look: look.value as Look });
-    // R3.5: the real product was asked for, but nothing says how to run it. Ask, or switch to staged on request.
-    const resolved = await resolveRunSettings(brief, () => askRunChoice());
-    if (!resolved) return;
-    const id = await api.createJob({ title: text.slice(0, 80), brief: resolved }, d.modelState.current ? { model: d.modelState.current } : undefined);
+    const brief = briefFrom(over.text ?? prefill, source, over);
+    const id = await api.createDraft({ title: DRAFT_TITLE, brief });
     await d.panels.open(id, 'brief');
   }
 

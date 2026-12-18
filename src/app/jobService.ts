@@ -10,7 +10,7 @@ import { mergeFormScenes } from '../core/storyboardOps';
 import { resolveInside } from '../core/paths';
 import type { TypeIssue } from '../core/ports';
 import { FAILED_DIR, TYPECHECK_FILE, type LastTypecheck, type TypecheckRecord } from './sceneBuild';
-import { parseBrief, parseScenes, type Brief, type Scene } from '../core/schemas';
+import { DRAFT_TITLE, parseBrief, parseScenes, type Brief, type Scene } from '../core/schemas';
 import type { SignInHandle } from '../core/ports';
 import type { ChatEntryView, JobView } from '../shared/protocol';
 import { createAppContext, describeModelError, runRole, trustedRunUrls, type AppContext, type ServiceOptions } from './appContext';
@@ -313,6 +313,9 @@ class JobServiceImpl implements JobService {
     const before = await this.store.get(id);
     if (this.understanding.has(id)) throw new JobUserError('The storyboard is being written. Wait for it to finish.');
     await this.store.updateBrief(id, brief);
+    // A draft opened from New Video is named from the first line of the brief.
+    const named = brief.text.split('\n')[0]?.trim().slice(0, 80) ?? '';
+    if (before.title === DRAFT_TITLE && named) await this.store.update(id, (s) => { s.title = named; });
     if (before.status === 'storyboard_review') {
       await this.store.transition(id, 'understanding', 'ui');
       this.understand(id);

@@ -1,0 +1,42 @@
+# Director's Cut settings for this project. Share this file through Git.
+# Docs: every setting is optional. Remove what you do not need.
+
+folder: .director-cut        # jobs, sign-in sessions and the runtime live here
+
+defaults:
+  lengthSeconds: 60          # 15 to 600
+  look: auto                 # auto | real | staged | explainer
+  audience: ""
+  tone: ""
+
+brand:
+  name: ""
+  color: "#2563eb"
+  logo: ""
+
+run:                         # how to get the app running for recordings
+  mode: url                  # task | launch | url
+  url: http://localhost:3000
+  # task: "npm: dev"         # for mode task: a VS Code task label
+  # launch: "Run web"        # for mode launch: a launch configuration name
+  # readyWhen: http://localhost:3000/health
+
+auth:                        # recording behind a login
+  enabled: false
+  # site: http://localhost:3000/login
+  # storage: .director-cut/auth/state.json   # never commit this file
+
+voice:
+  provider: piper            # piper | openai | elevenlabs | none
+  piper:
+    model: en_US-lessac-medium
+
+output:
+  copyFinalTo: ""            # for example docs/demo
+
+runtime:
+  folder: ""                 # default: <folder>/runtime
+  downloadFfmpeg: false
+
+git:
+  ignore: [media, auth, chat]

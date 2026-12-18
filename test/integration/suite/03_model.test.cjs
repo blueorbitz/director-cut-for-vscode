@@ -72,6 +72,28 @@ module.exports = {
     assert.match(third.map((e) => e.value).join(''), /^RESULT:42 hasText:true/);
   },
 
+  async 'a provider that wants tool results only (like AWS Bedrock) works, and the shape is remembered'() {
+    const { api } = await activated();
+    const { client, model } = await listed(api, 'strict');
+    const signal = new AbortController().signal;
+    const first = userText('Please add 17 and 25 with the tool.')[0];
+    const call = (await collect(client.send(model, [first], [TOOL], signal))).find((e) => e.type === 'toolCall');
+    assert.ok(call);
+    const messages = [
+      first,
+      { role: 'assistant', parts: [{ type: 'toolCall', id: call.id, name: call.name, input: call.input }] },
+      { role: 'user', parts: [{ type: 'toolResult', id: call.id, text: '42' }, { type: 'text', text: 'Tool results above. Continue.' }] }
+    ];
+    const second = await collect(client.send(model, messages, [TOOL], signal));
+    assert.strictEqual(second.map((e) => e.value).join(''), 'RESULT:42 hasText:false');
+    const third = await collect(client.send(model, messages, [TOOL], signal));
+    assert.strictEqual(third.map((e) => e.value).join(''), 'RESULT:42 hasText:false');
+    // Copilot-like models keep the text part.
+    const tools = await listed(api, 'tools');
+    const fourth = await collect(tools.client.send(tools.model, messages, [TOOL], signal));
+    assert.strictEqual(fourth.map((e) => e.value).join(''), 'RESULT:42 hasText:true');
+  },
+
   async 'a model without tool calling is refused when tools are sent'() {
     const { api } = await activated();
     const { client, model } = await listed(api, 'plain');

@@ -3,6 +3,8 @@
 //  - no system role (instructions are the first user message);
 //  - an assistant message carries LanguageModelToolCallPart, the next user message carries LanguageModelToolResultPart;
 //  - a user message with tool results also keeps a text part, because Copilot Auto refuses a result-only message.
+//    Some providers (the AWS Bedrock chat extension) refuse the opposite: a tool result message must hold tool
+//    results only. The client learns which one a model needs from its first refusal and remembers it per model.
 import * as vscode from 'vscode';
 import { ModelError, classifyModelMessage, type ChatModel, type ModelClient, type Msg, type StreamEvent, type ToolSpec } from './modelClient';
 
@@ -23,10 +25,23 @@ export function toChatModel(m: vscode.LanguageModelChat): ChatModel {
   };
 }
 
+/** How a user message that answers tool calls is shaped: results plus a text part (default), or results only. */
+export type ResultStyle = 'withText' | 'resultsOnly';
+
+/** A refusal that says the tool result message may hold only tool results (Bedrock chat extension and similar). */
+export const RESULTS_ONLY_REFUSAL = /ToolResultPart|tool ?result|toolUse|callId/i;
+/** A refusal that says the request needs text to route on (Copilot Auto). */
+export const NEEDS_TEXT_REFUSAL = /needs a prompt|route a request|must (contain|include) text|empty (prompt|message)/i;
+
 /** Builds the vscode messages. Exported for tests that run inside VS Code. */
-export function toVsCodeMessages(messages: readonly Msg[]): vscode.LanguageModelChatMessage[] {
+export function toVsCodeMessages(messages: readonly Msg[], style: ResultStyle = 'withText'): vscode.LanguageModelChatMessage[] {
   return messages.map((m) => {
     let hasText = false;
+    if (m.role === 'user' && style === 'resultsOnly' && m.parts.some((p) => p.type === 'toolResult')) {
+      return vscode.LanguageModelChatMessage.User(
+        m.parts.flatMap((p) => (p.type === 'toolResult' ? [new vscode.LanguageModelToolResultPart(p.id, [new vscode.LanguageModelTextPart(p.text)])] : []))
+      );
+    }
     if (m.role === 'user') {
       const parts: Array<vscode.LanguageModelTextPart | vscode.LanguageModelToolResultPart> = [];
       // Tool results first, then the text, as in the spike.
@@ -102,27 +117,49 @@ export class VsCodeModelClient implements ModelClient {
     const onAbort = (): void => cts.cancel();
     signal.addEventListener('abort', onAbort, { once: true });
     try {
-      const vsMessages = toVsCodeMessages(messages);
       const options: vscode.LanguageModelChatRequestOptions = {
         tools: tools.map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema }))
       };
+      const key = keyOf(model);
+      const hasResults = messages.some((m) => m.role === 'user' && m.parts.some((p) => p.type === 'toolResult'));
+      let style: ResultStyle = this.styles.get(key) ?? 'withText';
       // One request, no retry here: the agent runner owns the retry policy (backoff, and never after output).
-      try {
-        const res = await lm.sendRequest(vsMessages, options, cts.token);
-        for await (const part of res.stream) {
-          if (part instanceof vscode.LanguageModelTextPart) yield { type: 'text', value: part.value };
-          else if (part instanceof vscode.LanguageModelToolCallPart) {
-            yield { type: 'toolCall', id: part.callId, name: part.name, input: part.input as Record<string, unknown> };
+      // The one exception: a refusal about the shape of the tool result message, before any output, is sent again
+      // once in the other shape, and that shape is remembered for the model.
+      for (let attempt = 0; ; attempt++) {
+        let yielded = false;
+        try {
+          const res = await lm.sendRequest(toVsCodeMessages(messages, style), options, cts.token);
+          for await (const part of res.stream) {
+            if (part instanceof vscode.LanguageModelTextPart) {
+              yielded = true;
+              yield { type: 'text', value: part.value };
+            } else if (part instanceof vscode.LanguageModelToolCallPart) {
+              yielded = true;
+              yield { type: 'toolCall', id: part.callId, name: part.name, input: part.input as Record<string, unknown> };
+            }
           }
+          if (hasResults) this.styles.set(key, style);
+          return;
+        } catch (err) {
+          const text = err instanceof Error ? err.message : String(err);
+          const other: ResultStyle | undefined =
+            style === 'withText' && RESULTS_ONLY_REFUSAL.test(text) ? 'resultsOnly' : style === 'resultsOnly' && NEEDS_TEXT_REFUSAL.test(text) ? 'withText' : undefined;
+          if (attempt === 0 && !yielded && hasResults && other && !signal.aborted) {
+            style = other;
+            continue;
+          }
+          throw mapModelError(err, signal.aborted || cts.token.isCancellationRequested);
         }
-      } catch (err) {
-        throw mapModelError(err, signal.aborted || cts.token.isCancellationRequested);
       }
     } finally {
       signal.removeEventListener('abort', onAbort);
       cts.dispose();
     }
   }
+
+  /** The result message shape each model needs, learned from refusals (see ResultStyle). */
+  private readonly styles = new Map<string, ResultStyle>();
 
   async countTokens(model: ChatModel, text: string): Promise<number> {
     const lm = await this.resolve(model);

@@ -89,7 +89,16 @@ export function mapModelError(err: unknown, aborted: boolean): ModelError {
   return new ModelError('unknown', message, err);
 }
 
+/**
+ * Output tokens asked of the provider. Some providers default to 4096 (the AWS Bedrock chat extension), which cuts a
+ * whole Scene.tsx inside a tool call; the cut call is then dropped and the model seems to stop without writing.
+ * The provider caps the value at the model's own limit. 0 sends nothing.
+ */
+export const DEFAULT_MAX_OUTPUT_TOKENS = 16384;
+
 export class VsCodeModelClient implements ModelClient {
+  constructor(private readonly maxOutputTokens: () => number = () => DEFAULT_MAX_OUTPUT_TOKENS) {}
+
   private readonly cache = new Map<string, vscode.LanguageModelChat>();
 
   /** No vendor filter: every model from every provider the user has (design 7.1). */
@@ -117,8 +126,10 @@ export class VsCodeModelClient implements ModelClient {
     const onAbort = (): void => cts.cancel();
     signal.addEventListener('abort', onAbort, { once: true });
     try {
+      const maxOut = this.maxOutputTokens();
       const options: vscode.LanguageModelChatRequestOptions = {
-        tools: tools.map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema }))
+        tools: tools.map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema })),
+        ...(maxOut > 0 ? { modelOptions: { max_tokens: maxOut, maxTokens: maxOut } } : {})
       };
       const key = keyOf(model);
       const hasResults = messages.some((m) => m.role === 'user' && m.parts.some((p) => p.type === 'toolResult'));

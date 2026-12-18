@@ -94,6 +94,14 @@ module.exports = {
     assert.strictEqual(fourth.map((e) => e.value).join(''), 'RESULT:42 hasText:true');
   },
 
+  async 'asks the provider for enough output tokens for a whole Scene.tsx'() {
+    const { api } = await activated();
+    const { client, model } = await listed(api, 'opts');
+    const out = await collect(client.send(model, userText('hi'), [TOOL], new AbortController().signal));
+    const opts = JSON.parse(out.map((e) => e.value).join('').replace(/^OPTS:/, ''));
+    assert.strictEqual(opts.max_tokens, 16384);
+  },
+
   async 'a model without tool calling is refused when tools are sent'() {
     const { api } = await activated();
     const { client, model } = await listed(api, 'plain');

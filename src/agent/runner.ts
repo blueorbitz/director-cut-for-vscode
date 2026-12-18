@@ -307,7 +307,8 @@ export class AgentRunner {
           result: status === 'error' ? 'error' : status,
           error: errorText ? deps.redact(errorText) : undefined,
           contextFiles: ctxFiles,
-          toolReads: [...reads]
+          toolReads: [...reads],
+          lastText: text ? deps.redact(text).slice(0, 600) : undefined
         });
       } catch (logErr) {
         deps.log.warn(`Could not write the run log: ${(logErr as Error).message}`);

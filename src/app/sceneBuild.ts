@@ -106,6 +106,8 @@ interface Session {
   hold?: HoldSignal;
   captureError?: string;
   baseUrl?: string;
+  /** The scene builder's last reply, shown when it stopped without writing. */
+  lastWords?: string;
 }
 
 interface VoiceMeta {
@@ -224,7 +226,7 @@ export class SceneBuilder {
       if (!session.written) {
         throw new SceneFailure(
           session.typeChecks === 0
-            ? 'The scene builder stopped without writing Scene.tsx. Rebuild, or try another model.'
+            ? `The scene builder stopped without writing Scene.tsx.${session.lastWords ? ` It said: "${session.lastWords}"` : ''} Rebuild, or try another model.`
             : 'The scene builder did not write a Scene.tsx that passes the type check.'
         );
       }
@@ -520,7 +522,7 @@ export class SceneBuilder {
       sceneFiles.push({ path: `scenes/${s.scene.id}/v${priorVersion}/Scene.tsx`, text: await fsp.readFile(path.join(priorDir, 'Scene.tsx'), 'utf8') });
     }
     const feedback = opts.feedback?.trim();
-    await runRole(this.ctx, {
+    const result = await runRole(this.ctx, {
       role: 'scene-builder',
       jobId: s.jobId,
       sceneId: s.scene.id,
@@ -538,10 +540,12 @@ export class SceneBuilder {
       readBudget: SCENE_READ_BUDGET,
       mustFinish: {
         done: () => s.written || !!s.failure,
-        nudge: 'You have not saved the scene yet. Call write_scene now with the whole Scene.tsx. Do not read more files.',
+        nudge:
+          'You have not saved the scene yet. Call write_scene now with the whole Scene.tsx. Do not read more files. Keep the file under 200 lines: a long file can be cut off and lost.',
         nudges: 2
       }
     });
+    s.lastWords = result.text.trim().replace(/\s+/g, ' ').slice(0, 200);
   }
 
   private async writeSceneHook(

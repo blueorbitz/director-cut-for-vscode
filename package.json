@@ -563,6 +563,12 @@
     "configuration": {
       "title": "Director's Cut",
       "properties": {
+        "directorsCut.model.maxOutputTokens": {
+          "type": "number",
+          "default": 16384,
+          "minimum": 0,
+          "markdownDescription": "Output tokens Director's Cut asks the model for, so a whole `Scene.tsx` fits in one answer. Some providers default to 4096 (the AWS Bedrock chat extension), which cuts the scene and it is never written. The provider caps it at the model's limit. `0` sends nothing."
+        },
         "directorsCut.model.default": {
           "type": "string",
           "default": "",

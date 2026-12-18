@@ -19,6 +19,8 @@ const MODELS = [
   info('slow', 'DC Fake Slow', true),
   // Behaves like the AWS Bedrock chat extension: the message after tool calls must hold tool results only.
   info('strict', 'DC Fake Strict Results', true),
+  // Echoes the modelOptions it got, so a test can see the output token request.
+  info('opts', 'DC Fake Options', true),
   // The scripted crew (test/e2e): answers by role. 'script-slow' waits before each answer so a build can be paused or killed.
   info('script', 'DC Scripted Crew', true, 200000),
   info('script-slow', 'DC Scripted Crew (slow)', true, 200000),
@@ -67,6 +69,10 @@ function activate(context) {
     provideLanguageModelChatResponse: async (model, messages, options, progress, token) => {
       if (model.id === 'script' || model.id === 'script-slow') return scripted(model, messages, progress, token);
       if (model.id === 'blocked') throw vscode.LanguageModelError.Blocked('scripted block');
+      if (model.id === 'opts') {
+        progress.report(new vscode.LanguageModelTextPart('OPTS:' + JSON.stringify(options.modelOptions || {})));
+        return;
+      }
       if (model.id === 'strict') {
         messages.forEach((m, i) => {
           if (m.role !== vscode.LanguageModelChatMessageRole.Assistant || !m.content.some((p) => p instanceof vscode.LanguageModelToolCallPart)) return;

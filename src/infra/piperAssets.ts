@@ -47,7 +47,8 @@ export const PIPER_VOICES: Record<string, { model: Asset; config: Asset } | unde
     config: {
       file: `${PIPER_DEFAULT_VOICE}.onnx.json`,
       url: `${VOICE_BASE}/${PIPER_DEFAULT_VOICE}.onnx.json`,
-      sha256: 'efe19c417bed055f2d69908248c6bca650fa135bc868b0e6abb3da181dab690a0'
+      // Verified 2026-12-18: SHA-256 of the 4885-byte file; its git blob id matches the Hugging Face tree (c67cea2c).
+      sha256: 'efe19c417bed055f2d69908248c6ba650fa135bc868b0e6abb3da181dab690a0'
     }
   }
 };

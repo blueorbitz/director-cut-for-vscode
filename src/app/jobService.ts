@@ -333,12 +333,9 @@ class JobServiceImpl implements JobService {
     for (;;) {
       if (signal.aborted) return;
       const s = await this.store.get(id);
-      const req = s.requests[0];
+      // Only Ask AI runs in review. Rebuild, feedback and narration wait in the queue for the build.
+      const req = s.requests.find((r) => r.type === 'ai');
       if (s.status !== 'storyboard_review' || !req) return;
-      if (req.type !== 'ai') {
-        await this.store.completeRequest(id, req.id);
-        continue;
-      }
       this.ctx.log.info(`Ask AI ${req.id} runs for ${id}.`);
       try {
         const reply = await runAiRequest(this.ctx, id, req, signal, model);
@@ -531,8 +528,15 @@ class JobServiceImpl implements JobService {
   }
 
   private async queueScene(id: string, type: 'feedback' | 'rebuild' | 'narration', sceneId: string, text: string): Promise<void> {
-    const s = await this.store.get(id);
+    let s = await this.store.get(id);
     this.assertEditable(s.status);
+    // The storyboard was opened again after it was built. A scene click means: build again, so confirm it first.
+    if (s.status === 'storyboard_review') {
+      if (await readAiChange(this.ctx, id)) throw new JobUserError('An AI change to the storyboard waits for you. Keep or Undo it on the Storyboard step, then try again.');
+      if (s.requests.some((r) => r.type === 'ai') || this.understanding.has(id)) throw new JobUserError('The storyboard is being changed. Wait for it to finish, then try again.');
+      await this.store.transition(id, 'building', 'ui');
+      s = await this.store.get(id);
+    }
     if (type !== 'rebuild' && !text.trim()) throw new JobUserError('Write what to change.');
     const sb = await this.store.getStoryboard(id);
     if (!sb?.scenes.some((x) => x.id === sceneId)) throw new JobUserError(`There is no scene ${sceneId}.`);

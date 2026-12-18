@@ -118,6 +118,15 @@ export function StoryboardView({ job, draft, conflict, dispatch, post, showError
         Estimate: {sb.estimate.modelCalls} to {sb.estimate.maxModelCalls} model requests, {sb.estimate.recordings} recordings, {sb.estimate.voiceClips} voice clips.
       </p>
 
+      {(job.aiRequestsPending ?? 0) > 0 ? (
+        <div className="banner banner-info" role="status" data-testid="ai-working">
+          <Icon name="loading" spin />
+          <div className="banner-text">
+            <strong>The AI is working on your request.</strong> The change shows here when it is done. You can keep editing.
+          </div>
+        </div>
+      ) : null}
+
       {conflict ? (
         <div className="banner banner-warn" role="alert">
           <Icon name="warning" />

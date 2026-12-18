@@ -146,5 +146,13 @@ export async function runAiRequest(ctx: AppContext, jobId: string, req: Request,
     .filter(Boolean)
     .join('\n');
   const result = await runRole(ctx, { role: 'director', task, jobId, signal, label: 'Editing the storyboard', ...(model ? { model } : {}) });
+  // Say what happened: the change lands on the Storyboard step, a reply alone goes to the chat.
+  const after = await ctx.store.get(jobId);
+  const said = result.text.trim().replace(/\s+/g, ' ').slice(0, 240);
+  if (after.storyboardVersion > state.storyboardVersion) {
+    ctx.emit(jobId, 'notice', `The AI changed the storyboard (version ${after.storyboardVersion}). Keep or Undo it on the Storyboard step.`);
+  } else {
+    ctx.emit(jobId, 'warning', `The AI did not change the storyboard.${said ? ` It said: ${said}` : ' Try saying exactly what to change.'}`);
+  }
   return result.text;
 }

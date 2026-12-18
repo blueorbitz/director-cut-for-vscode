@@ -104,6 +104,8 @@ export interface JobView {
   canMakeFinalCut: boolean;
   storyboardLocked: boolean;
   requestsPending: number;
+  /** Ask AI requests for the storyboard that wait or run right now. */
+  aiRequestsPending?: number;
   error?: string;
 }
 

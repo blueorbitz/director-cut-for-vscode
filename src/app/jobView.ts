@@ -170,7 +170,8 @@ export async function buildJobView(ctx: AppContext, id: string, uris: UriMapper,
     canStartBuilding: state.status === 'building' && !live,
     canMakeFinalCut: state.status === 'scenes_review' && allAccepted && !live,
     storyboardLocked: state.status === 'rendering',
-    requestsPending: state.requests.length
+    requestsPending: state.requests.length,
+    aiRequestsPending: state.requests.filter((r) => r.type === 'ai').length
   };
   if (sb) {
     view.storyboard = {

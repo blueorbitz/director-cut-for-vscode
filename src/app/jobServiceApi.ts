@@ -28,7 +28,9 @@ export type JobEventKind =
   | 'warning'
   | 'queued'
   /** Feedback, a rebuild or a narration change was queued for a scene. Shown as a toast. */
-  | 'queued';
+  | 'queued'
+  /** A short result the user should see (for example what an AI edit changed). Shown as a toast. */
+  | 'notice';
 
 export interface JobEvent {
   jobId: string;

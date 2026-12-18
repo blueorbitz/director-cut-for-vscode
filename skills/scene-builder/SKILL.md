@@ -61,6 +61,7 @@ Build the actual product screen from Stageshow parts (`Window`, `Row`, `Card`, `
 
 - Fill most of the frame with the product screen. Use a browser/app window, not floating text panels.
 - Show at least two states: before and after a click, an empty list filling, a progress bar advancing, a filter changing, a row opening. Drive them from `useCurrentFrame()`.
+- `Zoom` `focus` is a point in the 1920 by 1080 frame in pixels (for example `[960, 540]`) or fractions from 0 to 1 (for example `[0.5, 0.5]`). Keep `scale` between 1.03 and 1.4. Never wrap the whole stage in anything that can move it off screen.
 - Move the cursor with `FauxCursor` to the real control, and move the camera with `Zoom` or a slow pan to the result. Do not leave a static screenshot on screen for the whole scene.
 - Use sample data from `@dc/kit` (`SAMPLE_USERS`, `SAMPLE_ROWS`, `SAMPLE_URL`) or invented product-shaped data in `props.data`. Never use real names, emails or numbers.
 - Do not use Stageshow's `Stage`, `Act` or its own cursor: they run on timers. Load the `stageshow` skill for the look and the parts.

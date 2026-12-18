@@ -63,3 +63,19 @@ test("good scene renders a still", { timeout: 180000 }, async (t) => {
   assert.equal(res.ok, true, JSON.stringify(res));
   assert.ok(fs.statSync(res.still).size > 1000);
 });
+test("Zoom focus in pixels draws the same frame as the same focus in fractions", { timeout: 240000 }, async (t) => {
+  const still = async (focus) => {
+    const dir = copy("zoompx");
+    const f = path.join(dir, "Scene.tsx");
+    fs.writeFileSync(f, fs.readFileSync(f, "utf8").replace(/FOCUS/g, focus));
+    const res = await run(dir, { still: true, frame: 45 });
+    if (!res.ok && /browser|chrom/i.test(JSON.stringify(res))) return null;
+    assert.equal(res.ok, true, JSON.stringify(res));
+    return fs.readFileSync(res.still);
+  };
+  const px = await still("[640, 360]");
+  if (!px) return t.skip("Remotion browser missing");
+  const frac = await still("[0.5, 0.5]");
+  assert.ok(px.length > 3000, "pixel focus left the frame blank");
+  assert.ok(px.equals(frac), "pixel focus must equal fraction focus");
+});

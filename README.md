@@ -4,6 +4,12 @@ Turn the software you built into a narrated demo video, inside VS Code.
 
 Status: under construction. See `.kiro/specs/director-cut-vscode/` for requirements, design and tasks, and `docs/PLAN.md` for the background.
 
+## Demo
+
+[![Watch the Director's Cut demo](docs/demo-preview.gif)](docs/final.mp4)
+
+[Watch the full 1:49 video](docs/final.mp4)
+
 ## Install
 
 Build the installer once (or get `director-cut-0.0.1.vsix` from a colleague):

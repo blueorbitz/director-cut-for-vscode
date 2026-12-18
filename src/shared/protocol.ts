@@ -28,6 +28,8 @@ export interface SceneView {
   audioUri?: string;
   /** True for a scene that is building right now. */
   active?: boolean;
+  /** A feedback, rebuild or narration change waits in the queue for this scene. It runs after the current scene. */
+  queued?: 'feedback' | 'rebuild' | 'narration';
   /**
    * The version the user picked to look at, when it is not the latest. previewUri, stillUri, captionsUri and
    * audioUri then point to this version. Set through selectVersion.

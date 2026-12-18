@@ -521,6 +521,10 @@ class JobServiceImpl implements JobService {
     await this.store.enqueue(id, { type, sceneId, text: this.ctx.redactor.redact(text.trim()) });
     // The new version will be the one to look at.
     this.dropSelection(id, sceneId);
+    const title = sb.scenes.find((x) => x.id === sceneId)?.title ?? sceneId;
+    const what = type === 'feedback' ? 'Feedback' : type === 'rebuild' ? 'Rebuild' : 'New narration';
+    const where = s.status === 'paused' ? 'It runs when you press Resume.' : this.orch.isLive(id) ? 'It runs after the scene that is building now.' : 'It starts now.';
+    this.ctx.emit(id, 'queued', `${what} for ${title} is queued. ${where}`);
     await this.kick(id);
   }
 

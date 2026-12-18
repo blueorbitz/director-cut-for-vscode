@@ -25,7 +25,10 @@ export type JobEventKind =
   /** A scene's type check ran. Read the result with getTypeIssues(jobId, sceneId). */
   | 'typeIssues'
   /** Something degraded but the run goes on (for example a voice fell back to captions only). Shown as a toast. */
-  | 'warning';
+  | 'warning'
+  | 'queued'
+  /** Feedback, a rebuild or a narration change was queued for a scene. Shown as a toast. */
+  | 'queued';
 
 export interface JobEvent {
   jobId: string;

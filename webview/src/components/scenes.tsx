@@ -35,6 +35,13 @@ export interface ScenesViewProps {
 }
 
 /** Build all is offered while scenes are left to build, or the run is paused or held. Not while the crew is only waiting on a gate. */
+/** What waits in the queue for a scene. */
+export const QUEUED_LABEL: Record<'feedback' | 'rebuild' | 'narration', string> = {
+  feedback: 'Feedback queued',
+  rebuild: 'Rebuild queued',
+  narration: 'Voice queued'
+};
+
 export function canBuildAll(job: JobView): boolean {
   if (job.run.keepGoing) return false;
   if (!['building', 'paused', 'scenes_review', 'failed'].includes(job.status)) return false;
@@ -116,6 +123,11 @@ export function ScenesView({ job, selected, onSelect, post }: ScenesViewProps) {
                       <Chip tone={st.tone} icon={st.icon}>
                         {st.label}
                       </Chip>
+                      {s.queued ? (
+                        <Chip tone="info" icon="history">
+                          {QUEUED_LABEL[s.queued]}
+                        </Chip>
+                      ) : null}
                     </button>
                   </li>
                 );
@@ -159,6 +171,11 @@ function SceneDetail({ scene, index, job, post }: { scene: SceneView; index: num
         <Chip tone={st.tone} icon={st.icon}>
           {st.label}
         </Chip>
+        {scene.queued ? (
+          <Chip tone="info" icon="history">
+            {QUEUED_LABEL[scene.queued]}
+          </Chip>
+        ) : null}
         {scene.roadmap ? (
           <Chip tone="info" icon="milestone">
             Roadmap

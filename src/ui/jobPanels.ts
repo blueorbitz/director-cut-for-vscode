@@ -166,6 +166,9 @@ export class WebviewSession implements vscode.Disposable {
       case 'finished':
         void this.post({ t: 'toast', level: 'info', text: e.message ?? 'Finished.' });
         break;
+      case 'queued':
+        void this.post({ t: 'toast', level: 'info', text: e.message ?? 'Queued.' });
+        break;
       default:
         break;
     }

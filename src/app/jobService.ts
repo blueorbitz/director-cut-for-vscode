@@ -339,13 +339,16 @@ class JobServiceImpl implements JobService {
         await this.store.completeRequest(id, req.id);
         continue;
       }
+      this.ctx.log.info(`Ask AI ${req.id} runs for ${id}.`);
       try {
         const reply = await runAiRequest(this.ctx, id, req, signal, model);
+        this.ctx.log.info(`Ask AI ${req.id} finished for ${id}.`);
         if (reply.trim()) await this.ctx.chat.say(id, 'assistant', reply);
         await this.store.completeRequest(id, req.id);
       } catch (err) {
         if (signal.aborted) return;
         const text = describeModelError(err);
+        this.ctx.log.warn(`Ask AI ${req.id} failed for ${id}: ${text}`);
         await this.ctx.chat.say(id, 'note', `The storyboard change did not run. ${text}`);
         await this.store.completeRequest(id, req.id);
         this.ctx.emit(id, 'error', text);
@@ -477,8 +480,23 @@ class JobServiceImpl implements JobService {
     if (!clean) throw new JobUserError('Say what to change.');
     const s = await this.store.get(id);
     this.assertEditable(s.status);
-    await this.store.enqueue(id, { type: 'ai', text: this.ctx.redactor.redact(clean), ...(sceneId ? { sceneId } : {}) });
+    const req = await this.store.enqueue(id, { type: 'ai', text: this.ctx.redactor.redact(clean), ...(sceneId ? { sceneId } : {}) });
+    this.ctx.log.info(`Ask AI ${req.id} queued for ${id} (${s.status}).`);
     await this.kick(id);
+  }
+
+  async runQueue(id: string): Promise<void> {
+    await this.kick(id);
+  }
+
+  async stopAi(id: string): Promise<void> {
+    const s = await this.store.get(id);
+    const ai = s.requests.filter((r) => r.type === 'ai');
+    for (const r of ai) await this.store.completeRequest(id, r.id);
+    // In review the Ask AI work is the only thing running for the job: stop it.
+    if (s.status === 'storyboard_review') this.understanding.get(id)?.abort.abort();
+    this.ctx.log.info(`Ask AI stopped for ${id}: ${ai.length} request(s) dropped.`);
+    this.ctx.emit(id, 'state', 'Ask AI stopped.');
   }
 
   async keepAiChange(id: string): Promise<void> {
@@ -542,6 +560,8 @@ class JobServiceImpl implements JobService {
           .finally(() => {
             this.understanding.delete(id);
             this.ctx.emit(id, 'state');
+            // A request that arrived while this drain was finishing would wait forever otherwise.
+            if (!abort.signal.aborted) void this.kick(id).catch((err: Error) => this.ctx.log.error(`AI edit for ${id} did not restart: ${err.message}`));
           });
         this.ctx.emit(id, 'progress', 'Editing the storyboard');
       }

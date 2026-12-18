@@ -124,6 +124,10 @@ export interface JobServiceApi {
   saveBrief(id: string, brief: Brief): Promise<void>;
   saveStoryboard(id: string, scenes: Scene[]): Promise<void>;
   askAi(id: string, text: string, sceneId?: string): Promise<void>;
+  /** Runs queued work that is waiting with nothing running it (for example after VS Code restarted). */
+  runQueue(id: string): Promise<void>;
+  /** Stops the Ask AI request that runs now and drops the ones that wait. */
+  stopAi(id: string): Promise<void>;
   keepAiChange(id: string): Promise<void>;
   undoAiChange(id: string): Promise<void>;
   restoreStoryboard(id: string, version: number): Promise<void>;

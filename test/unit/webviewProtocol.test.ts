@@ -12,7 +12,7 @@ import { FIXTURES, makeJob } from '../webview/fixtures';
 
 const ALL: Record<ViewToHost['t'], true> = {
   ready: true, setStep: true, saveBrief: true, startUnderstanding: true, retry: true, saveStoryboard: true, askAi: true, keepAiChange: true, undoAiChange: true,
-  restoreStoryboard: true, compareStoryboards: true, confirm: true, startBuilding: true, buildAll: true, accept: true, unaccept: true,
+  restoreStoryboard: true, compareStoryboards: true, confirm: true, startBuilding: true, buildAll: true, runQueue: true, stopAi: true, accept: true, unaccept: true,
   feedback: true, rebuild: true, editNarration: true, selectVersion: true, compareVersions: true, openSceneFile: true, openPreviewLarge: true,
   pause: true, resume: true, cancel: true, finalCut: true, openOutput: true, revealOutput: true, copyOutput: true,
   chatSend: true, chatStop: true, pickModel: true, signIn: true, allowUrl: true, denyUrl: true, refresh: true,
@@ -318,6 +318,21 @@ describe('retry after a failure', () => {
     await m.type('What should the video show?', 'Show the checkout page');
     await m.click('Save and try again');
     expect(checked(m)).toEqual([expect.objectContaining({ t: 'retry', brief: expect.objectContaining({ text: 'Show the checkout page' }) })]);
+  });
+});
+
+describe('Ask AI banners', () => {
+  it('working: Stop posts stopAi; waiting: Run it now and Discard', async () => {
+    const base = FIXTURES['storyboard-review'].job;
+    const working = await open({ ...base, aiRequestsPending: 1, run: { ...base.run, live: true } });
+    working.api.clear();
+    await working.click('Stop');
+    expect(checked(working)).toEqual([{ t: 'stopAi' }]);
+    const waiting = await open({ ...base, aiRequestsPending: 1, run: { ...base.run, live: false } });
+    waiting.api.clear();
+    await waiting.click('Run it now');
+    await waiting.click('Discard');
+    expect(checked(waiting)).toEqual([{ t: 'runQueue' }, { t: 'stopAi' }]);
   });
 });
 

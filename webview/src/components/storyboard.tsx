@@ -118,12 +118,29 @@ export function StoryboardView({ job, draft, conflict, dispatch, post, showError
         Estimate: {sb.estimate.modelCalls} to {sb.estimate.maxModelCalls} model requests, {sb.estimate.recordings} recordings, {sb.estimate.voiceClips} voice clips.
       </p>
 
-      {(job.aiRequestsPending ?? 0) > 0 ? (
+      {(job.aiRequestsPending ?? 0) > 0 && job.run.live ? (
         <div className="banner banner-info" role="status" data-testid="ai-working">
           <Icon name="loading" spin />
           <div className="banner-text">
             <strong>The AI is working on your request.</strong> The change shows here when it is done. You can keep editing.
           </div>
+          <Btn variant="secondary" icon="debug-stop" onClick={() => post({ t: 'stopAi' })}>
+            Stop
+          </Btn>
+        </div>
+      ) : null}
+      {(job.aiRequestsPending ?? 0) > 0 && !job.run.live ? (
+        <div className="banner banner-warn" role="status" data-testid="ai-waiting">
+          <Icon name="history" />
+          <div className="banner-text">
+            <strong>Your Ask AI request is waiting.</strong> Nothing is running it right now.
+          </div>
+          <Btn icon="play" onClick={() => post({ t: 'runQueue' })}>
+            Run it now
+          </Btn>
+          <Btn variant="secondary" onClick={() => post({ t: 'stopAi' })}>
+            Discard
+          </Btn>
         </div>
       ) : null}
 

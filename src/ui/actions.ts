@@ -206,6 +206,12 @@ export class Actions implements PanelActions {
     this.notify('info', dest ? `Copied the final video to ${dest}.` : 'Nothing to copy yet, or output.copyFinalTo is not set in director-cut.yaml.');
   }
 
+  async ensureModel(): Promise<boolean> {
+    if (this.d.modelState.status().source !== 'none') return true;
+    await this.pickModel();
+    return this.d.modelState.status().source !== 'none';
+  }
+
   async pickModel(): Promise<void> {
     const client = this.d.models();
     if (!client) {

@@ -54,6 +54,8 @@ export class SwitchableService implements JobServiceApi {
   setStep: JobServiceApi['setStep'] = (id, s) => this.target.setStep(id, s);
   selectSceneVersion: JobServiceApi['selectSceneVersion'] = (id, s, v) => this.target.selectSceneVersion(id, s, v);
   buildAll: JobServiceApi['buildAll'] = (id) => this.target.buildAll(id);
+  runQueue: JobServiceApi['runQueue'] = (id) => this.target.runQueue(id);
+  stopAi: JobServiceApi['stopAi'] = (id) => this.target.stopAi(id);
   previewVideo: JobServiceApi['previewVideo'] = (id, s, cb) => this.target.previewVideo(id, s, cb);
   allowThirdParty: JobServiceApi['allowThirdParty'] = (id, u) => this.target.allowThirdParty(id, u);
   confirmStoryboard: JobServiceApi['confirmStoryboard'] = (id) => this.target.confirmStoryboard(id);
@@ -113,6 +115,8 @@ export function unavailableService(reason: string): JobServiceApi {
     setStep: failAsync,
     selectSceneVersion: failAsync,
   buildAll: failAsync,
+  runQueue: failAsync,
+  stopAi: failAsync,
   previewVideo: failAsync,
     allowThirdParty: failAsync,
     confirmStoryboard: failAsync,

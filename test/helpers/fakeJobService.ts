@@ -268,6 +268,16 @@ export class FakeJobService implements JobServiceApi {
     this.rec('editNarration', id, sceneId, text);
     return Promise.resolve();
   }
+  runQueue(id: string): Promise<void> {
+    this.rec('runQueue', id);
+    return Promise.resolve();
+  }
+
+  stopAi(id: string): Promise<void> {
+    this.rec('stopAi', id);
+    return Promise.resolve();
+  }
+
   buildAll(id: string): Promise<void> {
     this.rec('buildAll', id);
     return Promise.resolve();

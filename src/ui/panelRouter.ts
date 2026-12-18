@@ -19,6 +19,11 @@ export interface PanelActions {
   compareVersions(jobId: string, sceneId: string, a: number, b: number): Promise<void>;
   openSceneFile(jobId: string, sceneId: string): Promise<void>;
   openPreviewLarge(jobId: string, sceneId: string): Promise<void>;
+  /**
+   * True when the crew has a model: the picked one or the default. Otherwise asks the user now, while they are
+   * looking, so a background run never waits on a model picker nobody sees.
+   */
+  ensureModel?(): Promise<boolean>;
   openOutput(jobId: string, name: string): Promise<void>;
   revealOutput(jobId: string): Promise<void>;
   copyOutput(jobId: string): Promise<void>;
@@ -53,12 +58,16 @@ export const TRUST_BY_MESSAGE: Readonly<Record<string, string>> = {
   confirm: TRUST_FEATURES.build,
   startBuilding: TRUST_FEATURES.build,
   buildAll: TRUST_FEATURES.build,
+  runQueue: TRUST_FEATURES.model,
   resume: TRUST_FEATURES.build,
   rebuild: TRUST_FEATURES.build,
   feedback: TRUST_FEATURES.build,
   editNarration: TRUST_FEATURES.build,
   signIn: TRUST_FEATURES.signIn
 };
+
+/** Messages that start model work. */
+const NEEDS_MODEL: ReadonlySet<string> = new Set(['startUnderstanding', 'retry', 'askAi', 'confirm', 'startBuilding', 'buildAll', 'runQueue', 'feedback', 'rebuild', 'editNarration', 'chatSend', 'resume']);
 
 const SCENE_MESSAGES: readonly string[] = ['accept', 'unaccept', 'feedback', 'rebuild', 'editNarration', 'selectVersion', 'compareVersions', 'openSceneFile', 'openPreviewLarge'];
 
@@ -83,6 +92,10 @@ export async function routeViewMessage(ctx: RouterContext, raw: unknown): Promis
     const feature = TRUST_BY_MESSAGE[msg.t];
     if (feature && !ctx.actions.requireTrust(feature)) {
       await ctx.pushState().catch(() => undefined);
+      return false;
+    }
+    if (NEEDS_MODEL.has(msg.t) && ctx.actions.ensureModel && !(await ctx.actions.ensureModel())) {
+      ctx.actions.notify('warn', 'Pick a model first: click the model chip at the top of the panel.');
       return false;
     }
     await dispatch(ctx, msg);
@@ -138,6 +151,10 @@ async function dispatch(ctx: RouterContext, msg: ViewToHost): Promise<void> {
       return api.startBuilding(jobId);
     case 'buildAll':
       return api.buildAll(jobId);
+    case 'runQueue':
+      return api.runQueue(jobId);
+    case 'stopAi':
+      return api.stopAi(jobId);
     case 'accept':
       return api.acceptScene(jobId, msg.sceneId);
     case 'unaccept':

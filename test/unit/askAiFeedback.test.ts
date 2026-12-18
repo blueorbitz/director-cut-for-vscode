@@ -50,3 +50,36 @@ describe('Ask AI results are shown', () => {
   });
 });
 
+
+describe('Ask AI requests never get stuck', () => {
+  it('a request left in the queue with nothing running it (VS Code restarted) runs on runQueue', async () => {
+    const t = await inReview((_t, v) => ({ storyboardVersion: v, ops: [{ op: 'update', sceneId: 's1', fields: { title: 'From the queue' } }] }));
+    await t.h.store.enqueue(t.id, { type: 'ai', text: 'rename scene one' });
+    expect((await t.svc.getJobView(t.id, uris)).aiRequestsPending).toBe(1);
+    await t.svc.runQueue(t.id);
+    await t.svc.whenIdle(t.id);
+    const view = await t.svc.getJobView(t.id, uris);
+    expect(view.aiRequestsPending).toBe(0);
+    expect(view.storyboard?.scenes[0]?.title).toBe('From the queue');
+  });
+
+  it('two quick requests both run', async () => {
+    let n = 0;
+    const t = await inReview((_t, v) => ({ storyboardVersion: v, ops: [{ op: 'update', sceneId: 's1', fields: { title: 'Edit ' + ++n } }] }));
+    await Promise.all([t.svc.askAi(t.id, 'one'), t.svc.askAi(t.id, 'two')]);
+    await t.svc.whenIdle(t.id);
+    await new Promise((r) => setTimeout(r, 50));
+    await t.svc.whenIdle(t.id);
+    const view = await t.svc.getJobView(t.id, uris);
+    expect(view.aiRequestsPending).toBe(0);
+    expect(view.storyboard?.version).toBe(3);
+  });
+
+  it('stopAi drops waiting requests', async () => {
+    const t = await inReview();
+    await t.h.store.enqueue(t.id, { type: 'ai', text: 'x' });
+    await t.h.store.enqueue(t.id, { type: 'ai', text: 'y' });
+    await t.svc.stopAi(t.id);
+    expect((await t.svc.getJobView(t.id, uris)).aiRequestsPending).toBe(0);
+  });
+});

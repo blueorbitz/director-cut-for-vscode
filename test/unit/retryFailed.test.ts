@@ -65,3 +65,21 @@ describe('retry message', () => {
     expect(fake.calls.map((c) => c.method).filter((m) => m === 'reopen')).toHaveLength(2);
   });
 });
+
+describe('a model is chosen in the click, not in the background', () => {
+  it('askAi is not sent when no model is picked and the user does not pick one', async () => {
+    const fake = new FakeJobService();
+    fake.addJob({ id: 'j1', status: 'storyboard_review', step: 'storyboard' });
+    const notes: string[] = [];
+    const a = { requireTrust: () => true, ensureModel: async () => false, notify: (_l: string, t: string) => void notes.push(t) } as unknown as PanelActions;
+    const ctx = { api: fake, actions: a, log: { debug() {}, info() {}, warn() {}, error() {} }, jobId: 'j1', pushState: async () => undefined, chat: async () => undefined } as unknown as RouterContext;
+    expect(await routeViewMessage(ctx, { t: 'askAi', text: 'shorter' })).toBe(false);
+    expect(fake.callsOf('askAi')).toHaveLength(0);
+    expect(notes[0]).toContain('Pick a model first');
+    const ok = { ...a, ensureModel: async () => true } as unknown as PanelActions;
+    expect(await routeViewMessage({ ...ctx, actions: ok }, { t: 'askAi', text: 'shorter' })).toBe(true);
+    expect(fake.callsOf('askAi')).toHaveLength(1);
+    // Opening a file needs no model.
+    expect(await routeViewMessage(ctx, { t: 'stopAi' })).toBe(true);
+  });
+});

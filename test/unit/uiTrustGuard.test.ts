@@ -174,6 +174,7 @@ describe('panel router: Workspace Trust (D-9)', () => {
     confirm: { t: 'confirm' },
     startBuilding: { t: 'startBuilding' },
     buildAll: { t: 'buildAll' },
+    runQueue: { t: 'runQueue' },
     resume: { t: 'resume' },
     rebuild: { t: 'rebuild', sceneId: 's1' },
     feedback: { t: 'feedback', sceneId: 's1', text: 'x' },

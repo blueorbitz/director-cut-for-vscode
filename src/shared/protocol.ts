@@ -142,6 +142,8 @@ export type ViewToHost =
   | { t: 'confirm' }
   | { t: 'startBuilding' }
   | { t: 'buildAll' }
+  | { t: 'runQueue' }
+  | { t: 'stopAi' }
   | { t: 'accept'; sceneId: string }
   | { t: 'unaccept'; sceneId: string }
   | { t: 'feedback'; sceneId: string; text: string }
@@ -192,7 +194,7 @@ function needInt(m: Record<string, unknown>, k: string): number {
 }
 
 const SIMPLE: readonly string[] = [
-  'ready', 'keepAiChange', 'undoAiChange', 'confirm', 'startBuilding', 'buildAll', 'pause', 'resume', 'cancel', 'finalCut', 'revealOutput',
+  'ready', 'keepAiChange', 'undoAiChange', 'confirm', 'startBuilding', 'buildAll', 'runQueue', 'stopAi', 'pause', 'resume', 'cancel', 'finalCut', 'revealOutput',
   'copyOutput', 'chatStop', 'pickModel', 'signIn', 'allowUrl', 'denyUrl', 'refresh', 'openStoryboardJson'
 ];
 

@@ -4,6 +4,7 @@ import * as vscode from 'vscode';
 import type { ModelClient } from '../agent/modelClient';
 import type { JobServiceApi, JobSummary } from '../app/jobServiceApi';
 import type { LoadedConfig } from '../core/config';
+import { runSpecFromConfig } from '../core/config';
 import type { Logger, Ports } from '../core/ports';
 import type { Redactor } from '../core/redact';
 import { DRAFT_TITLE } from '../core/schemas';
@@ -119,7 +120,7 @@ export function registerCommands(d: CommandDeps): vscode.Disposable[] {
 
   function briefFrom(text: string, source: Brief['source'], over: Partial<Brief> = {}): Brief {
     const c = d.loaded().config;
-    const run = Object.fromEntries(Object.entries(c.run).filter(([, v]) => v !== '' && v !== 0));
+    const run = runSpecFromConfig(c.run);
     return {
       text,
       source,
@@ -128,7 +129,7 @@ export function registerCommands(d: CommandDeps): vscode.Disposable[] {
       audience: c.defaults.audience,
       tone: c.defaults.tone,
       brand: { ...c.brand },
-      ...(Object.keys(run).length ? { run: run as unknown as Brief['run'] } : {}),
+      ...(run ? { run } : {}),
       ...(c.auth.enabled && c.auth.site ? { authSite: c.auth.site } : {}),
       voice: { provider: c.voice.provider as 'piper' | 'openai' | 'elevenlabs' | 'none' },
       ...over

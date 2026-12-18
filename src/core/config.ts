@@ -2,6 +2,7 @@
 // One spec object drives the validator and the schema, so they cannot drift apart.
 import { LineCounter, isMap, isScalar, isSeq, parseDocument, type Document, type Node } from 'yaml';
 import { isInside } from './paths';
+import type { RunSpec } from './schemas';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -286,6 +287,21 @@ export function parseConfigText(text: string, workspaceRoot: string): LoadedConf
 
 export function defaultLoaded(): LoadedConfig {
   return { config: defaultConfig(), diagnostics: [], source: 'defaults', hasErrors: false };
+}
+
+// ------------------------------------------------------------------ run spec for a brief
+
+/**
+ * The run settings a new brief starts with. A mode counts only when the field it needs is filled in:
+ * the defaults say mode "url" with no url, which would make the brief invalid. Nothing to run gives undefined.
+ */
+export function runSpecFromConfig(run: DirectorCutConfig['run']): RunSpec | undefined {
+  const timeout = run.timeoutSeconds > 0 ? { timeoutSeconds: run.timeoutSeconds } : {};
+  const ready = run.readyWhen ? { readyWhen: run.readyWhen } : {};
+  if (run.mode === 'task' && run.task) return { mode: 'task', task: run.task, ...ready, ...timeout };
+  if (run.mode === 'launch' && run.launch) return { mode: 'launch', launch: run.launch, ...ready, ...timeout };
+  if (run.mode === 'url' && run.url) return { mode: 'url', url: run.url, ...ready, ...timeout };
+  return undefined;
 }
 
 // ------------------------------------------------------------------ derived paths

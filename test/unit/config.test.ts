@@ -2,7 +2,8 @@ import os from 'node:os';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { authStatePathOf, configJsonSchema, dataRootOf, defaultConfig, defaultLoaded, parseConfigText, runtimeRootOf, starterConfigYaml } from '../../src/core/config';
+import { parseBrief } from '../../src/core/schemas';
+import { runSpecFromConfig, authStatePathOf, configJsonSchema, dataRootOf, defaultConfig, defaultLoaded, parseConfigText, runtimeRootOf, starterConfigYaml } from '../../src/core/config';
 import { applyBlock, BLOCK_END, BLOCK_START, outsideDataIgnoreLines, renderBlock, writeDataGitignore, writeRootGitignore } from '../../src/core/gitignore';
 import { makeTempDir } from '../helpers/tmp';
 
@@ -192,5 +193,19 @@ describe('git ignore keeps the sign-in session out (A-09)', () => {
     expect(text).toContain('node_modules/');
     expect(text).toContain('/secrets/state.json');
     expect(await writeRootGitignore(dir, [])).toBe(false);
+  });
+});
+describe('runSpecFromConfig', () => {
+  const base = defaultConfig().run;
+  it('gives nothing for the default config (mode url with no url), so a new brief is valid', () => {
+    expect(runSpecFromConfig(base)).toBeUndefined();
+    expect(() => parseBrief({ text: 'x', source: { type: 'none', value: '' }, ...(runSpecFromConfig(base) ? { run: runSpecFromConfig(base) } : {}) })).not.toThrow();
+  });
+  it('keeps a mode only when the field it needs is set', () => {
+    expect(runSpecFromConfig({ ...base, mode: 'url', url: 'http://localhost:3000' })).toEqual({ mode: 'url', url: 'http://localhost:3000', timeoutSeconds: 60 });
+    expect(runSpecFromConfig({ ...base, mode: 'task' })).toBeUndefined();
+    expect(runSpecFromConfig({ ...base, mode: 'task', task: 'npm: dev', readyWhen: 'http://localhost:3000/health' })).toEqual({ mode: 'task', task: 'npm: dev', readyWhen: 'http://localhost:3000/health', timeoutSeconds: 60 });
+    expect(runSpecFromConfig({ ...base, mode: 'launch', launch: 'Run web' })?.mode).toBe('launch');
+    expect(parseBrief({ text: 'x', source: { type: 'none', value: '' }, run: runSpecFromConfig({ ...base, mode: 'url', url: 'http://localhost:1' }) }).run?.url).toBe('http://localhost:1');
   });
 });

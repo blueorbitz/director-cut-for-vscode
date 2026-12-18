@@ -52,6 +52,10 @@ function formatIssues(errors: unknown): string {
     .join('\n');
 }
 
+/** The preview is full size. Only the compression is a little stronger than the final cut. */
+export const PREVIEW_SCALE = 1;
+export const PREVIEW_CRF = 20;
+
 export class SceneTools implements ScenePort {
   constructor(private readonly o: SceneToolsOptions) {}
 
@@ -156,11 +160,11 @@ export class SceneTools implements ScenePort {
     });
   }
 
-  async renderPreview(sceneDir: string, outMp4: string, signal: AbortSignal, onProgress?: ProgressFn, opts: { quality?: 'preview' | 'full' } = {}): Promise<string> {
+  async renderPreview(sceneDir: string, outMp4: string, signal: AbortSignal, onProgress?: ProgressFn): Promise<string> {
     if (signal.aborted) throw new PortError('ABORTED', 'aborted');
     return this.locked(signal, async () => {
       await fsp.mkdir(path.dirname(outMp4), { recursive: true });
-      const prepared = await prepareScript(this.o, 'preview.mjs', { sceneDir: path.resolve(sceneDir), output: path.resolve(outMp4), ...(opts.quality === 'full' ? { scale: 1, crf: 18 } : { scale: 0.5, crf: 36 }) });
+      const prepared = await prepareScript(this.o, 'preview.mjs', { sceneDir: path.resolve(sceneDir), output: path.resolve(outMp4), scale: PREVIEW_SCALE, crf: PREVIEW_CRF });
       const errors = new ErrorCollector();
       let output: string | undefined;
       try {

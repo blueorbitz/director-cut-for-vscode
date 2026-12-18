@@ -273,9 +273,9 @@ export class FakeJobService implements JobServiceApi {
     return Promise.resolve();
   }
 
-  fullQualityPreview(id: string, sceneId: string): Promise<string> {
-    this.rec('fullQualityPreview', id, sceneId);
-    return Promise.resolve(`${this.jobDir(id)}/scenes/${sceneId}/v1/preview-full.mp4`);
+  previewVideo(id: string, sceneId: string): Promise<string> {
+    this.rec('previewVideo', id, sceneId);
+    return Promise.resolve(`${this.jobDir(id)}/scenes/${sceneId}/v1/preview.mp4`);
   }
 
   selectSceneVersion(id: string, sceneId: string, version: number): Promise<void> {

@@ -1,13 +1,24 @@
-// Full quality preview for careful review: rendered once at full size, reused after, and the page that shows it.
+// The preview is full size, and the large view shows it with a full screen button.
 import { promises as fsp } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { createJobService } from '../../src/app/jobService';
+import { PREVIEW_MARKER } from '../../src/app/sceneBuild';
+import { PREVIEW_CRF, PREVIEW_SCALE } from '../../src/infra/sceneTools';
 import { previewHtml } from '../../src/ui/webviewHtml';
 import { autoPilot } from '../helpers/fakeModel';
 import { fauxScenes, jobBuilding, makeHarness } from '../helpers/appHarness';
 
-describe('fullQualityPreview', () => {
+const renders = (h: ReturnType<typeof makeHarness>) => h.ports.calls.filter((c) => c.key === 'scene.renderPreview').length;
+
+describe('scene preview is full size', () => {
+  it('uses scale 1 for the preview', () => {
+    expect(PREVIEW_SCALE).toBe(1);
+    expect(PREVIEW_CRF).toBeLessThanOrEqual(23);
+  });
+});
+
+describe('previewVideo', () => {
   async function ready() {
     const h = makeHarness();
     const svc = createJobService(h.deps, h.options);
@@ -18,27 +29,26 @@ describe('fullQualityPreview', () => {
     return { h, svc, id };
   }
 
-  it('renders at full quality once and reuses the file', async () => {
+  it('returns the preview made during the build, with no extra render', async () => {
     const { h, svc, id } = await ready();
-    const before = h.ports.calls.filter((c) => c.key === 'scene.renderPreview').length;
-    const file = await svc.fullQualityPreview(id, 's1');
-    expect(path.basename(file)).toBe('preview-full.mp4');
-    await expect(fsp.stat(file)).resolves.toBeTruthy();
-    const calls = h.ports.calls.filter((c) => c.key === 'scene.renderPreview');
-    expect(calls).toHaveLength(before + 1);
-    expect(calls[calls.length - 1]?.args[2]).toBe('full');
-    const again = await svc.fullQualityPreview(id, 's1');
-    expect(again).toBe(file);
-    expect(h.ports.calls.filter((c) => c.key === 'scene.renderPreview')).toHaveLength(before + 1);
+    const before = renders(h);
+    const file = await svc.previewVideo(id, 's1');
+    expect(path.basename(file)).toBe('preview.mp4');
+    await expect(fsp.stat(path.join(path.dirname(file), PREVIEW_MARKER))).resolves.toBeTruthy();
+    expect(renders(h)).toBe(before);
   });
 
-  it('shares one render between two requests at the same time and leaves no partial file', async () => {
+  it('renders an older small preview again once, then reuses it', async () => {
     const { h, svc, id } = await ready();
-    const before = h.ports.calls.filter((c) => c.key === 'scene.renderPreview').length;
-    const [a, b] = await Promise.all([svc.fullQualityPreview(id, 's2'), svc.fullQualityPreview(id, 's2')]);
+    const dir = path.dirname(await svc.previewVideo(id, 's2'));
+    await fsp.rm(path.join(dir, PREVIEW_MARKER));
+    const before = renders(h);
+    const [a, b] = await Promise.all([svc.previewVideo(id, 's2'), svc.previewVideo(id, 's2')]);
     expect(a).toBe(b);
-    expect(h.ports.calls.filter((c) => c.key === 'scene.renderPreview')).toHaveLength(before + 1);
-    expect((await fsp.readdir(path.dirname(a))).filter((n) => n.includes('partial'))).toEqual([]);
+    expect(renders(h)).toBe(before + 1);
+    await svc.previewVideo(id, 's2');
+    expect(renders(h)).toBe(before + 1);
+    expect((await fsp.readdir(dir)).filter((n) => n.includes('partial'))).toEqual([]);
   });
 
   it('follows the version the user is looking at', async () => {
@@ -46,14 +56,14 @@ describe('fullQualityPreview', () => {
     await svc.rebuild(id, 's1');
     await svc.whenIdle(id);
     await svc.selectSceneVersion(id, 's1', 1);
-    expect(await svc.fullQualityPreview(id, 's1')).toMatch(/[\\/]v1[\\/]preview-full\.mp4$/);
+    expect(await svc.previewVideo(id, 's1')).toMatch(/[\\/]v1[\\/]preview\.mp4$/);
   });
 
   it('refuses a scene with nothing built', async () => {
     const h = makeHarness();
     const svc = createJobService(h.deps, h.options);
     const id = await jobBuilding(h, fauxScenes(3));
-    await expect(svc.fullQualityPreview(id, 's1')).rejects.toThrow('nothing built yet');
+    await expect(svc.previewVideo(id, 's1')).rejects.toThrow('nothing built yet');
   });
 });
 
@@ -70,7 +80,9 @@ describe('previewHtml', () => {
     expect(html).toContain('Scene &lt;b&gt;x&lt;/b&gt;');
     expect(html).toContain('&quot;1&quot;');
   });
-  it('offers actual size, captions and uses only theme colors', () => {
+  it('offers full screen, actual size and captions, with theme colors only', () => {
+    expect(html).toContain('>Full screen<');
+    expect(html).toContain("postMessage({ t: 'toggleFullScreen' })");
     expect(html).toContain('Actual size (1:1)');
     expect(html).toContain('<track kind="captions"');
     expect(html).not.toMatch(/#[0-9a-fA-F]{3,6}\b/);

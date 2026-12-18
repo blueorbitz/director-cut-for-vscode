@@ -93,8 +93,8 @@ export interface ScenePort {
   typecheck(sceneDir: string, signal: AbortSignal): Promise<TypeIssue[]>;
   /** Bundles Scene.tsx to scene.bundle.mjs and renders still.png. */
   bundleAndStill(sceneDir: string, signal: AbortSignal): Promise<{ bundle: string; still: string }>;
-  /** Low-quality preview mp4 for the panel. */
-  renderPreview(sceneDir: string, outMp4: string, signal: AbortSignal, onProgress?: ProgressFn, opts?: { quality?: 'preview' | 'full' }): Promise<string>;
+  /** Full size mp4 of one scene for the review panel and the large view (1:1 with the final cut, a little more compressed). */
+  renderPreview(sceneDir: string, outMp4: string, signal: AbortSignal, onProgress?: ProgressFn): Promise<string>;
 }
 
 // ---------------------------------------------------------------- final cut

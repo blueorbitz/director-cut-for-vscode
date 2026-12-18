@@ -1,4 +1,4 @@
-﻿// T7.13 Scenes view: scene list, player, review actions, narration, progress.
+// T7.13 Scenes view: scene list, player, review actions, narration, progress.
 import { useState } from 'react';
 import type { SceneStatus } from '../../../src/core/schemas';
 import type { JobView, SceneView, ViewToHost } from '../../../src/shared/protocol';
@@ -187,7 +187,7 @@ function SceneDetail({ scene, index, job, post }: { scene: SceneView; index: num
 
       <div className="player">
         {scene.previewUri ? (
-          <video controls preload="metadata" poster={scene.stillUri} src={scene.previewUri} aria-label={`Preview of scene ${index}`}>
+          <video controls controlsList="nofullscreen" preload="metadata" poster={scene.stillUri} src={scene.previewUri} aria-label={`Preview of scene ${index}`}>
             {scene.captionsUri ? <track kind="captions" src={scene.captionsUri} srcLang="en" label="Captions" default /> : null}
           </video>
         ) : scene.stillUri ? (
@@ -198,6 +198,11 @@ function SceneDetail({ scene, index, job, post }: { scene: SceneView; index: num
             <span>{hasMedia ? '' : scene.status === 'building' ? 'Building this scene...' : 'No preview yet.'}</span>
           </div>
         )}
+        {scene.previewUri ? (
+          <button type="button" className="player-expand" title="Full screen preview" aria-label="Full screen preview" onClick={() => post({ t: 'openPreviewLarge', sceneId: scene.id })}>
+            <Icon name="screen-full" />
+          </button>
+        ) : null}
         {scene.audioUri && !scene.previewUri ? <audio controls src={scene.audioUri} aria-label={`Voice for scene ${index}`} /> : null}
       </div>
 
@@ -243,16 +248,6 @@ function SceneDetail({ scene, index, job, post }: { scene: SceneView; index: num
         <Btn variant="secondary" icon="go-to-file" onClick={() => post({ t: 'openSceneFile', sceneId: scene.id })}>
           Open Scene.tsx
         </Btn>
-        {hasMedia && scene.version > 0 ? (
-          <>
-            <Btn variant="secondary" icon="screen-full" onClick={() => post({ t: 'openPreviewLarge', sceneId: scene.id })}>
-              Large view
-            </Btn>
-            <Btn variant="secondary" icon="link-external" onClick={() => post({ t: 'openPreviewExternal', sceneId: scene.id })}>
-              Open in video player
-            </Btn>
-          </>
-        ) : null}
       </div>
 
       <div className="field">

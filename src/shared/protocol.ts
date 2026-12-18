@@ -146,7 +146,6 @@ export type ViewToHost =
   | { t: 'compareVersions'; sceneId: string; a: number; b: number }
   | { t: 'openSceneFile'; sceneId: string }
   | { t: 'openPreviewLarge'; sceneId: string }
-  | { t: 'openPreviewExternal'; sceneId: string }
   | { t: 'pause' }
   | { t: 'resume' }
   | { t: 'cancel' }
@@ -225,7 +224,6 @@ export function parseViewMessage(raw: unknown): ViewToHost {
     case 'rebuild':
     case 'openSceneFile':
     case 'openPreviewLarge':
-    case 'openPreviewExternal':
       return { t, sceneId: needStr(raw, 'sceneId', 40) } as ViewToHost;
     case 'feedback':
     case 'editNarration':

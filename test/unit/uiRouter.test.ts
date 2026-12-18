@@ -21,7 +21,6 @@ function makeActions(over: Partial<PanelActions> = {}): PanelActions & { log: st
     compareVersions: rec('compareVersions'),
     openSceneFile: rec('openSceneFile'),
   openPreviewLarge: rec('openPreviewLarge'),
-  openPreviewExternal: rec('openPreviewExternal'),
     openOutput: rec('openOutput'),
     revealOutput: rec('revealOutput'),
     copyOutput: rec('copyOutput'),
@@ -126,7 +125,6 @@ describe('panel message routing', () => {
     await routeViewMessage(ctx, { t: 'compareVersions', sceneId: 's1', a: 1, b: 2 });
     await routeViewMessage(ctx, { t: 'openSceneFile', sceneId: 's1' });
   await routeViewMessage(ctx, { t: 'openPreviewLarge', sceneId: 's1' });
-  await routeViewMessage(ctx, { t: 'openPreviewExternal', sceneId: 's1' });
     await routeViewMessage(ctx, { t: 'openOutput', name: 'final.mp4' });
     await routeViewMessage(ctx, { t: 'revealOutput' });
     await routeViewMessage(ctx, { t: 'copyOutput' });
@@ -136,7 +134,6 @@ describe('panel message routing', () => {
       'compareVersions:j1,s1,1,2',
       'openSceneFile:j1,s1',
     'openPreviewLarge:j1,s1',
-    'openPreviewExternal:j1,s1',
       'openOutput:j1,final.mp4',
       'revealOutput:j1',
       'copyOutput:j1',

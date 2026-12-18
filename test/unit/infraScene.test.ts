@@ -97,13 +97,13 @@ describe('SceneTools.bundleAndStill', () => {
 });
 
 describe('SceneTools.renderPreview and Render.finalCut', () => {
-  it('preview asks for scale 0.5 and a high crf and reports progress', async () => {
+  it('preview asks for full size (scale 1, crf 20) and reports progress', async () => {
     const { root, scene } = runtime();
     const out = path.join(path.dirname(scene), 'out', 'p.mp4');
     const seen: Array<{ percent?: number; label?: string }> = [];
     const r = await tools(root).renderPreview(scene, out, sig(), (p) => seen.push(p));
     expect(r).toBe(out);
-    expect(readFileSync(out, 'utf8')).toBe('mp4 {"scale":0.5,"crf":36}');
+    expect(readFileSync(out, 'utf8')).toBe('mp4 {"scale":1,"crf":20}');
     expect(seen).toEqual([{ percent: 10, label: 'bundling' }, { percent: 60, label: 'rendering' }]);
   });
 

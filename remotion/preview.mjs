@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Low-quality preview mp4 of one scene (half size, high CRF), for the review panel.
+// Preview mp4 of one scene for the review panel and the large view. Default: full size, CRF 20.
 //
 //   node preview.mjs <input.json>
 //

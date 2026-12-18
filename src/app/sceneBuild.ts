@@ -19,6 +19,9 @@ import { describeModelError, runRole, trustedRunUrls, type AppContext } from './
 import { findClip, VIDEO } from './finalCut';
 import type { Semaphore } from './semaphore';
 
+/** Written next to preview.mp4 when it is full size. A preview without it comes from an older version. */
+export const PREVIEW_MARKER = 'preview.full';
+
 export const PADDING_SECONDS = 0.6;
 /** One check after the first write, then up to three fixes (R10.4). */
 export const MAX_TYPE_FIXES = 3;
@@ -631,6 +634,7 @@ export class SceneBuilder {
           await ports.scene.renderPreview(s.tmpDir, path.join(s.tmpDir, 'preview.mp4'), s.signal, (p) =>
             this.h.onPhase(s.jobId, s.scene.id, p.label ?? `Rendering ${s.scene.title}`, p.percent !== undefined ? p.percent / 100 : undefined)
           );
+          await writeAtomic(path.join(s.tmpDir, PREVIEW_MARKER), 'full size\n');
         }
       }, s.signal);
     } catch (err) {

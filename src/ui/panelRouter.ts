@@ -19,7 +19,6 @@ export interface PanelActions {
   compareVersions(jobId: string, sceneId: string, a: number, b: number): Promise<void>;
   openSceneFile(jobId: string, sceneId: string): Promise<void>;
   openPreviewLarge(jobId: string, sceneId: string): Promise<void>;
-  openPreviewExternal(jobId: string, sceneId: string): Promise<void>;
   openOutput(jobId: string, name: string): Promise<void>;
   revealOutput(jobId: string): Promise<void>;
   copyOutput(jobId: string): Promise<void>;
@@ -60,7 +59,7 @@ export const TRUST_BY_MESSAGE: Readonly<Record<string, string>> = {
   signIn: TRUST_FEATURES.signIn
 };
 
-const SCENE_MESSAGES: readonly string[] = ['accept', 'unaccept', 'feedback', 'rebuild', 'editNarration', 'selectVersion', 'compareVersions', 'openSceneFile', 'openPreviewLarge', 'openPreviewExternal'];
+const SCENE_MESSAGES: readonly string[] = ['accept', 'unaccept', 'feedback', 'rebuild', 'editNarration', 'selectVersion', 'compareVersions', 'openSceneFile', 'openPreviewLarge'];
 
 /**
  * Validates `raw` and routes it. Never throws: a bad message or a failed call is logged and reported to the user.
@@ -152,8 +151,6 @@ async function dispatch(ctx: RouterContext, msg: ViewToHost): Promise<void> {
       return actions.openSceneFile(jobId, msg.sceneId);
     case 'openPreviewLarge':
       return actions.openPreviewLarge(jobId, msg.sceneId);
-    case 'openPreviewExternal':
-      return actions.openPreviewExternal(jobId, msg.sceneId);
     case 'pause':
       return api.pause(jobId);
     case 'resume':

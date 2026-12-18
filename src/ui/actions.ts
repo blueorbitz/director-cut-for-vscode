@@ -137,12 +137,12 @@ export class Actions implements PanelActions {
     await vscode.window.showTextDocument(file, { preview: true });
   }
 
-  /** Renders (once) and returns the full quality video of a scene, with a progress notification. */
+  /** The video of a scene for the large view, with a progress notification when it has to be rendered. */
   private async fullVideo(jobId: string, sceneId: string): Promise<string | undefined> {
     try {
-      return await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: 'Preparing the full quality preview', cancellable: false }, async (progress) => {
+      return await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: 'Preparing the preview', cancellable: false }, async (progress) => {
         let last = 0;
-        return this.d.api.fullQualityPreview(jobId, sceneId, (percent, label) => {
+        return this.d.api.previewVideo(jobId, sceneId, (percent, label) => {
           if (percent === undefined) return progress.report({ message: label });
           progress.report({ message: label, increment: Math.max(0, percent - last) });
           last = Math.max(last, percent);
@@ -174,14 +174,12 @@ export class Actions implements PanelActions {
       videoUri: panel.webview.asWebviewUri(vscode.Uri.file(file)).toString(),
       ...((await exists(vscode.Uri.file(captions))) ? { captionsUri: panel.webview.asWebviewUri(vscode.Uri.file(captions)).toString() } : {})
     });
+    panel.webview.onDidReceiveMessage((m: unknown) => {
+      // The page's Full screen button: the window itself goes full screen (F11), and back with the same button.
+      if (typeof m === 'object' && m !== null && (m as { t?: unknown }).t === 'toggleFullScreen') void vscode.commands.executeCommand('workbench.action.toggleFullScreen');
+    });
     // Give the video the whole window. "View: Reset Editor Group Sizes" or the same command again brings the sidebars back.
     await vscode.commands.executeCommand('workbench.action.maximizeEditorHideSidebar');
-  }
-
-  /** The video in the system player, which can go full screen. */
-  async openPreviewExternal(jobId: string, sceneId: string): Promise<void> {
-    const file = await this.fullVideo(jobId, sceneId);
-    if (file) await vscode.env.openExternal(vscode.Uri.file(file));
   }
 
   async openOutput(jobId: string, name: string): Promise<void> {

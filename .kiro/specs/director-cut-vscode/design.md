@@ -502,3 +502,7 @@ git: { ignore: [media, auth] }
 2. YAML help: no dependency on a YAML extension. Own validation only.
 3. Agent mode tools: dropped from v1.
 4. Heavy runtime: installed at project level under `.director-cut/runtime`, not in global storage.
+
+## 17. Change after review (2026-12-18)
+
+Scene preview is full size (scale 1, CRF 20), not low quality. The player has an expand button: it opens the scene in its own editor tab with the sidebars hidden, an Actual size (1:1) view and a Full screen button (window full screen, F11). The webview's own video full screen is turned off because VS Code webviews do not allow it. Older half-size previews are rendered again once, on first expand.

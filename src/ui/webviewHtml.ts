@@ -133,6 +133,7 @@ body { display: flex; flex-direction: column; background: var(--vscode-editor-ba
 .info { font-size: 0.9em; opacity: 0.8; }
 `;
   const script = `
+const api = acquireVsCodeApi();
 const v = document.getElementById('v'), stage = document.getElementById('stage'), mode = document.getElementById('mode'), info = document.getElementById('info');
 function setMode(actual) {
   stage.className = 'stage ' + (actual ? 'actual' : 'fit');
@@ -140,9 +141,10 @@ function setMode(actual) {
   mode.setAttribute('aria-pressed', String(actual));
 }
 mode.addEventListener('click', () => setMode(stage.classList.contains('fit')));
+document.getElementById('fs').addEventListener('click', () => api.postMessage({ t: 'toggleFullScreen' }));
 v.addEventListener('loadedmetadata', () => { info.textContent = v.videoWidth + ' x ' + v.videoHeight + ' pixels, ' + Math.round(v.duration) + ' s'; });
 document.addEventListener('keydown', (e) => { if (e.key === 'f' || e.key === 'F') mode.click(); if (e.key === ' ') { e.preventDefault(); v.paused ? v.play() : v.pause(); } });
 setMode(false);
 `;
-  return `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>${esc(o.title)}</title><style nonce="${o.nonce}">${style}</style></head><body><div class="bar"><h1>${esc(o.title)}</h1><span class="info" id="info" role="status"></span><button type="button" id="mode" aria-pressed="false">Actual size (1:1)</button></div><div class="stage fit" id="stage"><video id="v" controls autoplay src="${esc(o.videoUri)}" aria-label="${esc(o.title)}">${track}</video></div><script nonce="${o.nonce}">${script}</script></body></html>`;
+  return `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>${esc(o.title)}</title><style nonce="${o.nonce}">${style}</style></head><body><div class="bar"><h1>${esc(o.title)}</h1><span class="info" id="info" role="status"></span><button type="button" id="mode" aria-pressed="false">Actual size (1:1)</button><button type="button" id="fs" title="Window full screen (F11)">Full screen</button></div><div class="stage fit" id="stage"><video id="v" controls controlsList="nofullscreen" autoplay src="${esc(o.videoUri)}" aria-label="${esc(o.title)}">${track}</video></div><script nonce="${o.nonce}">${script}</script></body></html>`;
 }

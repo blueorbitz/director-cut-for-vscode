@@ -18,6 +18,7 @@ import { AI_CHANGE_FILE } from '../agent/tools/storyboardTools';
 import type { SaveStoryboardResult } from '../core/jobStore';
 import { clearPendingUrl, readPendingUrl, runAiRequest, runUnderstanding, setPendingUrl } from './director';
 import { copyOutputs, findClip } from './finalCut';
+import { PREVIEW_MARKER } from './sceneBuild';
 import { buildJobView, readAiChange } from './jobView';
 import type { ChatTurnOptions, CreateJobInput, JobEvent, JobServiceApi, JobServiceDeps, JobSummary, SceneTypeIssue, StoryboardSyncResult, UriMapper, Unsubscribe } from './jobServiceApi';
 import { Orchestrator } from './orchestrator';
@@ -158,7 +159,7 @@ class JobServiceImpl implements JobService {
 
   private readonly fullPreviews = new Map<string, Promise<string>>();
 
-  async fullQualityPreview(id: string, sceneId: string, onProgress?: (percent: number | undefined, label: string) => void): Promise<string> {
+  async previewVideo(id: string, sceneId: string, onProgress?: (percent: number | undefined, label: string) => void): Promise<string> {
     const state = await this.store.get(id);
     const sc = state.scenes[sceneId];
     if (!sc || sc.version < 1) throw new JobUserError('This scene has nothing built yet.');
@@ -169,8 +170,9 @@ class JobServiceImpl implements JobService {
       const clip = await findClip(dir);
       if (clip) return clip;
     }
-    const out = path.join(dir, 'preview-full.mp4');
-    if (await pathExists(out)) return out;
+    const out = path.join(dir, 'preview.mp4');
+    // New builds write the marker next to the preview. Without it the file is from an older version: render it once more.
+    if ((await pathExists(out)) && (await pathExists(path.join(dir, PREVIEW_MARKER)))) return out;
     const key = `${id}/${sceneId}/${version}`;
     const running = this.fullPreviews.get(key);
     if (running) return running;
@@ -178,16 +180,17 @@ class JobServiceImpl implements JobService {
       const ac = new AbortController();
       const stop = (): void => ac.abort();
       this.fullAborts.add(stop);
-      const tmp = path.join(dir, 'preview-full.partial.mp4');
+      const tmp = path.join(dir, 'preview.partial.mp4');
       try {
         await this.orch.renderSem.run(async () => {
-          await this.deps.ports.scene.renderPreview(dir, tmp, ac.signal, (p) => onProgress?.(p.percent, p.label ?? 'Rendering full quality preview'), { quality: 'full' });
+          await this.deps.ports.scene.renderPreview(dir, tmp, ac.signal, (p) => onProgress?.(p.percent, p.label ?? 'Rendering the preview'));
         }, ac.signal);
         await fsp.rename(tmp, out);
+        await fsp.writeFile(path.join(dir, PREVIEW_MARKER), 'full size\n');
         return out;
       } catch (err) {
         await fsp.rm(tmp, { force: true }).catch(() => undefined);
-        throw new JobUserError(`Could not render the full quality preview: ${err instanceof Error ? err.message : String(err)}`);
+        throw new JobUserError(`Could not render the preview: ${err instanceof Error ? err.message : String(err)}`);
       } finally {
         this.fullAborts.delete(stop);
         this.fullPreviews.delete(key);

@@ -1,4 +1,4 @@
-﻿/* Only --vscode-* theme variables for colors. Fallbacks are not used on purpose: the host always defines them. */
+/* Only --vscode-* theme variables for colors. Fallbacks are not used on purpose: the host always defines them. */
 *,
 *::before,
 *::after {
@@ -869,4 +869,34 @@ input[type='checkbox'] {
   .codicon-modifier-spin {
     animation: none;
   }
+}
+
+.player {
+  position: relative;
+}
+.player-expand {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--vscode-contrastBorder, transparent);
+  border-radius: 4px;
+  background: var(--vscode-editorWidget-background);
+  color: var(--vscode-foreground);
+  cursor: pointer;
+  opacity: 0.85;
+}
+.player-expand:hover,
+.player-expand:focus-visible {
+  opacity: 1;
+  background: var(--vscode-toolbar-hoverBackground);
+}
+.player-expand:focus-visible {
+  outline: 1px solid var(--vscode-focusBorder);
+  outline-offset: 2px;
 }

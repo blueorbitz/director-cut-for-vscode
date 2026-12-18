@@ -100,10 +100,10 @@ export interface JobServiceApi {
   jobDir(id: string): string;
   sceneFile(id: string, sceneId: string, version?: number): string;
   /**
-   * A full-size, high quality video of one scene, for careful review. A recorded scene returns its clip.
-   * A staged scene or card renders `preview-full.mp4` next to its code on first use and reuses it after.
+   * The video of one scene for the large view: a recorded scene returns its clip, a staged scene or card its full size
+   * preview. A preview made by an older version (smaller, more compressed) is rendered again once.
    */
-  fullQualityPreview(id: string, sceneId: string, onProgress?: (percent: number | undefined, label: string) => void): Promise<string>;
+  previewVideo(id: string, sceneId: string, onProgress?: (percent: number | undefined, label: string) => void): Promise<string>;
   /** Problems of the scene's last type check. Empty when it was clean or never ran. */
   getTypeIssues(id: string, sceneId: string): Promise<SceneTypeIssue[]>;
 

@@ -584,6 +584,21 @@ class JobServiceImpl implements JobService {
     this.orch.start(id);
   }
 
+  async buildAll(id: string): Promise<void> {
+    const s = await this.store.get(id);
+    if (!['building', 'paused', 'scenes_review', 'failed'].includes(s.status)) throw new JobUserError('Build all needs a confirmed storyboard. Confirm it first.');
+    const sb = await this.store.getStoryboard(id);
+    const ids = sb?.scenes.map((x) => x.id) ?? [];
+    const todo = ids.filter((sid) => ['pending', 'failed'].includes(s.scenes[sid]?.status ?? 'pending'));
+    if (todo.length === 0 && s.requests.length === 0) throw new JobUserError('Every scene is built already.');
+    // Scenes that failed are tried again.
+    for (const sid of ids) if (s.scenes[sid]?.status === 'failed') await this.store.setSceneStatus(id, sid, 'pending', 'ui');
+    if (s.status !== 'building') await this.store.transition(id, 'building', 'ui');
+    if (this.orch.isLive(id)) this.orch.resume(id);
+    else this.orch.start(id);
+    this.orch.setKeepGoing(id, true);
+  }
+
   async acceptScene(id: string, sceneId: string): Promise<void> {
     await this.store.acceptScene(id, sceneId, 'ui');
   }

@@ -101,6 +101,7 @@ describe('panel message routing', () => {
   it('routes every gate message to its gate method', async () => {
     await routeViewMessage(ctx, { t: 'confirm' });
     await routeViewMessage(ctx, { t: 'startBuilding' });
+    await routeViewMessage(ctx, { t: 'buildAll' });
     await routeViewMessage(ctx, { t: 'accept', sceneId: 's1' });
     await routeViewMessage(ctx, { t: 'unaccept', sceneId: 's1' });
     await routeViewMessage(ctx, { t: 'pause' });
@@ -109,6 +110,7 @@ describe('panel message routing', () => {
     await routeViewMessage(ctx, { t: 'finalCut' });
     expect(only('confirmStoryboard')[0]?.args).toEqual(['j1']);
     expect(only('startBuilding')[0]?.args).toEqual(['j1']);
+    expect(only('buildAll')[0]?.args).toEqual(['j1']);
     expect(only('acceptScene')[0]?.args).toEqual(['j1', 's1']);
     expect(only('unacceptScene')[0]?.args).toEqual(['j1', 's1']);
     expect(only('pause')).toHaveLength(1);

@@ -12,7 +12,7 @@ import { FIXTURES, makeJob } from '../webview/fixtures';
 
 const ALL: Record<ViewToHost['t'], true> = {
   ready: true, setStep: true, saveBrief: true, startUnderstanding: true, saveStoryboard: true, askAi: true, keepAiChange: true, undoAiChange: true,
-  restoreStoryboard: true, compareStoryboards: true, confirm: true, startBuilding: true, accept: true, unaccept: true,
+  restoreStoryboard: true, compareStoryboards: true, confirm: true, startBuilding: true, buildAll: true, accept: true, unaccept: true,
   feedback: true, rebuild: true, editNarration: true, selectVersion: true, compareVersions: true, openSceneFile: true, openPreviewLarge: true, openPreviewExternal: true,
   pause: true, resume: true, cancel: true, finalCut: true, openOutput: true, revealOutput: true, copyOutput: true,
   chatSend: true, chatStop: true, pickModel: true, signIn: true, allowUrl: true, denyUrl: true, refresh: true,
@@ -294,6 +294,15 @@ describe('storyboard messages', () => {
     m.api.clear();
     await new Promise((r) => setTimeout(r, 400));
     expect(m.api.sent).toEqual([]);
+  });
+});
+
+describe('build all', () => {
+  it('posts buildAll from the Scenes step while scenes are left to build', async () => {
+    const m = await open(FIXTURES['scene-failed'].job);
+    m.api.clear();
+    await m.click('Build all scenes without stopping');
+    expect(checked(m)).toEqual([{ t: 'buildAll' }]);
   });
 });
 

@@ -24,6 +24,8 @@ export interface OrchRunView {
   needsSignIn?: boolean;
   needsUrlConfirm?: string;
   holdMessage?: string;
+  /** Build all is on: a model problem is retried by itself. */
+  keepGoing?: boolean;
 }
 
 interface Run {
@@ -34,6 +36,11 @@ interface Run {
   /** start() was called while this run was still registered: look for work again before exiting (B-3). */
   restart?: boolean;
   hold?: HoldSignal;
+  /** Build all: model problems are retried after a wait, so the user does not press Resume each time. */
+  keepGoing?: boolean;
+  autoRetries: number;
+  autoTimer?: ReturnType<typeof setTimeout>;
+  autoNote?: string;
   wake?: () => void;
   sceneId?: string;
   label?: string;
@@ -57,6 +64,8 @@ export class Orchestrator {
   readonly recordSem = new Semaphore(1);
   readonly renderSem = new Semaphore(1);
   private readonly builder: SceneBuilder;
+  /** Waits before each automatic retry of a model problem while Build all is on. Tests shorten it. */
+  autoRetryDelaysMs: number[] = [15_000, 30_000, 60_000, 120_000, 240_000];
 
   constructor(private readonly ctx: AppContext) {
     this.builder = new SceneBuilder(ctx, {
@@ -89,7 +98,7 @@ export class Orchestrator {
       live.restart = true;
       return;
     }
-    const run: Run = { jobId, abort: new AbortController(), promise: Promise.resolve(), userPaused: false };
+    const run: Run = { jobId, abort: new AbortController(), promise: Promise.resolve(), userPaused: false, autoRetries: 0 };
     this.runs.set(jobId, run);
     this.ctx.freezeConfig(jobId);
     run.promise = this.runJob(run)
@@ -115,7 +124,39 @@ export class Orchestrator {
   /** Pause takes effect after the current scene. The caller has already moved the job to paused. */
   pause(jobId: string): void {
     const run = this.runs.get(jobId);
-    if (run) run.userPaused = true;
+    if (!run) return;
+    run.userPaused = true;
+    this.clearAutoRetry(run);
+  }
+
+  /** Build all: keep going through model problems on its own. Ends with the run. */
+  setKeepGoing(jobId: string, on: boolean): void {
+    const run = this.runs.get(jobId);
+    if (!run) return;
+    run.keepGoing = on;
+    if (!on) this.clearAutoRetry(run);
+    this.ctx.emit(jobId, 'state', on ? 'Building all scenes without stopping.' : undefined);
+  }
+
+  private clearAutoRetry(run: Run): void {
+    if (run.autoTimer) clearTimeout(run.autoTimer);
+    delete run.autoTimer;
+    delete run.autoNote;
+  }
+
+  private scheduleAutoRetry(run: Run): void {
+    const delays = this.autoRetryDelaysMs;
+    if (run.autoRetries >= delays.length) {
+      run.autoNote = 'Automatic retries are used up. Press Resume when the problem is fixed.';
+      return;
+    }
+    const ms = delays[run.autoRetries] ?? 0;
+    run.autoRetries += 1;
+    run.autoNote = `Trying again in ${Math.max(1, Math.round(ms / 1000))} s (attempt ${run.autoRetries} of ${delays.length}).`;
+    run.autoTimer = setTimeout(() => {
+      delete run.autoTimer;
+      if (run.hold && run.hold.kind === 'model' && !run.userPaused && !run.abort.signal.aborted) this.resume(run.jobId);
+    }, ms);
   }
 
   /** Continues after a user pause or a hold (login, URL, model). */
@@ -124,6 +165,7 @@ export class Orchestrator {
     if (!run) return;
     run.userPaused = false;
     delete run.hold;
+    this.clearAutoRetry(run);
     run.wake?.();
   }
 
@@ -167,8 +209,9 @@ export class Orchestrator {
     if (run.sceneId) view.sceneId = run.sceneId;
     if (run.label) view.label = run.label;
     if (run.progress !== undefined) view.progress = run.progress;
+    if (run.keepGoing) view.keepGoing = true;
     if (run.hold) {
-      view.holdMessage = run.hold.message;
+      view.holdMessage = run.autoNote ? `${run.hold.message} ${run.autoNote}` : run.hold.message;
       if (run.hold.kind === 'login') view.needsSignIn = true;
       if (run.hold.kind === 'url' && run.hold.url) view.needsUrlConfirm = run.hold.url;
     }
@@ -230,6 +273,7 @@ export class Orchestrator {
       }
     } finally {
       clearInterval(beat);
+      this.clearAutoRetry(run);
       await this.stopApp(run);
       if (!released) await ctx.store.releaseOwner(jobId).catch(() => undefined);
     }
@@ -309,6 +353,7 @@ export class Orchestrator {
     run.sceneId = scene.id;
     try {
       await this.builder.build(run.jobId, scene, opts, signal);
+      run.autoRetries = 0;
       ctx.emit(run.jobId, 'scene', `${scene.title} is ready`);
       return 'ready';
     } catch (err) {
@@ -343,6 +388,8 @@ export class Orchestrator {
     else if (hold.kind === 'url' && hold.url) ctx.emit(run.jobId, 'needUrlConfirm', hold.url);
     else ctx.emit(run.jobId, 'error', hold.message);
     ctx.log.warn(`Run for ${run.jobId} is waiting for the user: ${hold.message}`);
+    // Build all retries a model problem by itself. A login or a URL still needs the user.
+    if (run.keepGoing && hold.kind === 'model') this.scheduleAutoRetry(run);
   }
 
   // ------------------------------------------------------------------ requests (between scenes)

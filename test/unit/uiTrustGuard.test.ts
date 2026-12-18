@@ -173,6 +173,7 @@ describe('panel router: Workspace Trust (D-9)', () => {
     chatSend: { t: 'chatSend', text: 'x' },
     confirm: { t: 'confirm' },
     startBuilding: { t: 'startBuilding' },
+    buildAll: { t: 'buildAll' },
     resume: { t: 'resume' },
     rebuild: { t: 'rebuild', sceneId: 's1' },
     feedback: { t: 'feedback', sceneId: 's1', text: 'x' },

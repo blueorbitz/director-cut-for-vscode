@@ -142,6 +142,11 @@ export interface JobServiceApi {
   allowThirdParty(id: string, url: string): Promise<void>;
   confirmStoryboard(id: string): Promise<void>;
   startBuilding(id: string): Promise<void>;
+  /**
+   * Builds every scene that is not built yet (failed ones too) in one run, and retries a model problem by itself
+   * after a wait, so the user does not press Resume again and again. Login and URL questions still stop the run.
+   */
+  buildAll(id: string): Promise<void>;
   acceptScene(id: string, sceneId: string): Promise<void>;
   unacceptScene(id: string, sceneId: string): Promise<void>;
   pause(id: string): Promise<void>;

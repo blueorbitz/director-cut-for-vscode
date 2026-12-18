@@ -52,6 +52,7 @@ export const TRUST_BY_MESSAGE: Readonly<Record<string, string>> = {
   chatSend: TRUST_FEATURES.model,
   confirm: TRUST_FEATURES.build,
   startBuilding: TRUST_FEATURES.build,
+  buildAll: TRUST_FEATURES.build,
   resume: TRUST_FEATURES.build,
   rebuild: TRUST_FEATURES.build,
   feedback: TRUST_FEATURES.build,
@@ -129,6 +130,8 @@ async function dispatch(ctx: RouterContext, msg: ViewToHost): Promise<void> {
       return api.confirmStoryboard(jobId);
     case 'startBuilding':
       return api.startBuilding(jobId);
+    case 'buildAll':
+      return api.buildAll(jobId);
     case 'accept':
       return api.acceptScene(jobId, msg.sceneId);
     case 'unaccept':

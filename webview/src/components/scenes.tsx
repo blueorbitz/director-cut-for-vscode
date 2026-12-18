@@ -34,6 +34,14 @@ export interface ScenesViewProps {
   post: Post;
 }
 
+/** Build all is offered while scenes are left to build, or the run is paused or held. Not while the crew is only waiting on a gate. */
+export function canBuildAll(job: JobView): boolean {
+  if (job.run.keepGoing) return false;
+  if (!['building', 'paused', 'scenes_review', 'failed'].includes(job.status)) return false;
+  const scenes = job.storyboard?.scenes ?? [];
+  return scenes.some((s) => s.status === 'pending' || s.status === 'failed' || (s.status === 'building' && job.run.paused));
+}
+
 export function ScenesView({ job, selected, onSelect, post }: ScenesViewProps) {
   const scenes = job.storyboard?.scenes ?? [];
   const current = pickScene(job, selected);
@@ -47,6 +55,15 @@ export function ScenesView({ job, selected, onSelect, post }: ScenesViewProps) {
         {scenes.length === 0 ? 'No scenes yet.' : `${ready} of ${scenes.length} accepted.`}
         {run.live ? (run.paused ? ' Paused. The current scene finishes first.' : ' Building. You can pause after the current scene.') : ''}
       </p>
+
+      {canBuildAll(job) ? (
+        <div className="run-controls" role="group" aria-label="Build all">
+          <Btn icon="run-all" onClick={() => post({ t: 'buildAll' })}>
+            Build all scenes without stopping
+          </Btn>
+          <span className="hint">{run.keepGoing ? 'On: a model problem is retried by itself.' : 'Builds every scene that is not built yet, and retries a model problem by itself.'}</span>
+        </div>
+      ) : null}
 
       {run.live || run.paused ? (
         <div className="run-controls" role="group" aria-label="Build controls">

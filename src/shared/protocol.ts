@@ -66,6 +66,8 @@ export interface RunView {
   /** 0 to 1. */
   progress?: number;
   needsSignIn?: boolean;
+  /** Build all is on: a model problem is retried by itself. */
+  keepGoing?: boolean;
   /** Third-party URL waiting for the user to allow it. */
   needsUrlConfirm?: string;
   /**
@@ -134,6 +136,7 @@ export type ViewToHost =
   | { t: 'compareStoryboards'; a: number; b: number }
   | { t: 'confirm' }
   | { t: 'startBuilding' }
+  | { t: 'buildAll' }
   | { t: 'accept'; sceneId: string }
   | { t: 'unaccept'; sceneId: string }
   | { t: 'feedback'; sceneId: string; text: string }
@@ -185,7 +188,7 @@ function needInt(m: Record<string, unknown>, k: string): number {
 }
 
 const SIMPLE: readonly string[] = [
-  'ready', 'startUnderstanding', 'keepAiChange', 'undoAiChange', 'confirm', 'startBuilding', 'pause', 'resume', 'cancel', 'finalCut', 'revealOutput',
+  'ready', 'startUnderstanding', 'keepAiChange', 'undoAiChange', 'confirm', 'startBuilding', 'buildAll', 'pause', 'resume', 'cancel', 'finalCut', 'revealOutput',
   'copyOutput', 'chatStop', 'pickModel', 'signIn', 'allowUrl', 'denyUrl', 'refresh', 'openStoryboardJson'
 ];
 

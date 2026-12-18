@@ -127,7 +127,7 @@ export type ViewToHost =
   | { t: 'setStep'; step: StepName }
   | { t: 'saveBrief'; brief: Brief }
   /** Draft job: the saved brief is ready, the crew may start writing the storyboard. */
-  | { t: 'startUnderstanding' }
+  | { t: 'startUnderstanding'; brief?: Brief }
   | { t: 'saveStoryboard'; scenes: Scene[] }
   | { t: 'askAi'; text: string; sceneId?: string }
   | { t: 'keepAiChange' }
@@ -187,7 +187,7 @@ function needInt(m: Record<string, unknown>, k: string): number {
 }
 
 const SIMPLE: readonly string[] = [
-  'ready', 'startUnderstanding', 'keepAiChange', 'undoAiChange', 'confirm', 'startBuilding', 'buildAll', 'pause', 'resume', 'cancel', 'finalCut', 'revealOutput',
+  'ready', 'keepAiChange', 'undoAiChange', 'confirm', 'startBuilding', 'buildAll', 'pause', 'resume', 'cancel', 'finalCut', 'revealOutput',
   'copyOutput', 'chatStop', 'pickModel', 'signIn', 'allowUrl', 'denyUrl', 'refresh', 'openStoryboardJson'
 ];
 
@@ -205,6 +205,10 @@ export function parseViewMessage(raw: unknown): ViewToHost {
       if (!STEP_NAMES.includes(step)) throw new ProtocolError('unknown step');
       return { t, step: step as StepName };
     }
+    case 'startUnderstanding':
+      if (raw.brief === undefined) return { t };
+      if (!isRec(raw.brief)) throw new ProtocolError('startUnderstanding.brief must be an object');
+      return { t, brief: raw.brief as unknown as Brief };
     case 'saveBrief':
       if (!isRec(raw.brief)) throw new ProtocolError('saveBrief.brief must be an object');
       return { t, brief: raw.brief as unknown as Brief };

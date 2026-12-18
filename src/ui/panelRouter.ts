@@ -112,6 +112,8 @@ async function dispatch(ctx: RouterContext, msg: ViewToHost): Promise<void> {
     case 'saveBrief':
       return api.saveBrief(jobId, msg.brief);
     case 'startUnderstanding':
+      // Start saves the form first, so the user never has to press Save and then Start.
+      if (msg.brief) await api.saveBrief(jobId, msg.brief);
       return api.startUnderstanding(jobId, ctx.model ? { model: ctx.model } : undefined);
     case 'saveStoryboard':
       return ctx.saveStoryboard ? ctx.saveStoryboard(msg.scenes) : api.saveStoryboard(jobId, msg.scenes);

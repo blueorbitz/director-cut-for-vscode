@@ -127,13 +127,13 @@ describe('brief view (T4.4)', () => {
   it('has a Save brief button', () => {
     expect(has(html, 'Save brief')).toBe(true);
   });
-  it('a draft shows Start, disabled until the saved brief is valid', () => {
-    expect(btn(html, 'Start').disabled).toBe(true);
-    expect(html).toContain('Fill in the brief and save it first.');
+  it('a draft shows Start, always clickable: it checks the form and saves before it starts', () => {
+    expect(btn(html, 'Start').disabled).toBe(false);
+    expect(html).toContain('Fill in what the video should show first.');
     const f = FIXTURES['empty-brief'];
     const ready = render({ ...f.job, brief: { ...f.job.brief, text: 'Show the checkout' } });
     expect(btn(ready, 'Start').disabled).toBe(false);
-    expect(ready).toContain('Start lets the crew read the brief');
+    expect(ready).toContain('Start saves the brief and lets the crew write a storyboard.');
   });
   it('a held run shows its reason with the right button: Resume for a model error, Allow for a URL, Sign in for a login', () => {
     const model = renderFixture('held-model-error');

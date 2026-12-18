@@ -176,8 +176,26 @@ export function BriefView({ job, post, onDraft, initialForm, showErrors }: Brief
   // A draft job (the full New Video form) starts only when the saved brief is valid and the user presses Start.
   const draft = job.status === 'draft';
   const savedValid = Object.keys(validateForm(baseline)).length === 0;
-  const canStart = draft && !dirty && savedValid;
-  const startWhy = dirty ? 'Save the brief first.' : 'Fill in the brief and save it first.';
+  void savedValid;
+  // Start saves and starts in one click. It shows Starting... at once, until the job leaves draft or the host answers.
+  const [starting, setStarting] = useState(false);
+  const status = job.status;
+  useEffect(() => {
+    if (status !== 'draft') setStarting(false);
+  }, [status]);
+  useEffect(() => {
+    if (!starting) return;
+    const t = setTimeout(() => setStarting(false), 20000);
+    return () => clearTimeout(t);
+  }, [starting]);
+  const canStart = draft && !invalid && !starting;
+  const startWhy = starting ? 'Starting the crew...' : 'Fill in what the video should show first.';
+  const start = () => {
+    setTried(true);
+    if (invalid) return;
+    setStarting(true);
+    post({ t: 'startUnderstanding', brief: toBrief(form, job.brief) });
+  };
 
   const save = () => {
     setTried(true);
@@ -312,13 +330,13 @@ export function BriefView({ job, post, onDraft, initialForm, showErrors }: Brief
         <div className="actions">
           {draft ? (
             <>
-              <Btn variant={canStart ? 'secondary' : 'primary'} onClick={save}>
+              <Btn disabled={starting} title={canStart ? undefined : startWhy} onClick={start}>
+                {starting ? 'Starting...' : 'Start'}
+              </Btn>
+              <Btn variant="secondary" disabled={starting} onClick={save}>
                 Save brief
               </Btn>
-              <Btn disabled={!canStart} title={canStart ? undefined : startWhy} onClick={() => post({ t: 'startUnderstanding' })}>
-                Start
-              </Btn>
-              <span className="hint">{canStart ? 'Start lets the crew read the brief and write a storyboard.' : startWhy}</span>
+              <span className="hint" role="status">{starting ? 'Saving the brief and starting the crew...' : canStart ? 'Start saves the brief and lets the crew write a storyboard.' : dirty ? 'You have unsaved changes.' : startWhy}</span>
             </>
           ) : (
             <>

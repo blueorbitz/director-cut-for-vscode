@@ -102,3 +102,47 @@ export function setupHtml(report: SetupReport | undefined, error: string | undef
       : '<p>Checking...</p>';
   return `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="${csp(cspSource, nonce)}"><title>Director's Cut setup</title><style nonce="${nonce}">${SETUP_STYLE}</style></head><body><h1>Director's Cut setup</h1>${summary}${items}<button class="secondary" data-recheck="1">Check again</button><script nonce="${nonce}">${SETUP_SCRIPT}</script></body></html>`;
 }
+
+export interface PreviewHtmlOptions {
+  cspSource: string;
+  nonce: string;
+  title: string;
+  videoUri: string;
+  captionsUri?: string;
+}
+
+/**
+ * The large preview page: the video fills the editor tab. "Actual size" shows one video pixel per screen pixel,
+ * which is how to judge sharpness. Theme colors only.
+ */
+export function previewHtml(o: PreviewHtmlOptions): string {
+  const track = o.captionsUri ? `<track kind="captions" srclang="en" label="Captions" src="${esc(o.captionsUri)}" default>` : '';
+  const csp = ["default-src 'none'", `media-src ${o.cspSource}`, `img-src ${o.cspSource} data:`, `style-src 'nonce-${o.nonce}'`, `script-src 'nonce-${o.nonce}'`].join('; ');
+  const style = `
+html, body { height: 100%; margin: 0; }
+body { display: flex; flex-direction: column; background: var(--vscode-editor-background); color: var(--vscode-foreground); font-family: var(--vscode-font-family); }
+.bar { display: flex; gap: 8px; align-items: center; padding: 6px 12px; border-bottom: 1px solid var(--vscode-panel-border); }
+.bar h1 { font-size: 1em; margin: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bar button { background: var(--vscode-button-secondaryBackground); color: var(--vscode-button-secondaryForeground); border: 1px solid var(--vscode-contrastBorder, transparent); padding: 3px 10px; cursor: pointer; font: inherit; }
+.bar button:hover { background: var(--vscode-button-secondaryHoverBackground); }
+.bar button:focus-visible { outline: 1px solid var(--vscode-focusBorder); outline-offset: 2px; }
+.stage { flex: 1; min-height: 0; overflow: auto; display: flex; align-items: center; justify-content: center; }
+.stage.fit video { width: 100%; height: 100%; object-fit: contain; }
+.stage.actual { display: block; }
+.stage.actual video { width: auto; height: auto; max-width: none; display: block; margin: 0 auto; }
+.info { font-size: 0.9em; opacity: 0.8; }
+`;
+  const script = `
+const v = document.getElementById('v'), stage = document.getElementById('stage'), mode = document.getElementById('mode'), info = document.getElementById('info');
+function setMode(actual) {
+  stage.className = 'stage ' + (actual ? 'actual' : 'fit');
+  mode.textContent = actual ? 'Fit to window' : 'Actual size (1:1)';
+  mode.setAttribute('aria-pressed', String(actual));
+}
+mode.addEventListener('click', () => setMode(stage.classList.contains('fit')));
+v.addEventListener('loadedmetadata', () => { info.textContent = v.videoWidth + ' x ' + v.videoHeight + ' pixels, ' + Math.round(v.duration) + ' s'; });
+document.addEventListener('keydown', (e) => { if (e.key === 'f' || e.key === 'F') mode.click(); if (e.key === ' ') { e.preventDefault(); v.paused ? v.play() : v.pause(); } });
+setMode(false);
+`;
+  return `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8"><meta http-equiv="Content-Security-Policy" content="${csp}"><meta name="viewport" content="width=device-width, initial-scale=1.0"><title>${esc(o.title)}</title><style nonce="${o.nonce}">${style}</style></head><body><div class="bar"><h1>${esc(o.title)}</h1><span class="info" id="info" role="status"></span><button type="button" id="mode" aria-pressed="false">Actual size (1:1)</button></div><div class="stage fit" id="stage"><video id="v" controls autoplay src="${esc(o.videoUri)}" aria-label="${esc(o.title)}">${track}</video></div><script nonce="${o.nonce}">${script}</script></body></html>`;
+}

@@ -17,7 +17,7 @@ import { createAppContext, describeModelError, runRole, trustedRunUrls, type App
 import { AI_CHANGE_FILE } from '../agent/tools/storyboardTools';
 import type { SaveStoryboardResult } from '../core/jobStore';
 import { clearPendingUrl, readPendingUrl, runAiRequest, runUnderstanding, setPendingUrl } from './director';
-import { copyOutputs } from './finalCut';
+import { copyOutputs, findClip } from './finalCut';
 import { buildJobView, readAiChange } from './jobView';
 import type { ChatTurnOptions, CreateJobInput, JobEvent, JobServiceApi, JobServiceDeps, JobSummary, SceneTypeIssue, StoryboardSyncResult, UriMapper, Unsubscribe } from './jobServiceApi';
 import { Orchestrator } from './orchestrator';
@@ -155,6 +155,49 @@ class JobServiceImpl implements JobService {
     picks.delete(sceneId);
     if (picks.size === 0) this.selected.delete(id);
   }
+
+  private readonly fullPreviews = new Map<string, Promise<string>>();
+
+  async fullQualityPreview(id: string, sceneId: string, onProgress?: (percent: number | undefined, label: string) => void): Promise<string> {
+    const state = await this.store.get(id);
+    const sc = state.scenes[sceneId];
+    if (!sc || sc.version < 1) throw new JobUserError('This scene has nothing built yet.');
+    const version = this.selected.get(id)?.get(sceneId) ?? sc.version;
+    const dir = this.store.sceneDir(id, sceneId, version);
+    const kind = (await this.store.getStoryboard(id))?.scenes.find((s) => s.id === sceneId)?.kind;
+    if (kind === 'record') {
+      const clip = await findClip(dir);
+      if (clip) return clip;
+    }
+    const out = path.join(dir, 'preview-full.mp4');
+    if (await pathExists(out)) return out;
+    const key = `${id}/${sceneId}/${version}`;
+    const running = this.fullPreviews.get(key);
+    if (running) return running;
+    const work = (async () => {
+      const ac = new AbortController();
+      const stop = (): void => ac.abort();
+      this.fullAborts.add(stop);
+      const tmp = path.join(dir, 'preview-full.partial.mp4');
+      try {
+        await this.orch.renderSem.run(async () => {
+          await this.deps.ports.scene.renderPreview(dir, tmp, ac.signal, (p) => onProgress?.(p.percent, p.label ?? 'Rendering full quality preview'), { quality: 'full' });
+        }, ac.signal);
+        await fsp.rename(tmp, out);
+        return out;
+      } catch (err) {
+        await fsp.rm(tmp, { force: true }).catch(() => undefined);
+        throw new JobUserError(`Could not render the full quality preview: ${err instanceof Error ? err.message : String(err)}`);
+      } finally {
+        this.fullAborts.delete(stop);
+        this.fullPreviews.delete(key);
+      }
+    })();
+    this.fullPreviews.set(key, work);
+    return work;
+  }
+
+  private readonly fullAborts = new Set<() => void>();
 
   getChat(id: string): Promise<ChatEntryView[]> {
     return this.ctx.chat.list(id);
@@ -791,6 +834,7 @@ class JobServiceImpl implements JobService {
 
   dispose(): void {
     this.unsubscribe();
+    for (const stop of [...this.fullAborts]) stop();
     for (const w of [...this.understanding.values(), ...this.chats.values()]) w.abort.abort();
     for (const [id, h] of this.signIns) {
       void h.cancel().catch(() => undefined);

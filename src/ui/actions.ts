@@ -12,6 +12,7 @@ import type { ModelState } from './modelState';
 import { versionFile } from './jobsTreeModel';
 import { outputOpenMode, ProgressIncrements } from './progressModel';
 import { requireTrust, TRUST_FEATURES } from './trust';
+import { makeNonce, previewHtml } from './webviewHtml';
 
 export interface ActionsDeps {
   api: JobServiceApi;
@@ -134,6 +135,53 @@ export class Actions implements PanelActions {
       return;
     }
     await vscode.window.showTextDocument(file, { preview: true });
+  }
+
+  /** Renders (once) and returns the full quality video of a scene, with a progress notification. */
+  private async fullVideo(jobId: string, sceneId: string): Promise<string | undefined> {
+    try {
+      return await vscode.window.withProgress({ location: vscode.ProgressLocation.Notification, title: 'Preparing the full quality preview', cancellable: false }, async (progress) => {
+        let last = 0;
+        return this.d.api.fullQualityPreview(jobId, sceneId, (percent, label) => {
+          if (percent === undefined) return progress.report({ message: label });
+          progress.report({ message: label, increment: Math.max(0, percent - last) });
+          last = Math.max(last, percent);
+        });
+      });
+    } catch (err) {
+      this.notify('error', err instanceof Error ? err.message : String(err));
+      return undefined;
+    }
+  }
+
+  /** The video in its own editor tab, maximized, with a 1:1 pixel view. */
+  async openPreviewLarge(jobId: string, sceneId: string): Promise<void> {
+    const file = await this.fullVideo(jobId, sceneId);
+    if (!file) return;
+    const view = await this.d.api.getJobView(jobId, { toWebviewUri: (p) => p });
+    const scene = view.storyboard?.scenes.find((s) => s.id === sceneId);
+    const dir = path.dirname(file);
+    const panel = vscode.window.createWebviewPanel('directorscut.preview', `Preview: ${scene?.title ?? sceneId}`, vscode.ViewColumn.Active, {
+      enableScripts: true,
+      retainContextWhenHidden: true,
+      localResourceRoots: [vscode.Uri.file(dir)]
+    });
+    const captions = path.join(dir, 'captions.vtt');
+    panel.webview.html = previewHtml({
+      cspSource: panel.webview.cspSource,
+      nonce: makeNonce(),
+      title: `Scene ${scene?.title ?? sceneId}`,
+      videoUri: panel.webview.asWebviewUri(vscode.Uri.file(file)).toString(),
+      ...((await exists(vscode.Uri.file(captions))) ? { captionsUri: panel.webview.asWebviewUri(vscode.Uri.file(captions)).toString() } : {})
+    });
+    // Give the video the whole window. "View: Reset Editor Group Sizes" or the same command again brings the sidebars back.
+    await vscode.commands.executeCommand('workbench.action.maximizeEditorHideSidebar');
+  }
+
+  /** The video in the system player, which can go full screen. */
+  async openPreviewExternal(jobId: string, sceneId: string): Promise<void> {
+    const file = await this.fullVideo(jobId, sceneId);
+    if (file) await vscode.env.openExternal(vscode.Uri.file(file));
   }
 
   async openOutput(jobId: string, name: string): Promise<void> {

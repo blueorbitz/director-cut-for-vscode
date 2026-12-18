@@ -196,8 +196,8 @@ export class FakePorts {
         await fsp.writeFile(still, 'fake-still');
         return { bundle, still };
       }),
-    renderPreview: (sceneDir: string, outMp4: string, signal: AbortSignal, onProgress?: ProgressFn) =>
-      this.enter('scene.renderPreview', [sceneDir, outMp4], signal, async () => {
+    renderPreview: (sceneDir: string, outMp4: string, signal: AbortSignal, onProgress?: ProgressFn, opts?: { quality?: 'preview' | 'full' }) =>
+      this.enter('scene.renderPreview', [sceneDir, outMp4, opts?.quality ?? 'preview'], signal, async () => {
         await fsp.mkdir(path.dirname(outMp4), { recursive: true });
         await fsp.writeFile(outMp4, 'fake-preview');
         onProgress?.({ percent: 100 });

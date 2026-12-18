@@ -156,11 +156,11 @@ export class SceneTools implements ScenePort {
     });
   }
 
-  async renderPreview(sceneDir: string, outMp4: string, signal: AbortSignal, onProgress?: ProgressFn): Promise<string> {
+  async renderPreview(sceneDir: string, outMp4: string, signal: AbortSignal, onProgress?: ProgressFn, opts: { quality?: 'preview' | 'full' } = {}): Promise<string> {
     if (signal.aborted) throw new PortError('ABORTED', 'aborted');
     return this.locked(signal, async () => {
       await fsp.mkdir(path.dirname(outMp4), { recursive: true });
-      const prepared = await prepareScript(this.o, 'preview.mjs', { sceneDir: path.resolve(sceneDir), output: path.resolve(outMp4), scale: 0.5, crf: 36 });
+      const prepared = await prepareScript(this.o, 'preview.mjs', { sceneDir: path.resolve(sceneDir), output: path.resolve(outMp4), ...(opts.quality === 'full' ? { scale: 1, crf: 18 } : { scale: 0.5, crf: 36 }) });
       const errors = new ErrorCollector();
       let output: string | undefined;
       try {

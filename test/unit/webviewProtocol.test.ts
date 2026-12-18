@@ -13,7 +13,7 @@ import { FIXTURES, makeJob } from '../webview/fixtures';
 const ALL: Record<ViewToHost['t'], true> = {
   ready: true, setStep: true, saveBrief: true, startUnderstanding: true, saveStoryboard: true, askAi: true, keepAiChange: true, undoAiChange: true,
   restoreStoryboard: true, compareStoryboards: true, confirm: true, startBuilding: true, accept: true, unaccept: true,
-  feedback: true, rebuild: true, editNarration: true, selectVersion: true, compareVersions: true, openSceneFile: true,
+  feedback: true, rebuild: true, editNarration: true, selectVersion: true, compareVersions: true, openSceneFile: true, openPreviewLarge: true, openPreviewExternal: true,
   pause: true, resume: true, cancel: true, finalCut: true, openOutput: true, revealOutput: true, copyOutput: true,
   chatSend: true, chatStop: true, pickModel: true, signIn: true, allowUrl: true, denyUrl: true, refresh: true,
   openStoryboardJson: true
@@ -306,6 +306,8 @@ describe('scene messages', () => {
     await m.click('Send feedback');
     await m.click('Rebuild');
     await m.click('Open Scene.tsx');
+    await m.click('Large view');
+    await m.click('Open in video player');
     await m.type('Narration (edit', 'A new line of narration.');
     await m.click('Redo voice');
     await m.type('Version', '1');
@@ -315,6 +317,8 @@ describe('scene messages', () => {
       { t: 'feedback', sceneId: 's3', text: 'Slow the cursor down' },
       { t: 'rebuild', sceneId: 's3' },
       { t: 'openSceneFile', sceneId: 's3' },
+      { t: 'openPreviewLarge', sceneId: 's3' },
+      { t: 'openPreviewExternal', sceneId: 's3' },
       { t: 'editNarration', sceneId: 's3', text: 'A new line of narration.' },
       { t: 'selectVersion', sceneId: 's3', version: 1 },
       { t: 'compareVersions', sceneId: 's3', a: 1, b: 2 }

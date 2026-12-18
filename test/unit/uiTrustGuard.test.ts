@@ -139,6 +139,8 @@ describe('panel router: Workspace Trust (D-9)', () => {
       compareStoryboards: noop,
       compareVersions: noop,
       openSceneFile: noop,
+    openPreviewLarge: noop,
+    openPreviewExternal: noop,
       openOutput: noop,
       revealOutput: noop,
       copyOutput: noop,

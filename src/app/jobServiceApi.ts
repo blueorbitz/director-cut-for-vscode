@@ -99,6 +99,11 @@ export interface JobServiceApi {
   /** Folder of one job on disk. */
   jobDir(id: string): string;
   sceneFile(id: string, sceneId: string, version?: number): string;
+  /**
+   * A full-size, high quality video of one scene, for careful review. A recorded scene returns its clip.
+   * A staged scene or card renders `preview-full.mp4` next to its code on first use and reuses it after.
+   */
+  fullQualityPreview(id: string, sceneId: string, onProgress?: (percent: number | undefined, label: string) => void): Promise<string>;
   /** Problems of the scene's last type check. Empty when it was clean or never ran. */
   getTypeIssues(id: string, sceneId: string): Promise<SceneTypeIssue[]>;
 

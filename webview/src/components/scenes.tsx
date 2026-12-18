@@ -226,6 +226,16 @@ function SceneDetail({ scene, index, job, post }: { scene: SceneView; index: num
         <Btn variant="secondary" icon="go-to-file" onClick={() => post({ t: 'openSceneFile', sceneId: scene.id })}>
           Open Scene.tsx
         </Btn>
+        {hasMedia && scene.version > 0 ? (
+          <>
+            <Btn variant="secondary" icon="screen-full" onClick={() => post({ t: 'openPreviewLarge', sceneId: scene.id })}>
+              Large view
+            </Btn>
+            <Btn variant="secondary" icon="link-external" onClick={() => post({ t: 'openPreviewExternal', sceneId: scene.id })}>
+              Open in video player
+            </Btn>
+          </>
+        ) : null}
       </div>
 
       <div className="field">

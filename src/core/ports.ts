@@ -94,7 +94,7 @@ export interface ScenePort {
   /** Bundles Scene.tsx to scene.bundle.mjs and renders still.png. */
   bundleAndStill(sceneDir: string, signal: AbortSignal): Promise<{ bundle: string; still: string }>;
   /** Low-quality preview mp4 for the panel. */
-  renderPreview(sceneDir: string, outMp4: string, signal: AbortSignal, onProgress?: ProgressFn): Promise<string>;
+  renderPreview(sceneDir: string, outMp4: string, signal: AbortSignal, onProgress?: ProgressFn, opts?: { quality?: 'preview' | 'full' }): Promise<string>;
 }
 
 // ---------------------------------------------------------------- final cut

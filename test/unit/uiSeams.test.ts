@@ -78,6 +78,8 @@ describe('scene version selection through the router and FakeJobService', () => 
     compareStoryboards: noop,
     compareVersions: noop,
     openSceneFile: noop,
+    openPreviewLarge: noop,
+    openPreviewExternal: noop,
     openOutput: noop,
     revealOutput: noop,
     copyOutput: noop,

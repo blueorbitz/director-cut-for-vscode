@@ -47,6 +47,7 @@ export interface RouterContext {
 /** Webview messages that start model calls, scene builds or sign-in. In an untrusted workspace they stop here with one message (A-06, D-9). */
 export const TRUST_BY_MESSAGE: Readonly<Record<string, string>> = {
   startUnderstanding: TRUST_FEATURES.model,
+  retry: TRUST_FEATURES.model,
   askAi: TRUST_FEATURES.model,
   chatSend: TRUST_FEATURES.model,
   confirm: TRUST_FEATURES.build,
@@ -115,6 +116,10 @@ async function dispatch(ctx: RouterContext, msg: ViewToHost): Promise<void> {
       // Start saves the form first, so the user never has to press Save and then Start.
       if (msg.brief) await api.saveBrief(jobId, msg.brief);
       return api.startUnderstanding(jobId, ctx.model ? { model: ctx.model } : undefined);
+    // A failed or cancelled job: save the edited brief, if any, then start again with the model the chip shows.
+    case 'retry':
+      if (msg.brief) await api.saveBrief(jobId, msg.brief);
+      return api.reopen(jobId);
     case 'saveStoryboard':
       return ctx.saveStoryboard ? ctx.saveStoryboard(msg.scenes) : api.saveStoryboard(jobId, msg.scenes);
     case 'askAi':

@@ -168,6 +168,7 @@ describe('panel router: Workspace Trust (D-9)', () => {
 
   const MESSAGES: Record<string, unknown> = {
     startUnderstanding: { t: 'startUnderstanding' },
+    retry: { t: 'retry' },
     askAi: { t: 'askAi', text: 'x' },
     chatSend: { t: 'chatSend', text: 'x' },
     confirm: { t: 'confirm' },

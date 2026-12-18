@@ -180,8 +180,10 @@ export function BriefView({ job, post, onDraft, initialForm, showErrors }: Brief
   // Start saves and starts in one click. It shows Starting... at once, until the job leaves draft or the host answers.
   const [starting, setStarting] = useState(false);
   const status = job.status;
+  const startStatus = useRef(status);
   useEffect(() => {
-    if (status !== 'draft') setStarting(false);
+    if (status !== startStatus.current) setStarting(false);
+    startStatus.current = status;
   }, [status]);
   useEffect(() => {
     if (!starting) return;
@@ -337,6 +339,24 @@ export function BriefView({ job, post, onDraft, initialForm, showErrors }: Brief
                 Save brief
               </Btn>
               <span className="hint" role="status">{starting ? 'Saving the brief and starting the crew...' : canStart ? 'Start saves the brief and lets the crew write a storyboard.' : dirty ? 'You have unsaved changes.' : startWhy}</span>
+            </>
+          ) : job.status === 'failed' || job.status === 'cancelled' ? (
+            <>
+              <Btn
+                disabled={starting}
+                onClick={() => {
+                  setTried(true);
+                  if (invalid) return;
+                  setStarting(true);
+                  post({ t: 'retry', brief: toBrief(form, job.brief) });
+                }}
+              >
+                {starting ? 'Starting...' : 'Save and try again'}
+              </Btn>
+              <Btn variant="secondary" disabled={starting} onClick={save}>
+                Save brief
+              </Btn>
+              <span className="hint" role="status">{starting ? 'Saving the brief and starting the crew again...' : 'Change the brief or the model, then try again.'}</span>
             </>
           ) : (
             <>

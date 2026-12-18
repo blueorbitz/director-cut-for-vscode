@@ -74,7 +74,24 @@ export function Banners({ job, post }: { job: JobView; post: Post }) {
           <Icon name="error" />
           <div className="banner-text">
             <strong>Something went wrong.</strong> {job.error}
+            {job.status === 'failed' ? <div className="hint">Fix the brief or pick another model at the top, then try again.</div> : null}
           </div>
+          {job.status === 'failed' ? (
+            <Btn icon="refresh" onClick={() => post({ t: 'retry' })}>
+              Try again
+            </Btn>
+          ) : null}
+        </div>
+      ) : null}
+      {job.status === 'cancelled' ? (
+        <div className="banner banner-warn">
+          <Icon name="circle-slash" />
+          <div className="banner-text">
+            <strong>This job was cancelled.</strong> Its brief, storyboard and scenes are kept.
+          </div>
+          <Btn variant="secondary" icon="refresh" onClick={() => post({ t: 'retry' })}>
+            Start again
+          </Btn>
         </div>
       ) : null}
       {run.interrupted ? (

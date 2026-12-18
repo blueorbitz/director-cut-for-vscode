@@ -128,6 +128,7 @@ export type ViewToHost =
   | { t: 'saveBrief'; brief: Brief }
   /** Draft job: the saved brief is ready, the crew may start writing the storyboard. */
   | { t: 'startUnderstanding'; brief?: Brief }
+  | { t: 'retry'; brief?: Brief }
   | { t: 'saveStoryboard'; scenes: Scene[] }
   | { t: 'askAi'; text: string; sceneId?: string }
   | { t: 'keepAiChange' }
@@ -206,9 +207,10 @@ export function parseViewMessage(raw: unknown): ViewToHost {
       return { t, step: step as StepName };
     }
     case 'startUnderstanding':
-      if (raw.brief === undefined) return { t };
-      if (!isRec(raw.brief)) throw new ProtocolError('startUnderstanding.brief must be an object');
-      return { t, brief: raw.brief as unknown as Brief };
+    case 'retry':
+      if (raw.brief === undefined) return { t } as ViewToHost;
+      if (!isRec(raw.brief)) throw new ProtocolError(`${t}.brief must be an object`);
+      return { t, brief: raw.brief as unknown as Brief } as ViewToHost;
     case 'saveBrief':
       if (!isRec(raw.brief)) throw new ProtocolError('saveBrief.brief must be an object');
       return { t, brief: raw.brief as unknown as Brief };

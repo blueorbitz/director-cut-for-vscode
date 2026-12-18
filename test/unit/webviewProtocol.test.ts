@@ -11,7 +11,7 @@ import type { Mounted } from '../webview/dom';
 import { FIXTURES, makeJob } from '../webview/fixtures';
 
 const ALL: Record<ViewToHost['t'], true> = {
-  ready: true, setStep: true, saveBrief: true, startUnderstanding: true, saveStoryboard: true, askAi: true, keepAiChange: true, undoAiChange: true,
+  ready: true, setStep: true, saveBrief: true, startUnderstanding: true, retry: true, saveStoryboard: true, askAi: true, keepAiChange: true, undoAiChange: true,
   restoreStoryboard: true, compareStoryboards: true, confirm: true, startBuilding: true, buildAll: true, accept: true, unaccept: true,
   feedback: true, rebuild: true, editNarration: true, selectVersion: true, compareVersions: true, openSceneFile: true, openPreviewLarge: true,
   pause: true, resume: true, cancel: true, finalCut: true, openOutput: true, revealOutput: true, copyOutput: true,
@@ -304,6 +304,20 @@ describe('storyboard messages', () => {
     m.api.clear();
     await new Promise((r) => setTimeout(r, 400));
     expect(m.api.sent).toEqual([]);
+  });
+});
+
+describe('retry after a failure', () => {
+  it('posts retry from the banner, and retry with the edited brief from the Brief step', async () => {
+    const failed = { ...FIXTURES['empty-brief'].job, status: 'failed' as const, error: 'The model refused the request.', brief: { ...FIXTURES['empty-brief'].job.brief, text: 'Show the checkout' } };
+    const m = await open(failed);
+    m.api.clear();
+    await m.click('Try again');
+    expect(checked(m)).toEqual([{ t: 'retry' }]);
+    m.api.clear();
+    await m.type('What should the video show?', 'Show the checkout page');
+    await m.click('Save and try again');
+    expect(checked(m)).toEqual([expect.objectContaining({ t: 'retry', brief: expect.objectContaining({ text: 'Show the checkout page' }) })]);
   });
 });
 

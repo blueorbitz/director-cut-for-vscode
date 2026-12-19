@@ -70,7 +70,7 @@ Independent of SQ except T2.6.
   Done when: tests pass.
 - [x] **T2.7 Existing record scenes still render.** Integration test with a scene that uses the old `Zoom` and `Callout` only.
   Done when: the build test passes (`remotion/test/camera.test.mjs`). The VS Code integration run happens in T7.3. (R7.9)
-- [ ] **T2.8 Look at it. CHECKPOINT.** Render one record scene with `AutoCamera` from the fixture clip and one with the old `Zoom`, as full-size preview MP4s in `docs/shots/record/`. No model call.
+- [x] **T2.8 Look at it. CHECKPOINT.** Render one record scene with `AutoCamera` from the fixture clip and one with the old `Zoom`, as full-size preview MP4s in `docs/shots/record/`. No model call.
   Done when: you have seen both. If it looks flat, I tune `planMoves` constants before M3.
 
 ## M3. Faux realism (R6)

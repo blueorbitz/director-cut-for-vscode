@@ -75,6 +75,9 @@ Wrap the clip in the camera and put a few overlays inside it:
 
 Build the actual product screen from Stageshow parts (`Window`, `Row`, `Card`, `Chip`, `Field`, `Button`, `Icon`, `Spinner`, `Meter`) imported from `@dc/stageshow`, wrapped in `<StageSurface accent={props.brand.color} width={...} height={...}>` from `@dc/kit`. Stageshow parts have no colors outside `StageSurface`.
 
+- Start from an example: call `get_example` with `table`, `form` or `dashboard` (the closest to the product's screen), keep its structure and replace the labels, data and cursor positions. Draw the app at 1280 by 720 and scale it up (about 1.29) so it fills 86% of the frame and the text is 24 px or more.
+- Make it alive with the helpers from `@dc/kit`; use at least three: `useTyped` with `TextCaret` (a field fills), `useLoaded` with `Skeleton` (a loading phase of 0.5 to 1 s), `Stagger` (rows enter one after another), `usePress` or `useHover` (a button is pressed), `ToastIn` (a confirmation). At least three things must change over the scene.
+- Fill tables with `sampleRows(kind, n)` and `sampleColumns(kind)` (kinds: packages, repos, projects, tickets, invoices, deployments, users, events) or with data of the product's own shape. Never write placeholder text: no lorem ipsum, no foo or bar, no "Item 1".
 - Fill most of the frame with the product screen. Use a browser/app window, not floating text panels.
 - Show at least two states: before and after a click, an empty list filling, a progress bar advancing, a filter changing, a row opening. Drive them from `useCurrentFrame()`.
 - `Zoom` `focus` is a point in the 1920 by 1080 frame in pixels (for example `[960, 540]`) or fractions from 0 to 1 (for example `[0.5, 0.5]`). Keep `scale` between 1.03 and 1.4. Never wrap the whole stage in anything that can move it off screen.

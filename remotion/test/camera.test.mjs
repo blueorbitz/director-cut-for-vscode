@@ -138,7 +138,7 @@ test("AutoCamera pushes in on a click with no moves written by hand", { timeout:
 });
 
 test("the record example in the skill type-checks and renders", { timeout: 300000 }, async (t) => {
-  const code = fs.readFileSync(new URL("../../skills/scene-builder/examples/record.tsx", import.meta.url), "utf8");
+  const code = fs.readFileSync(new URL("../../skills/scene-builder/examples/record.tsx.txt", import.meta.url), "utf8");
   assert.ok(code.split("\n").length < 120, "example is over 119 lines");
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dc-rec-"));
   fs.writeFileSync(path.join(dir, "Scene.tsx"), code);

@@ -108,7 +108,7 @@ const props = {
   durationInFrames: seconds * 30, audio: "", cues: [], clip: "clip.webm", maskRegions: [], events,
 };
 
-const SCENE_A = fs.readFileSync(path.join(ROOT, "skills", "scene-builder", "examples", "record.tsx"), "utf8");
+const SCENE_A = fs.readFileSync(path.join(ROOT, "skills", "scene-builder", "examples", "record.tsx.txt"), "utf8");
 const SCENE_B = `import React from "react";
 import { SceneFrame, RecordedClip, Zoom, Callout, type SceneProps } from "@dc/kit";
 export default function Scene(props: SceneProps) {

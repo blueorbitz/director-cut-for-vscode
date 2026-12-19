@@ -1,6 +1,7 @@
 // capture_scene, synthesize_scene, write_scene. The tools check the input and hand the work to the
 // orchestrator through SceneHooks: the orchestrator owns the build folder, the ports and the status.
 import type { ToolEnv } from './env';
+import { EXAMPLE_NAMES, SCENE_EXAMPLES } from '../prompts/examples';
 import { MAX_SCENE_BYTES } from '../sceneScan';
 import { ToolError, type ToolContext, type ToolDef } from '../toolRegistry';
 
@@ -40,6 +41,28 @@ export function synthesizeSceneTool(env: ToolEnv): ToolDef {
     roles: ['voiceover'],
     statuses: ['building'],
     handler: (input, ctx) => hooks(env).synthesize(ctx.jobId, sceneOf(input, ctx), env.redactor.redact(String(input.text)), ctx.signal)
+  };
+}
+
+export function getExampleTool(_env: ToolEnv): ToolDef {
+  return {
+    name: 'get_example',
+    description:
+      'Returns the source of one finished example scene to copy and adapt: table (a list that loads, is searched and filtered), form (typing, a plan, a button, a toast), dashboard (numbers, a list, a confirm dialog) or record (a recorded clip with the planned camera). Call it before you write a staged or recorded scene.',
+    inputSchema: {
+      type: 'object',
+      properties: { name: { enum: EXAMPLE_NAMES } },
+      required: ['name'],
+      additionalProperties: false
+    },
+    roles: ['scene-builder'],
+    statuses: ['building'],
+    handler: async (input) => {
+      const name = String(input.name);
+      const text = SCENE_EXAMPLES[name];
+      if (!text) throw new ToolError(`name: must be one of ${EXAMPLE_NAMES.join(', ')}`);
+      return `Example "${name}". Keep its structure, replace the labels, data and positions with the product's own.\n\n${text}`;
+    }
   };
 }
 

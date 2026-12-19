@@ -90,7 +90,7 @@ Independent of SQ except T2.6.
 - [ ] **T3.5 `few-changes` check.** In L1 (SQ `l1.ts`): frame signatures from the probe, finding message names the helper whose `data-dc-*` mark never showed. `checkFrames` samples 6 frames for faux scenes (or 4 per S3), the critic still gets 3.
   Tests (fixtures of probe JSON): 5 changes pass, 2 fail, message names the missing helper. (R6.3, R6.4)
   Done when: tests pass.
-- [ ] **T3.6 Three reference scenes and `get_example`.** `skills/scene-builder/examples/faux-table.tsx`, `faux-form.tsx`, `faux-dashboard.tsx` (each under 120 lines, using the helpers). New builder tool `get_example { name }` returning one file. The faux task text says to call it first. Remove `faux.tsx` from the prompt (SQ T1.3) so the 20 KB test still holds.
+- [x] **T3.6 Three reference scenes and `get_example`.** `skills/scene-builder/examples/faux-table.tsx`, `faux-form.tsx`, `faux-dashboard.tsx` (each under 120 lines, using the helpers). New builder tool `get_example { name }` returning one file. The faux task text says to call it first. Remove `faux.tsx` from the prompt (SQ T1.3) so the 20 KB test still holds.
   Tests: all type-check (runtime-gated); line count; the tool returns the right file and rejects other names; prompt size test passes. (R6.6)
   Done when: tests pass.
 - [ ] **T3.7 Spec-path defaults.** In SQ `SpecScene` and `timeline.ts`: skeleton for 0.5 s then `Stagger` rows, typed field values with `Caret`, press on click, `ToastIn`. Allow `rows: { sample, count }` in the spec schema.
@@ -158,3 +158,11 @@ Independent of SQ except T2.6.
   Done when: all pass, the VSIX has no `pngjs`-sized surprises and no new runtime files outside `remotion/`. (R9.5)
 - [ ] **T7.4 Handover. CHECKPOINT.** A short list for you to try with real models: press Review with AI on a built scene with and without a vision critic, turn `autoLoop` on once, build one record, one faux and one card scene. Lists what is not done.
   Done when: you have the list. Real-model checks stay with you.
+
+## M8. Do not create `.director-cut` unless the user starts Director's Cut (user request, queued 2026-12-19)
+
+- [ ] **T8.1 Find what creates `.director-cut`.** List every place in `src/` that creates or writes the project folder `.director-cut` (the runtime folder, the job folders, locks, logs, the setup check, the tree view, the status bar, activation). Write the list into `docs/DIRECTOR-CUT-FOLDER.md` with the file and line of each.
+  Done when: the list is committed and says, for each place, whether it can run before the user does anything in Director's Cut.
+- [ ] **T8.2 Create it only on a user action.** Opening a project, activating the extension, showing the tree or status bar, and running the setup check must only read. The folder is created when the user starts something from the main page: New video, Start, Install runtime, or opening an existing job that needs it. A project with no `.director-cut` folder stays without one.
+  Tests: activate the extension and run the tree, status bar and setup check against an empty temp project: no `.director-cut` exists afterwards. The first user action creates it. A read of a missing folder shows the empty state, not an error.
+  Done when: tests pass and `npm run test:int` shows no `.director-cut` folder in a fresh project after activation.

@@ -13,7 +13,7 @@ const extension = {
   format: 'cjs',
   target: 'node20',
   external: ['vscode'],
-  loader: { '.md': 'text' },
+  loader: { '.md': 'text', '.txt': 'text' },
   sourcemap: !production,
   minify: production,
   logLevel: 'info'

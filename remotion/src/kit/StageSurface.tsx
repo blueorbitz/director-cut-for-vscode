@@ -36,7 +36,7 @@ export const StageSurface: React.FC<StageSurfaceProps> = ({
       data-palette={palette}
       data-fidelity={fidelity}
       data-layout="wide"
-      style={{ width, height, position: "relative", overflow: "hidden", ...(accent ? ({ "--ss-accent": accent } as React.CSSProperties) : {}), ...style }}
+      style={{ width, height, position: "relative", overflow: "hidden", background: "var(--ss-canvas)", ...(accent ? ({ "--ss-accent": accent } as React.CSSProperties) : {}), ...style }}
     >
       {children}
     </div>

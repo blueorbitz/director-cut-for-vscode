@@ -23,6 +23,7 @@ Use these props and no others. A prop that is not listed is a type error. Option
 - type Cue = { start: number; end: number; text: string }
 - type CursorKey = { t: number; x: number; y: number; click?: boolean }
 - <CursorTrail> props: { events?: ClipEvent[]; color?: string }
+- const DATASETS: { packages: SampleSet; repos: SampleSet; projects: SampleSet; tickets: SampleSet; invoices: SampleSet; deployments: SampleSet; users: SampleSet; events: SampleSet; }
 - const DEFAULT_PADDING: 0.6
 - const DEFAULT_SILENT_SECONDS: 4
 - durationFromAudio(audioSeconds: number, fps: number, padding: number, plannedSeconds: number)
@@ -49,17 +50,30 @@ Use these props and no others. A prop that is not listed is a type error. Option
 - const SAMPLE_ROWS: { id: string; label: string; status: string; amount: string; }[]
 - const SAMPLE_URL: 'app.example.com'
 - const SAMPLE_USERS: { name: string; email: string; role: string; }[]
+- sampleColumns(kind: 'packages' | 'repos' | 'projects' | 'tickets' | 'invoices' | 'deployments' | 'users' | 'events')
+- type SampleKind = 'packages' | 'repos' | 'projects' | 'tickets' | 'invoices' | 'deployments' | 'users' | 'events'
+- sampleRows(kind: 'packages' | 'repos' | 'projects' | 'tickets' | 'invoices' | 'deployments' | 'users' | 'events', count: number, offset: number)
+- type SampleSet = { columns: string[]; rows: string[][] }
 - <SceneFrame> props: { scene: SceneProps; children: ReactNode; captions?: boolean }
 - type SceneProps = { id: string; title: string; brand: Brand; fps: number; width: number; height: number; audioSeconds: number; padding: number; durationInFrames: number; audio: string; cues: Cue[]; clip?: string; maskRegions?: MaskRegion[]; events?: ClipEvent[]; data?: { [x: string]: unknown; } }
+- <Skeleton> props: { rows?: number; rowHeight?: number; gap?: number; width?: string | number; color?: string }
 - <StageSurface> props: { accent?: string; theme?: 'light' | 'dark' | 'blueprint' | 'glass'; palette?: 'accent' | 'mono'; fidelity?: 'minimal' | 'standard' | 'realistic'; width: string | number; height: string | number; style?: CSSProperties; children: ReactNode }
 - type StageSurfaceProps = { accent?: string; theme?: 'light' | 'dark' | 'blueprint' | 'glass'; palette?: 'accent' | 'mono'; fidelity?: 'minimal' | 'standard' | 'realistic'; width: string | number; height: string | number; style?: CSSProperties; children: ReactNode }
+- <Stagger> props: { from?: number; gap?: number; children: ReactNode }
 - <StatCard> props: { value: string; label: string; delta?: string; note?: string }
 - type StatCardProps = { value: string; label: string; delta?: string; note?: string }
 - <StepBadge> props: { n: number; color?: string }
 - type Target = { toString: (() => string) | (() => string) | (() => string); concat: ((...strings: string[]) => string) | { (...items: ConcatArray<number>[]): number[]; (...items: (number | ConcatArray<number>)[]): number[]; } | { (...items: ConcatArray<number>[]): number[]; (...items: (number | ConcatArray<number>)[]): number[]; }; indexOf: ((searchString: string, position?: number | undefined) => number) | ((searchElement: number, fromIndex?: number | undefined) => number) | ((searchElement: number, fromIndex?: number | undefined) => number); lastIndexOf: ((searchString: string, position?: number | undefined) => number) | ((searchElement: number, fromIndex?: number | undefined) => number) | ((searchElement: number, fromIndex?: number | undefined) => number); slice: ((start?: number | undefined, end?: number | undefined) => string) | ((start?: number | undefined, end?: number | undefined) => number[]) | ((start?: number | undefined, end?: number | undefined) => number[]); length: number; valueOf: (() => string) | (() => Object); includes: ((searchString: string, position?: number | undefined) => boolean) | ((searchElement: number, fromIndex?: number | undefined) => boolean) | ((searchElement: nu ...
+- <TextCaret> props: { typingUntil?: number; height?: string; color?: string }
 - <TitleCard> props: { title: string; subtitle?: string; eyebrow?: string }
 - type TitleCardProps = { title: string; subtitle?: string; eyebrow?: string }
+- <ToastIn> props: { from: number; to: number; children: ReactNode; style?: CSSProperties }
+- typingEnd(startSec: number, cps: number, length: number)
 - useCardMotion()
+- useHover(path: readonly PathKey[], rect: { x: number; y: number; width: number; height: number; })
+- useLoaded(atSec: number, dur: number)
+- usePress(clickSec: number)
+- useTyped(text: string, startSec: number, cps: number)
 - windowOpacity(t: number, from: number, to: number, fade: number)
 - <Zoom> props: { focus: [number, number]; scale?: number; from: number; to: number; children: ReactNode }
 

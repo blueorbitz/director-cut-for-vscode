@@ -75,7 +75,7 @@ describe('tool surface', () => {
     expect(names('chat')).toEqual(['get_job', 'list_artifacts', 'queue_edit']);
     expect(names('capture')).toEqual(['capture_scene', 'get_job', 'list_artifacts', 'read_file', 'request_confirmation']);
     expect(names('voiceover')).toEqual(['get_job', 'list_artifacts', 'read_file', 'synthesize_scene']);
-    expect(names('scene-builder')).toEqual(['get_job', 'list_artifacts', 'list_files', 'read_file', 'write_scene']);
+    expect(names('scene-builder')).toEqual(['get_example', 'get_job', 'list_artifacts', 'list_files', 'read_file', 'write_scene']);
   });
 });
 

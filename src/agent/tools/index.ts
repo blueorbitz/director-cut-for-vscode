@@ -3,7 +3,7 @@ import { analyzeProjectTool } from './analyzeProject';
 import type { ToolEnv } from './env';
 import { exploreUrlTool, requestConfirmationTool } from './exploreUrl';
 import { getJobTool, listArtifactsTool, listFilesTool, readFileTool } from './readTools';
-import { captureSceneTool, synthesizeSceneTool, writeSceneTool } from './sceneTools';
+import { captureSceneTool, getExampleTool, synthesizeSceneTool, writeSceneTool } from './sceneTools';
 import { editStoryboardTool, queueEditTool, saveStoryboardTool } from './storyboardTools';
 import type { ToolRegistry } from '../toolRegistry';
 
@@ -21,6 +21,7 @@ export function registerAllTools(registry: ToolRegistry, env: ToolEnv): void {
     queueEditTool,
     captureSceneTool,
     synthesizeSceneTool,
+    getExampleTool,
     writeSceneTool
   ]) {
     registry.register(make(env));

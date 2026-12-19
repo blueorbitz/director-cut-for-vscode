@@ -60,6 +60,6 @@ describe('style rules in write_scene (scene-polish R8.5)', () => {
     const id = await jobBuilding(t.h, fauxScenes(3));
     t.orch.start(id);
     await t.orch.whenIdle();
-    expect(toolResults(t.h).join('\n')).not.toContain('style rule');
+    expect(toolResults(t.h).join('\n')).not.toContain('[need-layout]');
   });
 });

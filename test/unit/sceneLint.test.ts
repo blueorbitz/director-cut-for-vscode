@@ -58,7 +58,7 @@ describe('card rules (R8.5)', () => {
   });
 
   it('other kinds are not affected by the card rules', () => {
-    expect(rules(`<Card title="x" brand={b} />`, 'faux')).toEqual([]);
+    expect(rules(`<Card title="x" brand={b} />`, 'faux')).not.toContain('no-plain-card');
     expect(rules(`<Card title="x" brand={b} />`, 'record')).not.toContain('no-plain-card');
   });
 });
@@ -126,5 +126,72 @@ describe('record rules (R7.5)', () => {
 
   it('card and faux rules do not apply to record scenes', () => {
     expect(rules(GOOD_RECORD + '\n<Card title="x" />', kind)).toEqual([]);
+  });
+});
+
+const GOOD_FAUX = `import React from "react";
+import { SceneFrame, StageSurface, FauxCursor, Skeleton, Stagger, TextCaret, ToastIn, sampleRows, useLoaded, useTyped, usePress, type SceneProps } from "@dc/kit";
+export default function Scene(props: SceneProps) {
+  const { loading } = useLoaded(1);
+  const typed = useTyped("billing", 2);
+  const press = usePress(3);
+  const rows = sampleRows("projects", 4);
+  return (
+    <SceneFrame scene={props}>
+      <StageSurface accent={props.brand.color} width={1920} height={1080}>
+        <div>{typed}<TextCaret /></div>
+        {loading ? <Skeleton rows={4} /> : <Stagger from={1}>{rows.map((r) => <div key={r[0]} style={{ transform: "scale(" + (1 - press * 0.04) + ")" }}>{r[0]}</div>)}</Stagger>}
+        <FauxCursor path={[{ t: 0, x: 10, y: 10 }]} />
+      </StageSurface>
+      <ToastIn from={4} to={6}>Saved</ToastIn>
+    </SceneFrame>
+  );
+}`;
+
+describe('faux rules (R6.2, R6.3)', () => {
+  const kind = 'faux';
+  it('passes a screen with live details, real data and changes over time', () => {
+    expect(rules(GOOD_FAUX, kind)).toEqual([]);
+  });
+
+  it('placeholder-data: lorem, foo and Item 1 fail; real names pass; identifiers are not text', () => {
+    for (const bad of ['Lorem ipsum dolor', 'foo', 'Item 3', 'John Doe', 'Sample text here']) {
+      const hit = lintScene(GOOD_FAUX.replace('Saved', bad), { kind }).find((h) => h.rule === 'placeholder-data');
+      expect(hit, bad).toBeTruthy();
+      expect(hit?.message).toContain('sampleRows');
+    }
+    expect(rules(GOOD_FAUX.replace('Saved', 'Deploy started'), kind)).not.toContain('placeholder-data');
+    expect(rules(GOOD_FAUX + '\nconst bar = 1; const foo = bar;', kind)).not.toContain('placeholder-data');
+    expect(rules(GOOD_FAUX.replace('"billing"', '"Item 7"'), kind)).toContain('placeholder-data');
+  });
+
+  it('live-details: fewer than three families fails and names the ones left out; an unused import does not count', () => {
+    const two = `import { SceneFrame, Skeleton, TextCaret, Stagger, ToastIn, usePress, useLoaded, useTyped } from "@dc/kit";
+export default function Scene(props) {
+  const { loading } = useLoaded(1);
+  const typed = useTyped("billing", 2);
+  return <SceneFrame scene={props}>{loading ? <Skeleton rows={3} /> : typed}<TextCaret /></SceneFrame>;
+}`;
+    const hit = lintScene(two, { kind }).find((h) => h.rule === 'live-details');
+    expect(hit?.message).toContain('uses 2');
+    expect(hit?.message).toContain('a toast (ToastIn)');
+    expect(hit?.message).toContain('press or hover');
+    expect(hit?.message).toContain('rows entering (Stagger)');
+    expect(rules(two.replace('<TextCaret />', '<Stagger>{typed}</Stagger>'), kind)).not.toContain('live-details');
+    expect(rules(GOOD_FAUX, kind)).not.toContain('live-details');
+  });
+  it('few-states: fewer than three changes fails; interpolate and time comparisons count', () => {
+    const still = `import { SceneFrame, StageSurface } from "@dc/kit";\nexport default (p) => <SceneFrame scene={p}><StageSurface width={1} height={1}><div>Projects</div></StageSurface></SceneFrame>;`;
+    const hit = lintScene(still, { kind }).find((h) => h.rule === 'few-states');
+    expect(hit?.message).toContain('Only 0 things change');
+    const withInterp = still + `\nconst a = interpolate(frame, [0, 10], [0, 1]); const b = interpolate(frame, [10, 20], [0, 1]);`;
+    expect(lintScene(withInterp, { kind }).find((h) => h.rule === 'few-states')?.message).toContain('Only 2 things change');
+    expect(rules(withInterp + `\nconst c = frame > 45;`, kind)).not.toContain('few-states');
+    expect(rules(withInterp + `\nconst c = 1.5 < t;`, kind)).not.toContain('few-states');
+  });
+
+  it('card and record rules do not apply to faux scenes', () => {
+    const r = rules(GOOD_FAUX, kind);
+    for (const rule of ['no-plain-card', 'need-layout', 'need-camera', 'mask-removed']) expect(r).not.toContain(rule);
   });
 });

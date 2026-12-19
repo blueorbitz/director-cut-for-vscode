@@ -81,10 +81,10 @@ Independent of SQ except T2.6.
 - [x] **T3.2 Hover helper.** S2 result: `FauxCursor` does not read the DOM, so hover is a pure `useHover(path, rect)` in `kit/live/` that returns an eased 0 to 1 while the cursor is inside the rect.
   Tests: 0 before the cursor arrives, ramps to 1 inside, back to 0 after it leaves, rect given in pixels.
   Done when: tests pass.
-- [ ] **T3.3 Sample data.** `DATASETS` (8 kinds, at least 14 rows each, mixed lengths, statuses, dates) and `sampleRows(kind, count, offset)` in `kit/sampleData.ts`.
+- [x] **T3.3 Sample data.** `DATASETS` (8 kinds, at least 14 rows each, mixed lengths, statuses, dates) and `sampleRows(kind, count, offset)` in `kit/sampleData.ts`.
   Tests: deterministic output; every row has all columns; no value matches the placeholder deny list; no name that looks like a real person (names come from a fixed fake list). (R6.2)
   Done when: tests pass.
-- [ ] **T3.4 Faux lint rules.** `placeholder-data`, `live-details`, `few-states` in `sceneLint.ts`.
+- [x] **T3.4 Faux lint rules.** `placeholder-data`, `live-details`, `few-states` in `sceneLint.ts`.
   Tests: pass and fail sample per rule; the examples of T3.6 pass all. (R6.2, R6.3)
   Done when: tests pass.
 - [ ] **T3.5 `few-changes` check.** In L1 (SQ `l1.ts`): frame signatures from the probe, finding message names the helper whose `data-dc-*` mark never showed. `checkFrames` samples 6 frames for faux scenes (or 4 per S3), the critic still gets 3.

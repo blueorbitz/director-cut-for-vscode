@@ -16,7 +16,7 @@ const ALL: Record<ViewToHost['t'], true> = {
   feedback: true, rebuild: true, editNarration: true, selectVersion: true, compareVersions: true, openSceneFile: true, openPreviewLarge: true,
   pause: true, resume: true, cancel: true, finalCut: true, openOutput: true, revealOutput: true, copyOutput: true,
   chatSend: true, chatStop: true, pickModel: true, signIn: true, allowUrl: true, denyUrl: true, refresh: true,
-  openStoryboardJson: true
+  openStoryboardJson: true, reviewScene: true, cancelReview: true, reviewApplied: true, openCriticLog: true, copyCriticPrompt: true, pickCriticModel: true
 };
 
 const seen = new Set<string>();
@@ -342,6 +342,127 @@ describe('build all', () => {
     m.api.clear();
     await m.click('Build all scenes without stopping');
     expect(checked(m)).toEqual([{ t: 'buildAll' }]);
+  });
+});
+
+/** The job with a patch on scene s3 and on the critic view. */
+function withReview(job: JobView, patch: Partial<NonNullable<JobView['storyboard']>['scenes'][number]>, critic?: Partial<NonNullable<JobView['critic']>>): JobView {
+  const sb = job.storyboard!;
+  return {
+    ...job,
+    storyboard: { ...sb, scenes: sb.scenes.map((s) => (s.id === 's3' ? { ...s, ...patch } : s)) },
+    critic: { enabled: true, autoLoop: false, calls: 0, maxCalls: 6, builder: { name: 'Builder', vision: 'unknown' }, critic: { name: 'Eyes', vision: 'vision', source: 'settings' }, ...critic }
+  };
+}
+
+describe('Review with AI (scene-polish R1, R3, R11)', () => {
+  const base = FIXTURES['scene-ready'].job;
+  const ready = (n = 1, over = {}) => ({ state: 'ready' as const, n, score: 6, summary: 'Close, but the text is small.', mode: 'vision' as const, draft: '- Title (h1): small. Change 18px to 40px bold. (fontSize)', ...over });
+
+  it('posts reviewScene, shows Reviewing with Stop while it runs, and posts cancelReview', async () => {
+    const job = withReview(base, {});
+    const m = await open(job);
+    m.api.clear();
+    await m.click('Review with AI');
+    await m.host({ t: 'state', job: withReview(base, { review: { state: 'running' } }) });
+    expect(m.hasButton('Reviewing...')).toBe(true);
+    expect(m.hasButton('Review with AI')).toBe(false);
+    await m.click('Stop');
+    expect(checked(m)).toEqual([{ t: 'reviewScene', sceneId: 's3' }, { t: 'cancelReview', sceneId: 's3' }]);
+  });
+
+  it('puts the draft in an empty box, focuses it, tells the host, and never sends it to the builder', async () => {
+    const m = await open(withReview(base, {}));
+    m.api.clear();
+    await m.host({ t: 'state', job: withReview(base, { review: ready(1), criticLogs: [1] }) });
+    expect(m.field('Feedback for this scene').value).toBe('- Title (h1): small. Change 18px to 40px bold. (fontSize)');
+    expect(m.container.textContent).toContain('Score 6 of 10.');
+    expect(m.container.textContent).toContain('Close, but the text is small.');
+    expect(checked(m)).toEqual([{ t: 'reviewApplied', sceneId: 's3', n: 1 }]);
+    // the host forgets the draft; the box keeps it, and the same review number never fills it again
+    m.api.clear();
+    await m.host({ t: 'state', job: withReview(base, { criticLogs: [1] }) });
+    await m.type('Feedback for this scene', '');
+    await m.host({ t: 'state', job: withReview(base, { review: ready(1), criticLogs: [1] }) });
+    expect(m.field('Feedback for this scene').value).toBe('');
+    expect(checked(m)).toEqual([]);
+  });
+
+  const DRAFT = '- Title (h1): small. Change 18px to 40px bold. (fontSize)';
+  it.each([
+    ['Replace', DRAFT],
+    ['Add to end', `Mine\n${DRAFT}`],
+    ['Discard', 'Mine']
+  ])('with text in the box it writes nothing until the user chooses: %s', async (choice, expected) => {
+    const m = await open(withReview(base, {}));
+    await m.type('Feedback for this scene', 'Mine');
+    m.api.clear();
+    await m.host({ t: 'state', job: withReview(base, { review: ready(2) }) });
+    expect(m.field('Feedback for this scene').value).toBe('Mine');
+    expect(checked(m)).toEqual([]);
+    expect(m.button('Review with AI').getAttribute('aria-disabled')).toBe('true');
+    await m.click(choice);
+    expect(m.field('Feedback for this scene').value).toBe(expected);
+    expect(checked(m)).toEqual([{ t: 'reviewApplied', sceneId: 's3', n: 2 }]);
+    expect(m.hasButton('Replace')).toBe(false);
+  });
+  it('a failed review shows the reason and leaves the box as it was', async () => {
+    const m = await open(withReview(base, {}));
+    await m.type('Feedback for this scene', 'Mine');
+    m.api.clear();
+    await m.host({ t: 'state', job: withReview(base, { review: { state: 'failed', error: 'Job limit of 6 reviews reached.' } }) });
+    expect(m.container.textContent).toContain('The review did not run.');
+    expect(m.container.textContent).toContain('Job limit of 6 reviews reached.');
+    expect(m.field('Feedback for this scene').value).toBe('Mine');
+    expect(checked(m)).toEqual([]);
+  });
+
+  it('text-only mode says the critic did not see the picture and shows no score', async () => {
+    const m = await open(withReview(base, {}));
+    await m.host({ t: 'state', job: withReview(base, { review: ready(1, { mode: 'text', score: null, notes: ['The critic is marked "no vision": it read the layout checks and the code, not the picture.'] }) }) });
+    expect(m.container.textContent).toContain('The critic did not see the picture.');
+    expect(m.container.textContent).not.toContain('Score');
+    expect(m.container.textContent).toContain('marked "no vision"');
+  });
+
+  it('opens a critic log and copies the prompt from the links', async () => {
+    const m = await open(withReview(base, { criticLogs: [1, 2] }));
+    await m.host({ t: 'state', job: withReview(base, { review: ready(2), criticLogs: [1, 2] }) });
+    m.api.clear();
+    await m.click('Critic log (critic-1.json)');
+    await m.click('Critic log (critic-2.json)');
+    await m.click('Copy critic prompt');
+    expect(checked(m)).toEqual([
+      { t: 'openCriticLog', sceneId: 's3', n: 1 },
+      { t: 'openCriticLog', sceneId: 's3', n: 2 },
+      { t: 'copyCriticPrompt', sceneId: 's3', n: 2 }
+    ]);
+  });
+
+  it('the critic chip opens the picker; with no critic it says so once and offers the pick', async () => {
+    const withCritic = await open(withReview(base, {}));
+    withCritic.api.clear();
+    await withCritic.click('Critic: Eyes (vision)');
+    expect(checked(withCritic)).toEqual([{ t: 'pickCriticModel' }]);
+    expect(withCritic.container.textContent).toContain('Builder: Builder (vision unknown)');
+    expect(withCritic.container.textContent).toContain('0 of 6 reviews used');
+    const none = await open({ ...withReview(base, {}), critic: { enabled: true, autoLoop: false, calls: 0, maxCalls: 6, builder: { name: 'Builder', vision: 'none' } } });
+    expect(none.container.textContent).toContain('No critic is set.');
+    none.api.clear();
+    await none.click('Pick a critic model');
+    expect(checked(none)).toEqual([{ t: 'pickCriticModel' }]);
+  });
+
+  it('is disabled with the reason when there is no version, the critic is off, or the job limit is reached', async () => {
+    const noVersion = await open(withReview(base, { version: 0, versions: [], status: 'pending', previewUri: undefined, stillUri: undefined }), { scene: 's3' });
+    expect(noVersion.button('Review with AI').getAttribute('title')).toBe('Build the scene first');
+    const off = await open(withReview(base, {}, { enabled: false }), { scene: 's3' });
+    expect(off.button('Review with AI').getAttribute('title')).toBe('The critic is turned off in the settings');
+    const full = await open(withReview(base, {}, { calls: 6, maxCalls: 6 }), { scene: 's3' });
+    expect(full.button('Review with AI').getAttribute('title')).toContain('Job limit of 6 reviews reached');
+    full.api.clear();
+    await full.click('Review with AI');
+    expect(checked(full)).toEqual([]);
   });
 });
 

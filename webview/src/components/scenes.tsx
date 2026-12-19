@@ -3,6 +3,7 @@ import { useState } from 'react';
 import type { SceneStatus } from '../../../src/core/schemas';
 import type { JobView, SceneView, ViewToHost } from '../../../src/shared/protocol';
 import { Btn, Chip, Icon, Progress } from './common';
+import { FeedbackField } from './review';
 import type { ChipTone } from './common';
 
 type Post = (m: ViewToHost) => void;
@@ -142,7 +143,6 @@ export function ScenesView({ job, selected, onSelect, post }: ScenesViewProps) {
 
 function SceneDetail({ scene, index, job, post }: { scene: SceneView; index: number; job: JobView; post: Post }) {
   const st = SCENE_STATUS[scene.status];
-  const [feedback, setFeedback] = useState('');
   const [narration, setNarration] = useState(scene.narration);
   const versions = [...scene.versions].sort((a, b) => b - a);
   // The host sends the URIs of the selected version (selectedVersion), or of the latest one.
@@ -267,25 +267,7 @@ function SceneDetail({ scene, index, job, post }: { scene: SceneView; index: num
         </Btn>
       </div>
 
-      <div className="field">
-        <label htmlFor={`fb-${scene.id}`}>Feedback for this scene</label>
-        <textarea id={`fb-${scene.id}`} rows={2} placeholder="For example: slow the cursor down and zoom into the card form" value={feedback} onChange={(e) => setFeedback(e.target.value)} />
-        <div className="actions">
-          <Btn
-            variant="secondary"
-            icon="comment"
-            disabled={!feedback.trim() || locked}
-            title={!feedback.trim() ? 'Write some feedback first' : undefined}
-            onClick={() => {
-              post({ t: 'feedback', sceneId: scene.id, text: feedback.trim() });
-              setFeedback('');
-            }}
-          >
-            Send feedback
-          </Btn>
-          <span className="hint">Only this scene is rebuilt. The old version is kept.</span>
-        </div>
-      </div>
+      <FeedbackField scene={scene} job={job} post={post} locked={locked} />
 
       <div className="field">
         <label htmlFor={`nar-${scene.id}`}>Narration (edit to redo the voice and captions)</label>

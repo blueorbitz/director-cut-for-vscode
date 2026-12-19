@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import type { JobEventKind, JobServiceApi, JobSummary } from '../app/jobServiceApi';
 
 /** Event kinds that cannot change a job's row in the tree or the status bar text. */
-const LIST_NEUTRAL: ReadonlySet<JobEventKind> = new Set<JobEventKind>(['progress', 'chat', 'typeIssues', 'warning', 'aiChange', 'needUrlConfirm']);
+const LIST_NEUTRAL: ReadonlySet<JobEventKind> = new Set<JobEventKind>(['progress', 'chat', 'typeIssues', 'warning', 'aiChange', 'needUrlConfirm', 'review']);
 
 export function affectsJobList(kind: JobEventKind): boolean {
   return !LIST_NEUTRAL.has(kind);

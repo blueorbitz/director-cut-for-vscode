@@ -900,3 +900,55 @@ input[type='checkbox'] {
   outline: 1px solid var(--vscode-focusBorder);
   outline-offset: 2px;
 }
+
+/* Review with AI (scene-polish R1, R3) */
+.critic-chips {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.review-box {
+  border-left: 3px solid var(--vscode-focusBorder);
+  background: var(--vscode-editorWidget-background);
+  padding: 6px 12px;
+  margin-bottom: 8px;
+  border-radius: 2px;
+}
+.review-box.review-note {
+  border-left-color: var(--vscode-editorWarning-foreground);
+}
+.review-box.review-error {
+  border-left-color: var(--vscode-inputValidation-errorBorder);
+}
+.review-line {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.review-links {
+  display: flex;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 4px;
+}
+button.link {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  cursor: pointer;
+  color: var(--vscode-textLink-foreground);
+  text-decoration: underline;
+}
+.review-choice {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+  padding: 6px 10px;
+  border: 1px solid var(--vscode-panel-border);
+  border-radius: 2px;
+}

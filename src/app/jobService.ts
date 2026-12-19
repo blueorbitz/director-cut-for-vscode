@@ -12,7 +12,8 @@ import type { TypeIssue } from '../core/ports';
 import { FAILED_DIR, TYPECHECK_FILE, type LastTypecheck, type TypecheckRecord } from './sceneBuild';
 import { DRAFT_TITLE, parseBrief, parseScenes, type Brief, type Scene } from '../core/schemas';
 import type { SignInHandle } from '../core/ports';
-import type { ChatEntryView, JobView } from '../shared/protocol';
+import type { ChatEntryView, CriticView, JobView, ReviewView } from '../shared/protocol';
+import { criticPickKey, ReviewError, ReviewService } from './sceneReview';
 import { createAppContext, describeModelError, runRole, trustedRunUrls, type AppContext, type ServiceOptions } from './appContext';
 import { AI_CHANGE_FILE } from '../agent/tools/storyboardTools';
 import type { SaveStoryboardResult } from '../core/jobStore';
@@ -32,6 +33,8 @@ export interface JobService extends JobServiceApi {
   syncStoryboardFile(id: string): Promise<StoryboardSyncResult>;
   /** Resolves when no run, first storyboard, AI edit or chat turn is working (for one job, or all). */
   whenIdle(id?: string): Promise<void>;
+  /** Resolves when no Review with AI is running for the scene (for tests and a clean shutdown). */
+  whenReviewDone(id: string, sceneId: string): Promise<void>;
 }
 
 interface Work {
@@ -83,6 +86,9 @@ class JobServiceImpl implements JobService {
   private readonly signIns = new Map<string, SignInHandle>();
   /** Scene versions the user picked to look at: job id -> scene id -> version. */
   private readonly selected = new Map<string, Map<string, number>>();
+  private readonly reviewer: ReviewService;
+  private readonly reviewViews = new Map<string, Map<string, ReviewView>>();
+  private readonly reviewRuns = new Map<string, Promise<void>>();
   private readonly unsubscribe: () => void;
 
   constructor(
@@ -91,6 +97,7 @@ class JobServiceImpl implements JobService {
   ) {
     this.ctx = createAppContext(deps, options);
     this.orch = new Orchestrator(this.ctx);
+    this.reviewer = new ReviewService(this.ctx);
     this.unsubscribe = deps.store.onDidChange((e) => this.ctx.emit(e.jobId, e.kind === 'created' ? 'created' : e.kind === 'removed' ? 'removed' : e.kind === 'storyboard' ? 'storyboard' : e.kind === 'scene' ? 'scene' : 'state'));
   }
 
@@ -131,7 +138,8 @@ class JobServiceImpl implements JobService {
 
   async getJobView(id: string, uris: UriMapper): Promise<JobView> {
     const selected = this.selected.get(id);
-    return buildJobView(this.ctx, id, uris, { serviceBusy: this.understanding.has(id), orch: this.orch.runView(id), ...(selected ? { selected } : {}) });
+    const reviews = this.reviewViews.get(id);
+    return buildJobView(this.ctx, id, uris, { serviceBusy: this.understanding.has(id), orch: this.orch.runView(id), ...(selected ? { selected } : {}), ...(reviews ? { reviews } : {}), critic: await this.criticView(id) });
   }
 
   async selectSceneVersion(id: string, sceneId: string, version: number): Promise<void> {
@@ -521,6 +529,81 @@ class JobServiceImpl implements JobService {
 
   async rebuild(id: string, sceneId: string): Promise<void> {
     await this.queueScene(id, 'rebuild', sceneId, '');
+  }
+
+  // ------------------------------------------------------------------ Review with AI (scene-polish R1)
+
+  private reviewKey(id: string, sceneId: string): string {
+    return `${id}/${sceneId}`;
+  }
+
+  private setReview(id: string, sceneId: string, view: ReviewView | undefined): void {
+    const map = this.reviewViews.get(id) ?? new Map<string, ReviewView>();
+    if (view) map.set(sceneId, view);
+    else map.delete(sceneId);
+    if (map.size) this.reviewViews.set(id, map);
+    else this.reviewViews.delete(id);
+    this.ctx.bus.emit({ jobId: id, kind: 'review', sceneId });
+  }
+
+  /** Starts one critic round and returns at once. The result arrives as the scene's `review` in getJobView. */
+  async reviewScene(id: string, sceneId: string): Promise<void> {
+    const key = this.reviewKey(id, sceneId);
+    if (this.reviewRuns.has(key)) return;
+    await this.store.get(id); // a job that does not exist is an error here, not a silent no-op
+    this.setReview(id, sceneId, { state: 'running' });
+    const run = (async (): Promise<void> => {
+      try {
+        const r = await this.reviewer.run(id, sceneId);
+        this.setReview(id, sceneId, { state: 'ready', n: r.n, score: r.score, summary: r.summary, draft: r.draft, mode: r.mode, ...(r.notes.length ? { notes: r.notes } : {}) });
+      } catch (err) {
+        if (err instanceof ReviewError && err.kind === 'aborted') {
+          this.setReview(id, sceneId, undefined);
+          return;
+        }
+        const message = err instanceof ReviewError ? err.message : err instanceof Error ? err.message : String(err);
+        this.setReview(id, sceneId, { state: 'failed', error: this.ctx.redactor.redact(message).slice(0, 300) });
+      } finally {
+        this.reviewRuns.delete(key);
+      }
+    })();
+    this.reviewRuns.set(key, run);
+  }
+
+  /** For tests and shutdown: resolves when no review of the scene is running. */
+  async whenReviewDone(id: string, sceneId: string): Promise<void> {
+    await this.reviewRuns.get(this.reviewKey(id, sceneId));
+  }
+
+  async cancelReview(id: string, sceneId: string): Promise<void> {
+    this.reviewer.cancel(id, sceneId);
+    if (this.reviewViews.get(id)?.get(sceneId)?.state === 'running') this.setReview(id, sceneId, undefined);
+  }
+
+  async reviewApplied(id: string, sceneId: string, n: number): Promise<void> {
+    const v = this.reviewViews.get(id)?.get(sceneId);
+    if (v && v.state !== 'running' && (v.n === undefined || v.n === n)) this.setReview(id, sceneId, undefined);
+  }
+
+  async criticLog(id: string, sceneId: string, n: number): Promise<{ file: string; prompt: string }> {
+    const sc = (await this.store.get(id)).scenes[sceneId];
+    const version = this.selected.get(id)?.get(sceneId) ?? sc?.version ?? 0;
+    if (version < 1) throw new Error('This scene has no version yet.');
+    const file = path.join(this.store.sceneDir(id, sceneId, version), `critic-${Math.floor(n)}.json`);
+    const log = (await readJsonFile(file).catch(() => undefined)) as { system?: unknown } | undefined;
+    if (!log) throw new Error(`critic-${Math.floor(n)}.json does not exist for this version.`);
+    return { file, prompt: typeof log.system === 'string' ? log.system : '' };
+  }
+
+  async setCriticModel(id: string, model: { id: string; vendor: string } | undefined): Promise<void> {
+    await this.deps.storage.set(criticPickKey(id), model ? { id: model.id, vendor: model.vendor } : undefined);
+    this.ctx.bus.emit({ jobId: id, kind: 'review' });
+  }
+
+  private async criticView(id: string): Promise<CriticView> {
+    const s = this.ctx.settings();
+    const chips = await this.reviewer.chips(id).catch(() => ({}));
+    return { enabled: s.critic.enabled, autoLoop: s.critic.autoLoop, calls: (await this.reviewer.state(id)).calls, maxCalls: s.critic.maxCallsPerJob, ...chips };
   }
 
   async editNarration(id: string, sceneId: string, text: string): Promise<void> {

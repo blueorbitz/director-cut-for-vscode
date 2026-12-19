@@ -8,6 +8,36 @@ export type ModelSource = 'picked' | 'default' | 'none';
 export type StepName = 'brief' | 'storyboard' | 'scenes' | 'final';
 export type StepState = 'locked' | 'reached' | 'current';
 
+/** The state of Review with AI for one scene (scene-polish R1). The draft stays until the user answers it. */
+export interface ReviewView {
+  state: 'running' | 'ready' | 'failed';
+  /** the critic-<n>.json of this review */
+  n?: number;
+  /** 0 to 10, null when the critic did not see the picture */
+  score?: number | null;
+  summary?: string;
+  /** the text for the Feedback box: not applied until the user chooses (R1.3) */
+  draft?: string;
+  mode?: 'vision' | 'text';
+  /** vision unknown, vague fixes left out, ... */
+  notes?: string[];
+  /** why it failed, one line */
+  error?: string;
+}
+
+export type VisionView = 'vision' | 'none' | 'unknown';
+
+/** Who builds and who reviews, for the two chips of the scene view, and the call count of the job. */
+export interface CriticView {
+  enabled: boolean;
+  autoLoop: boolean;
+  calls: number;
+  maxCalls: number;
+  builder?: { name: string; vision: VisionView };
+  /** Missing when no critic is set and the builder cannot see: the scene view says so once. */
+  critic?: { name: string; vision: VisionView; source: 'job' | 'settings' | 'builder' };
+}
+
 export interface SceneView {
   id: string;
   title: string;
@@ -35,6 +65,10 @@ export interface SceneView {
    * audioUri then point to this version. Set through selectVersion.
    */
   selectedVersion?: number;
+  /** Review with AI: running, a draft waiting to be applied, or the reason it failed. */
+  review?: ReviewView;
+  /** The critic-<n>.json files of the version shown, as numbers. */
+  criticLogs?: number[];
 }
 
 export interface StoryboardMetaView {
@@ -106,6 +140,7 @@ export interface JobView {
   requestsPending: number;
   /** Ask AI requests for the storyboard that wait or run right now. */
   aiRequestsPending?: number;
+  critic?: CriticView;
   error?: string;
 }
 
@@ -153,6 +188,12 @@ export type ViewToHost =
   | { t: 'compareVersions'; sceneId: string; a: number; b: number }
   | { t: 'openSceneFile'; sceneId: string }
   | { t: 'openPreviewLarge'; sceneId: string }
+  | { t: 'reviewScene'; sceneId: string }
+  | { t: 'cancelReview'; sceneId: string }
+  | { t: 'reviewApplied'; sceneId: string; n: number }
+  | { t: 'openCriticLog'; sceneId: string; n: number }
+  | { t: 'copyCriticPrompt'; sceneId: string; n: number }
+  | { t: 'pickCriticModel' }
   | { t: 'pause' }
   | { t: 'resume' }
   | { t: 'cancel' }
@@ -195,7 +236,7 @@ function needInt(m: Record<string, unknown>, k: string): number {
 
 const SIMPLE: readonly string[] = [
   'ready', 'keepAiChange', 'undoAiChange', 'confirm', 'startBuilding', 'buildAll', 'runQueue', 'stopAi', 'pause', 'resume', 'cancel', 'finalCut', 'revealOutput',
-  'copyOutput', 'chatStop', 'pickModel', 'signIn', 'allowUrl', 'denyUrl', 'refresh', 'openStoryboardJson'
+  'copyOutput', 'chatStop', 'pickModel', 'pickCriticModel', 'signIn', 'allowUrl', 'denyUrl', 'refresh', 'openStoryboardJson'
 ];
 
 /**
@@ -236,7 +277,13 @@ export function parseViewMessage(raw: unknown): ViewToHost {
     case 'rebuild':
     case 'openSceneFile':
     case 'openPreviewLarge':
+    case 'reviewScene':
+    case 'cancelReview':
       return { t, sceneId: needStr(raw, 'sceneId', 40) } as ViewToHost;
+    case 'reviewApplied':
+    case 'openCriticLog':
+    case 'copyCriticPrompt':
+      return { t, sceneId: needStr(raw, 'sceneId', 40), n: needInt(raw, 'n') } as ViewToHost;
     case 'feedback':
     case 'editNarration':
       return { t, sceneId: needStr(raw, 'sceneId', 40), text: needStr(raw, 'text', 5000) } as ViewToHost;

@@ -24,6 +24,8 @@ export type JobEventKind =
   | 'error'
   /** A scene's type check ran. Read the result with getTypeIssues(jobId, sceneId). */
   | 'typeIssues'
+  /** Review with AI started, finished, failed or was answered for a scene (sceneId is set). The view reads it with getJobView. */
+  | 'review'
   /** Something degraded but the run goes on (for example a voice fell back to captions only). Shown as a toast. */
   | 'warning'
   | 'queued'
@@ -140,6 +142,20 @@ export interface JobServiceApi {
   feedback(id: string, sceneId: string, text: string): Promise<void>;
   rebuild(id: string, sceneId: string): Promise<void>;
   editNarration(id: string, sceneId: string, text: string): Promise<void>;
+  /**
+   * Review with AI: one critic round on the version of the scene that is built. Returns at once; the view's `review` for the
+   * scene is 'running', then 'ready' with the draft for the Feedback box, or 'failed' with the reason. Emits 'review'.
+   * Nothing is sent to the builder.
+   */
+  reviewScene(id: string, sceneId: string): Promise<void>;
+  /** Stops a running review. The call that already started is billed. */
+  cancelReview(id: string, sceneId: string): Promise<void>;
+  /** The user dealt with the draft (replaced, added or discarded it): the view forgets it. */
+  reviewApplied(id: string, sceneId: string, n: number): Promise<void>;
+  /** The critic-<n>.json of the shown version of a scene: its path, and the prompt the critic was given. */
+  criticLog(id: string, sceneId: string, n: number): Promise<{ file: string; prompt: string }>;
+  /** Saves the critic model the user picked for this job (undefined clears it). */
+  setCriticModel(id: string, model: { id: string; vendor: string } | undefined): Promise<void>;
   setStep(id: string, step: JobView['step']): Promise<void>;
   /**
    * Picks the version of a scene the panel shows (in memory, per job). getJobView then sets the scene's

@@ -7,8 +7,10 @@ import type { JobState, Scene, StepName, Storyboard } from '../core/schemas';
 import { diffScenes, estimate } from '../core/storyboardOps';
 import type {
   AiChangeView,
+  CriticView,
   JobView,
   OutputFileView,
+  ReviewView,
   RunView,
   SceneView,
   StepState
@@ -28,6 +30,10 @@ export interface ViewInputs {
   orch: OrchRunView;
   /** Versions the user picked to look at, by scene id (JobService.selectSceneVersion). */
   selected?: ReadonlyMap<string, number>;
+  /** Review with AI per scene: running, a draft waiting, or failed. */
+  reviews?: ReadonlyMap<string, ReviewView>;
+  /** Who builds, who reviews, and the call count of the job. */
+  critic?: CriticView;
 }
 
 async function listVersions(root: string): Promise<number[]> {
@@ -120,6 +126,16 @@ export async function buildJobView(ctx: AppContext, id: string, uris: UriMapper,
       if (audio) view.audioUri = audio;
     }
     if (inputs.orch.sceneId === sc.id && inputs.orch.live) view.active = true;
+    const review = inputs.reviews?.get(sc.id);
+    if (review) view.review = review;
+    if (shown > 0) {
+      const logs = (await fsp.readdir(store.sceneDir(id, sc.id, shown)).catch(() => [] as string[]))
+        .map((n) => /^critic-(\d+)\.json$/.exec(n)?.[1])
+        .filter((n): n is string => !!n)
+        .map(Number)
+        .sort((a, b) => a - b);
+      if (logs.length) view.criticLogs = logs;
+    }
     scenes.push(view);
   }
 
@@ -186,6 +202,7 @@ export async function buildJobView(ctx: AppContext, id: string, uris: UriMapper,
   }
   const ai = await pendingAiChange(ctx, state);
   if (ai) view.pendingAiChange = ai;
+  if (inputs.critic) view.critic = inputs.critic;
   if (state.error) view.error = state.error;
   return view;
 }

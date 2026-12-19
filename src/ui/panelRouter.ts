@@ -19,6 +19,12 @@ export interface PanelActions {
   compareVersions(jobId: string, sceneId: string, a: number, b: number): Promise<void>;
   openSceneFile(jobId: string, sceneId: string): Promise<void>;
   openPreviewLarge(jobId: string, sceneId: string): Promise<void>;
+  /** Opens critic-<n>.json of the shown version in the editor. */
+  openCriticLog(jobId: string, sceneId: string, n: number): Promise<void>;
+  /** Copies the prompt the critic was given (system text and checklist) to the clipboard. */
+  copyCriticPrompt(jobId: string, sceneId: string, n: number): Promise<void>;
+  /** Lets the user pick the critic model for this job. Models marked no vision are listed last and cannot be picked. */
+  pickCriticModel(jobId: string): Promise<void>;
   /**
    * True when the crew has a model: the picked one or the default. Otherwise asks the user now, while they are
    * looking, so a background run never waits on a model picker nobody sees.
@@ -63,13 +69,14 @@ export const TRUST_BY_MESSAGE: Readonly<Record<string, string>> = {
   rebuild: TRUST_FEATURES.build,
   feedback: TRUST_FEATURES.build,
   editNarration: TRUST_FEATURES.build,
+  reviewScene: TRUST_FEATURES.model,
   signIn: TRUST_FEATURES.signIn
 };
 
 /** Messages that start model work. */
 const NEEDS_MODEL: ReadonlySet<string> = new Set(['startUnderstanding', 'retry', 'askAi', 'confirm', 'startBuilding', 'buildAll', 'runQueue', 'feedback', 'rebuild', 'editNarration', 'chatSend', 'resume']);
 
-const SCENE_MESSAGES: readonly string[] = ['accept', 'unaccept', 'feedback', 'rebuild', 'editNarration', 'selectVersion', 'compareVersions', 'openSceneFile', 'openPreviewLarge'];
+const SCENE_MESSAGES: readonly string[] = ['accept', 'unaccept', 'feedback', 'rebuild', 'editNarration', 'selectVersion', 'compareVersions', 'openSceneFile', 'openPreviewLarge', 'reviewScene', 'cancelReview', 'reviewApplied', 'openCriticLog', 'copyCriticPrompt'];
 
 /**
  * Validates `raw` and routes it. Never throws: a bad message or a failed call is logged and reported to the user.
@@ -175,6 +182,19 @@ async function dispatch(ctx: RouterContext, msg: ViewToHost): Promise<void> {
       return actions.openSceneFile(jobId, msg.sceneId);
     case 'openPreviewLarge':
       return actions.openPreviewLarge(jobId, msg.sceneId);
+    case 'reviewScene':
+      return api.reviewScene(jobId, msg.sceneId);
+    case 'cancelReview':
+      return api.cancelReview(jobId, msg.sceneId);
+    case 'reviewApplied':
+      return api.reviewApplied(jobId, msg.sceneId, msg.n);
+    case 'openCriticLog':
+      return actions.openCriticLog(jobId, msg.sceneId, msg.n);
+    case 'copyCriticPrompt':
+      return actions.copyCriticPrompt(jobId, msg.sceneId, msg.n);
+    case 'pickCriticModel':
+      await actions.pickCriticModel(jobId);
+      return ctx.pushState();
     case 'pause':
       return api.pause(jobId);
     case 'resume':

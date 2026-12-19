@@ -116,19 +116,19 @@ Independent of SQ except T2.6.
 - [x] **T4.5 Task text for feedback.** In `buildSceneTask`: layout map section from `checks-<N>.txt` (or the "No layout map" fallback), the "change only what the feedback names" line, previous `spec.json` for the spec path.
   Tests: map included when present; fallback sentence otherwise; spec path uses `spec.json`. (R5.5, R5.6)
   Done when: tests pass.
-- [ ] **T4.6 Protocol and router.** Four messages and `SceneView.review` in `src/shared/protocol.ts`; parsing with limits; `panelRouter.ts` routes, `NEEDS_MODEL`, `TRUST_FEATURES.build`, `SCENE_MESSAGES`; `jobService.reviewScene` and `cancelReview`; bus event `review`; `copyCriticPrompt` in `ui/` through `vscode.env.clipboard`.
+- [x] **T4.6 Protocol and router.** Four messages and `SceneView.review` in `src/shared/protocol.ts`; parsing with limits; `panelRouter.ts` routes, `NEEDS_MODEL`, `TRUST_FEATURES.build`, `SCENE_MESSAGES`; `jobService.reviewScene` and `cancelReview`; bus event `review`; `copyCriticPrompt` in `ui/` through `vscode.env.clipboard`.
   Tests: `protocol.test.ts` and `panelRouter.test.ts` cases (good, bad input, untrusted workspace refused). (R1.1, R3.4)
   Done when: `npm run check` and `npm run test:int` pass.
 
 ## M5. Review with AI, scene view (R1, R3)
 
-- [ ] **T5.1 Mockup first.** HTML mock of the scene view in four states (idle, reviewing, ready with draft, box has text with the Replace row) in `docs/mockups/review-with-ai.html`, using the existing chip and button styles only.
+- [x] **T5.1 Mockup first.** HTML mock of the scene view in four states (idle, reviewing, ready with draft, box has text with the Replace row) in `docs/mockups/review-with-ai.html`, using the existing chip and button styles only.
   Done when: you approve it. **CHECKPOINT.** No UI code before this. (R9.6)
-  Status: the mock is made (`docs/mockups/review-with-ai.html`, picture `docs/shots/review/mock-review-with-ai.png`). It waits for your approval, so T5.1 stays open.
-- [ ] **T5.2 Button and states.** In `webview/src/components/scenes.tsx`: `Review with AI`, `Reviewing...` with Stop, score and summary line, text-only note, error line, `Critic log` link.
+  Status: the mock (`docs/mockups/review-with-ai.html`) was approved by the user on 2026-12-19.
+- [x] **T5.2 Button and states.** In `webview/src/components/scenes.tsx`: `Review with AI`, `Reviewing...` with Stop, score and summary line, text-only note, error line, `Critic log` link.
   Tests (`scripts/webview-test.mjs`): each state renders; Stop posts `cancelReview`; a failed review leaves the box untouched. (R1.1, R1.5, R1.6, R3.2)
   Done when: tests pass.
-- [ ] **T5.3 Fill rules.** Empty box: set and focus. Box with text: inline `Replace`, `Add to end`, `Discard`, no write until a choice. After any choice post `reviewApplied`; the host clears the draft.
+- [x] **T5.3 Fill rules.** Empty box: set and focus. Box with text: inline `Replace`, `Add to end`, `Discard`, no write until a choice. After any choice post `reviewApplied`; the host clears the draft.
   Tests: all three paths; reload does not refill; the draft never posts `feedback` by itself. (R1.3, R1.4)
   Done when: tests pass.
 - [ ] **T5.4 Evidence.** Screenshots of the four states from the real built webview in `docs/shots/review/`.

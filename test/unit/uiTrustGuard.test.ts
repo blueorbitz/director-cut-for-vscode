@@ -44,6 +44,7 @@ describe('service guard: Workspace Trust', () => {
       () => guarded.rebuild('j1', 's1'),
       () => guarded.feedback('j1', 's1', 'x'),
       () => guarded.editNarration('j1', 's1', 'x'),
+      () => guarded.reviewScene('j1', 's1'),
       () => guarded.makeFinalCut('j1'),
       () => guarded.signIn('j1')
     ];
@@ -140,6 +141,9 @@ describe('panel router: Workspace Trust (D-9)', () => {
       compareVersions: noop,
       openSceneFile: noop,
     openPreviewLarge: noop,
+    openCriticLog: noop,
+    copyCriticPrompt: noop,
+    pickCriticModel: noop,
       openOutput: noop,
       revealOutput: noop,
       copyOutput: noop,
@@ -179,6 +183,7 @@ describe('panel router: Workspace Trust (D-9)', () => {
     rebuild: { t: 'rebuild', sceneId: 's1' },
     feedback: { t: 'feedback', sceneId: 's1', text: 'x' },
     editNarration: { t: 'editNarration', sceneId: 's1', text: 'x' },
+    reviewScene: { t: 'reviewScene', sceneId: 's1' },
     signIn: { t: 'signIn' }
   };
 

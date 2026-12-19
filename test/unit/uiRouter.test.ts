@@ -21,6 +21,9 @@ function makeActions(over: Partial<PanelActions> = {}): PanelActions & { log: st
     compareVersions: rec('compareVersions'),
     openSceneFile: rec('openSceneFile'),
   openPreviewLarge: rec('openPreviewLarge'),
+    openCriticLog: rec('openCriticLog'),
+    copyCriticPrompt: rec('copyCriticPrompt'),
+    pickCriticModel: rec('pickCriticModel'),
     openOutput: rec('openOutput'),
     revealOutput: rec('revealOutput'),
     copyOutput: rec('copyOutput'),
@@ -139,6 +142,21 @@ describe('panel message routing', () => {
       'copyOutput:j1',
       'openStoryboardJson:j1'
     ]);
+  });
+
+  it('routes the Review with AI messages: the service for review, cancel and applied; the host actions for the log, the prompt and the critic pick', async () => {
+    await routeViewMessage(ctx, { t: 'reviewScene', sceneId: 's1' });
+    await routeViewMessage(ctx, { t: 'cancelReview', sceneId: 's1' });
+    await routeViewMessage(ctx, { t: 'reviewApplied', sceneId: 's1', n: 2 });
+    await routeViewMessage(ctx, { t: 'openCriticLog', sceneId: 's1', n: 2 });
+    await routeViewMessage(ctx, { t: 'copyCriticPrompt', sceneId: 's1', n: 2 });
+    const before = pushes;
+    await routeViewMessage(ctx, { t: 'pickCriticModel' });
+    expect(only('reviewScene')[0]?.args).toEqual(['j1', 's1']);
+    expect(only('cancelReview')[0]?.args).toEqual(['j1', 's1']);
+    expect(only('reviewApplied')[0]?.args).toEqual(['j1', 's1', 2]);
+    expect(actions.log).toEqual(['openCriticLog:j1,s1,2', 'copyCriticPrompt:j1,s1,2', 'pickCriticModel:j1']);
+    expect(pushes).toBe(before + 1);
   });
 
   it('pushes state on ready and refresh, and sends chat text to the chat handler', async () => {

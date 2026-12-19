@@ -264,6 +264,26 @@ export class FakeJobService implements JobServiceApi {
     this.rec('rebuild', id, sceneId);
     return Promise.resolve();
   }
+  reviewScene(id: string, sceneId: string): Promise<void> {
+    this.rec('reviewScene', id, sceneId);
+    return Promise.resolve();
+  }
+  cancelReview(id: string, sceneId: string): Promise<void> {
+    this.rec('cancelReview', id, sceneId);
+    return Promise.resolve();
+  }
+  reviewApplied(id: string, sceneId: string, n: number): Promise<void> {
+    this.rec('reviewApplied', id, sceneId, n);
+    return Promise.resolve();
+  }
+  criticLog(id: string, sceneId: string, n: number): Promise<{ file: string; prompt: string }> {
+    this.rec('criticLog', id, sceneId, n);
+    return Promise.resolve({ file: `/jobs/${id}/scenes/${sceneId}/v1/critic-${n}.json`, prompt: 'ROLE: critic' });
+  }
+  setCriticModel(id: string, model: { id: string; vendor: string } | undefined): Promise<void> {
+    this.rec('setCriticModel', id, model);
+    return Promise.resolve();
+  }
   editNarration(id: string, sceneId: string, text: string): Promise<void> {
     this.rec('editNarration', id, sceneId, text);
     return Promise.resolve();

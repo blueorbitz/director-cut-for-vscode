@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ChatModel } from '../../src/agent/modelClient';
-import { visionKey, visionOf } from '../../src/agent/vision';
+import { visionKey, visionOf } from '../../src/core/vision';
 import { parseVisionOverride, readSceneSettings } from '../../src/ui/sceneSettings';
 
 const model = (over: Partial<ChatModel> = {}): ChatModel => ({ id: 'gpt-4o', vendor: 'copilot', name: 'GPT-4o', maxInputTokens: 100000, toolCalling: true, ...over });

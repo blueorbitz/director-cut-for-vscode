@@ -50,6 +50,7 @@ export const TRUST_GATED: Readonly<Record<string, string>> = {
   rebuild: TRUST_FEATURES.build,
   feedback: TRUST_FEATURES.build,
   editNarration: TRUST_FEATURES.build,
+  reviewScene: TRUST_FEATURES.model,
   makeFinalCut: TRUST_FEATURES.build,
   signIn: TRUST_FEATURES.signIn
 };

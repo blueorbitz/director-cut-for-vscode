@@ -8,6 +8,8 @@ import type { Logger } from '../core/ports';
 import { resolveInside } from '../core/paths';
 import type { PanelActions } from './panelRouter';
 import { pickModelUi } from './hostServices';
+import { readSceneSettings } from './sceneSettings';
+import { VISION_WORDS, visionOf } from '../core/vision';
 import type { ModelState } from './modelState';
 import { versionFile } from './jobsTreeModel';
 import { outputOpenMode, ProgressIncrements } from './progressModel';
@@ -210,6 +212,65 @@ export class Actions implements PanelActions {
     if (this.d.modelState.status().source !== 'none') return true;
     await this.pickModel();
     return this.d.modelState.status().source !== 'none';
+  }
+
+  async openCriticLog(jobId: string, sceneId: string, n: number): Promise<void> {
+    try {
+      const { file } = await this.d.api.criticLog(jobId, sceneId, n);
+      await vscode.window.showTextDocument(uri(file), { preview: true });
+    } catch (err) {
+      this.notify('info', err instanceof Error ? err.message : 'The critic log could not be opened.');
+    }
+  }
+
+  async copyCriticPrompt(jobId: string, sceneId: string, n: number): Promise<void> {
+    try {
+      const { prompt } = await this.d.api.criticLog(jobId, sceneId, n);
+      if (!prompt) {
+        this.notify('info', 'This log has no prompt saved.');
+        return;
+      }
+      await vscode.env.clipboard.writeText(prompt);
+      this.notify('info', 'The critic prompt is copied. Paste it into any chat to try it on another model.');
+    } catch (err) {
+      this.notify('info', err instanceof Error ? err.message : 'The critic prompt could not be copied.');
+    }
+  }
+
+  /** Models that can see come first, then the ones that say nothing. A model marked no vision is listed last and cannot be picked. */
+  async pickCriticModel(jobId: string): Promise<void> {
+    const client = this.d.models();
+    if (!client) {
+      this.notify('error', "Director's Cut did not start, so there is no model to pick. See the log.");
+      return;
+    }
+    const overrides = readSceneSettings((k) => vscode.workspace.getConfiguration('directorsCut').get<unknown>(k)).visionOverride;
+    const models = await client.list();
+    const rank = { vision: 0, unknown: 1, none: 2 } as const;
+    const rows = models.map((m) => ({ m, v: visionOf(m, overrides) })).sort((a, b) => rank[a.v] - rank[b.v] || a.m.name.localeCompare(b.m.name));
+    type Item = vscode.QuickPickItem & { model?: (typeof models)[number]; clear?: true };
+    const items: Item[] = [{ label: 'Use the setting, or the builder when it can see', description: 'Clears the pick for this video', clear: true }];
+    let sepDone = false;
+    for (const { m, v } of rows) {
+      if (v === 'none' && !sepDone) {
+        items.push({ label: 'Not usable as critic (marked no vision)', kind: vscode.QuickPickItemKind.Separator });
+        sepDone = true;
+      }
+      items.push({ label: m.name, description: m.vendor, detail: VISION_WORDS[v], model: m });
+    }
+    const pick = await vscode.window.showQuickPick(items, { title: 'Critic model for this video', placeHolder: 'Pick a model that can see images. It reviews a scene and writes the feedback for you to edit.' });
+    if (!pick) return;
+    if (pick.clear) {
+      await this.d.api.setCriticModel(jobId, undefined);
+      return;
+    }
+    if (!pick.model) return;
+    if (visionOf(pick.model, overrides) === 'none') {
+      this.notify('warn', `${pick.model.name} is marked "no vision", so it cannot review the picture. Pick another model, or change directorsCut.model.visionOverride.`);
+      return;
+    }
+    await this.d.api.setCriticModel(jobId, { id: pick.model.id, vendor: pick.model.vendor });
+    this.notify('info', `Critic set to ${pick.model.name} for this video.`);
   }
 
   async pickModel(): Promise<void> {

@@ -5,10 +5,11 @@ import { promises as fsp } from 'node:fs';
 import path from 'node:path';
 import { ModelError, type ChatModel, type Msg, type MsgPart } from '../agent/modelClient';
 import { criticPromptFor } from '../agent/prompts';
-import { visionOf, type Vision } from '../agent/vision';
+import { visionOf, type Vision } from '../core/vision';
 import { parseCriticAnswer } from '../core/criticAnswer';
 import { composeDraft, partition, type Fix } from '../core/criticFix';
 import { pathExists, readJsonFile, writeJsonAtomic } from '../core/fsAtomic';
+import type { CriticView } from '../shared/protocol';
 import type { AppContext } from './appContext';
 import { latestChecksText } from './sceneCheck/files';
 
@@ -107,6 +108,30 @@ export class ReviewService {
     return ref ? models.find((m) => same(m, ref)) : undefined;
   }
 
+  /** The model that builds scenes, without asking the user anything: the role setting, else the model that is remembered. */
+  private async builderModel(models: ChatModel[]): Promise<ChatModel | undefined> {
+    const ref = this.ctx.deps.roleOverrides?.()['scene-builder'];
+    const set = ref ? models.find((m) => m.id === ref.id && m.vendor === ref.vendor) : undefined;
+    return set ?? (await this.ctx.picker.currentIfKnown());
+  }
+
+  /** For the two chips of the scene view: who builds, who reviews, and whether each sees. Never asks the user anything. */
+  async chips(jobId: string): Promise<Pick<CriticView, 'builder' | 'critic'>> {
+    const overrides = this.ctx.settings().visionOverride;
+    const models = await this.ctx.deps.modelClient.list().catch(() => [] as ChatModel[]);
+    const builder = await this.builderModel(models);
+    const critic = await this.criticModel(jobId, models);
+    const out: Pick<CriticView, 'builder' | 'critic'> = {};
+    if (builder) out.builder = { name: builder.name, vision: visionOf(builder, overrides) };
+    if (critic) {
+      const fromJob = !!this.ctx.deps.storage.get(criticPickKey(jobId));
+      out.critic = { name: critic.name, vision: visionOf(critic, overrides), source: fromJob ? 'job' : 'settings' };
+    } else if (builder && visionOf(builder, overrides) === 'vision') {
+      out.critic = { name: builder.name, vision: 'vision', source: 'builder' };
+    }
+    return out;
+  }
+
   /**
    * Which model reviews, and whether it sees the picture (scene-polish design 3.1).
    * A critic that is set reviews: with images when it is vision or unknown, with text only when it is marked no vision.
@@ -120,7 +145,7 @@ export class ReviewService {
       const vision = visionOf(critic, overrides);
       return { model: critic, vision, mode: vision === 'none' ? 'text' : 'vision' };
     }
-    const builder = await this.ctx.picker.pick({ role: 'scene-builder' }).catch(() => undefined);
+    const builder = await this.builderModel(models);
     if (builder && visionOf(builder, overrides) === 'vision') return { model: builder, vision: 'vision', mode: 'vision' };
     throw new ReviewError('noCritic', 'Pick a critic model with the critic chip. A model that can see images works best.');
   }

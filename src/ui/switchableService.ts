@@ -51,6 +51,11 @@ export class SwitchableService implements JobServiceApi {
   feedback: JobServiceApi['feedback'] = (id, s, t) => this.target.feedback(id, s, t);
   rebuild: JobServiceApi['rebuild'] = (id, s) => this.target.rebuild(id, s);
   editNarration: JobServiceApi['editNarration'] = (id, s, t) => this.target.editNarration(id, s, t);
+  reviewScene: JobServiceApi['reviewScene'] = (id, s) => this.target.reviewScene(id, s);
+  cancelReview: JobServiceApi['cancelReview'] = (id, s) => this.target.cancelReview(id, s);
+  reviewApplied: JobServiceApi['reviewApplied'] = (id, s, n) => this.target.reviewApplied(id, s, n);
+  criticLog: JobServiceApi['criticLog'] = (id, s, n) => this.target.criticLog(id, s, n);
+  setCriticModel: JobServiceApi['setCriticModel'] = (id, m) => this.target.setCriticModel(id, m);
   setStep: JobServiceApi['setStep'] = (id, s) => this.target.setStep(id, s);
   selectSceneVersion: JobServiceApi['selectSceneVersion'] = (id, s, v) => this.target.selectSceneVersion(id, s, v);
   buildAll: JobServiceApi['buildAll'] = (id) => this.target.buildAll(id);
@@ -112,6 +117,11 @@ export function unavailableService(reason: string): JobServiceApi {
     feedback: failAsync,
     rebuild: failAsync,
     editNarration: failAsync,
+  reviewScene: failAsync,
+  cancelReview: failAsync,
+  reviewApplied: failAsync,
+  criticLog: failAsync,
+  setCriticModel: failAsync,
     setStep: failAsync,
     selectSceneVersion: failAsync,
   buildAll: failAsync,

@@ -84,6 +84,17 @@ test("the example in the card skill type-checks and renders", { timeout: 240000 
   assert.ok(lumaSpread(r.png) > 8);
 });
 
+test("an existing card scene made with the plain Card still builds and renders", { timeout: 240000 }, async (t) => {
+  const old = `import React from "react";
+import { SceneFrame, Card, type SceneProps } from "@dc/kit";
+export default function Scene(props: SceneProps) {
+  return (<SceneFrame scene={props}><Card title="Welcome" subtitle="Old style" brand={props.brand} /></SceneFrame>);
+}`;
+  const r = await still("", 60, old);
+  if (r.skip) return t.skip("Remotion browser missing");
+  assert.ok(lumaSpread(r.png) > 8);
+});
+
 test("a list of two or six items is a type error", { timeout: 240000 }, async () => {
   const two = `<ListCard title="T" items={[{ icon: "check", text: "a" }, { icon: "bolt", text: "b" }]} />`;
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dc-card-"));

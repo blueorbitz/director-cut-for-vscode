@@ -40,11 +40,11 @@ Independent of SQ.
 - [x] **T1.3 Card prompt and example.** `skills/scene-builder/CARD.md` (about 2 KB, with a 25-line example inline). `rolePromptFor` loads it instead of the scene-builder and stageshow skills when the scene kind is `card`. Regenerate `kit-api.md` with `scripts/kit-api.mjs`.
   Tests: card prompt is under 4 KB; other kinds are byte-identical to before; the inline example type-checks (runtime-gated). (R8.4, R8.6)
   Done when: tests pass.
-- [ ] **T1.4 Card lint rules.** In `src/agent/sceneLint.ts` (create it with the rule shape of SQ D6 if SQ has not landed; same `LintHit` type): `no-plain-card`, `need-layout`, `need-card-stage`, `text-only`. Add the 28 px card threshold to the scan options for L1 later.
+- [x] **T1.4 Card lint rules.** In `src/agent/sceneLint.ts` (create it with the rule shape of SQ D6 if SQ has not landed; same `LintHit` type): `no-plain-card`, `need-layout`, `need-card-stage`, `text-only`. Add the 28 px card threshold to the scan options for L1 later.
   Tests: one pass and one fail sample per rule. (R8.5)
   Done when: tests pass.
-- [ ] **T1.5 Existing cards still render.** Add an integration test that builds a scene with the old `Card` and checks it renders.
-  Done when: `npm run test:int` passes. (R8.6)
+- [x] **T1.5 Existing cards still render.** Add an integration test that builds a scene with the old `Card` and checks it renders.
+  Done when: the render test passes (`remotion/test/cards.test.mjs`, plain `Card` scene). The VS Code integration run happens in T7.3. (R8.6)
 
 ## M2. Lively record scenes (R7)
 

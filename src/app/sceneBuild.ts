@@ -4,6 +4,7 @@
 import { promises as fsp } from 'node:fs';
 import path from 'node:path';
 import { ModelError } from '../agent/modelClient';
+import { describeLint, lintScene } from '../agent/sceneLint';
 import { describeScan, MAX_SCENE_BYTES, scanSceneCode } from '../agent/sceneScan';
 import { ToolError } from '../agent/toolRegistry';
 import type { SceneHooks } from '../agent/tools/env';
@@ -25,6 +26,8 @@ export const PREVIEW_MARKER = 'preview.full';
 export const PADDING_SECONDS = 0.6;
 /** One check after the first write, then up to three fixes (R10.4). */
 export const MAX_TYPE_FIXES = 3;
+/** Rounds of style-rule findings (sceneLint) sent back to the builder. After them the scene is kept as it is. */
+export const MAX_LINT_ROUNDS = 2;
 /** Reads the scene builder may do before it must write. It used to read 40+ files and stop without writing. */
 export const SCENE_READ_BUDGET = 12;
 
@@ -101,6 +104,8 @@ interface Session {
   abort: AbortController;
   superseded?: boolean;
   typeChecks: number;
+  /** Style-rule rounds already sent back to the builder (MAX_LINT_ROUNDS). */
+  lintRounds: number;
   written: boolean;
   failure?: string;
   hold?: HoldSignal;
@@ -216,7 +221,7 @@ export class SceneBuilder {
     const forward = (): void => abort.abort();
     if (signal.aborted) abort.abort();
     else signal.addEventListener('abort', forward, { once: true });
-    const session: Session = { jobId, scene, tmpDir, signal: abort.signal, abort, typeChecks: 0, written: false };
+    const session: Session = { jobId, scene, tmpDir, signal: abort.signal, abort, typeChecks: 0, lintRounds: 0, written: false };
     this.sessions.set(jobId, session);
     try {
       if (scene.kind === 'record') await this.captureStep(session, opts, priorDir);
@@ -579,7 +584,18 @@ export class SceneBuilder {
     this.setTypecheck(jobId, sceneId, { dir: s.tmpDir, issues });
     if (issues.length === 0) {
       s.written = true;
-      return `ok: Scene.tsx passes the type check${s.typeChecks > 1 ? ` after ${s.typeChecks - 1} fix${s.typeChecks > 2 ? 'es' : ''}` : ''}.`;
+      const passed = `Scene.tsx passes the type check${s.typeChecks > 1 ? ` after ${s.typeChecks - 1} fix${s.typeChecks > 2 ? 'es' : ''}` : ''}`;
+      // Style rules are advice: the scene is already kept (s.written), so a builder that stops here still has it.
+      const hits = lintScene(code, { kind: s.scene.kind });
+      if (hits.length > 0) {
+        s.lintRounds += 1;
+        const text = ctx.redactor.redact(describeLint(hits));
+        if (s.lintRounds <= MAX_LINT_ROUNDS) {
+          return `ok: ${passed}, but it breaks ${hits.length} style rule${hits.length > 1 ? 's' : ''} (round ${s.lintRounds} of ${MAX_LINT_ROUNDS}). Fix these and call write_scene again with the whole file, or reply done if you cannot:\n${text}`;
+        }
+        return `ok: ${passed}. Style notes (not fixed, the scene is kept):\n${text}`;
+      }
+      return `ok: ${passed}.`;
     }
     const fixesUsed = s.typeChecks - 1;
     if (fixesUsed >= (this.ctx.options.maxTypecheckRetries ?? MAX_TYPE_FIXES)) {

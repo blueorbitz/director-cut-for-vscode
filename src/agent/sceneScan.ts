@@ -57,9 +57,10 @@ const REGEX_KEYWORDS = new Set(['return', 'typeof', 'case', 'delete', 'void', 't
 /**
  * Blanks real comments and keeps everything else, including every string literal. Strings, template
  * literals and regex literals are skipped as a unit, so `"//"` or `/\/\//` hides nothing. A comment whose
- * body looks like markup or code is kept and scanned as code: this errs toward a false positive.
+ * body looks like markup or code is kept and scanned as code: this errs toward a false positive. The lint passes
+ * `keepCodeLike = false` to blank every comment, because a commented-out tag is not part of the scene.
  */
-export function stripComments(code: string): string {
+export function stripComments(code: string, keepCodeLike = true): string {
   let out = '';
   let i = 0;
   let prev = ''; // last significant token: a punctuation char, or a word
@@ -71,7 +72,7 @@ export function stripComments(code: string): string {
       let end = code.indexOf('\n', i);
       if (end < 0) end = n;
       const body = code.slice(i, end);
-      out += LOOKS_LIKE_CODE.test(body) ? body : blank(body);
+      out += keepCodeLike && LOOKS_LIKE_CODE.test(body) ? body : blank(body);
       i = end;
       continue;
     }
@@ -79,7 +80,7 @@ export function stripComments(code: string): string {
       let end = code.indexOf('*/', i + 2);
       end = end < 0 ? n : end + 2;
       const body = code.slice(i, end);
-      out += LOOKS_LIKE_CODE.test(body) ? body : blank(body);
+      out += keepCodeLike && LOOKS_LIKE_CODE.test(body) ? body : blank(body);
       i = end;
       continue;
     }

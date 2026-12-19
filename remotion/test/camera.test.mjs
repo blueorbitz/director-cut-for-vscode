@@ -122,3 +122,17 @@ test("a cursor trail shows only while the cursor glides between clicked elements
   const glide = await still(scene(body), 80); // 2.67 s: gliding
   assert.ok(blueIn(glide, [0, 0, 1920, 1080]) > 300, "no trail while gliding");
 });
+
+test("AutoCamera pushes in on a click with no moves written by hand", { timeout: 300000 }, async (t) => {
+  // A 200 px red square centered on the click. At the hold of the planned push in (calm, 1.2) it covers 240 x 240 px.
+  const square = `<div style={{ position: "absolute", left: 400, top: 250, width: 200, height: 200, background: "#ff0000" }} />`;
+  const ev = `[{ t: 2, action: "click", box: [400, 250, 200, 200], center: [500, 350] }]`;
+  const body = `<AutoCamera events={${ev}}>${square}</AutoCamera>`;
+  const src = scene(body).replace("Camera, MaskBox", "Camera, AutoCamera, MaskBox");
+  const hold = await still(src, 75); // 2.5 s, in the hold of 1.6 to 3.4
+  if (!hold) return t.skip("Remotion browser missing");
+  const red = countRed(hold);
+  assert.ok(Math.abs(red - 240 * 240) < 1500, `red area ${red}`);
+  const rest = await still(src, 0);
+  assert.ok(Math.abs(countRed(rest) - 40000) < 200);
+});

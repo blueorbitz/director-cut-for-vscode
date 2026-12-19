@@ -238,3 +238,94 @@ export function badgePlacement(
   const from = Math.max(0, eventT - 0.2);
   return { x, y, from, to: eventT + Math.max(BADGE_MIN_SECONDS, hold) };
 }
+
+// ------------------------------------------------------------------ the director
+
+export type CameraStyle = "calm" | "dynamic";
+
+/** Two click or type events closer than this share one push in. */
+export const FOCUS_MERGE_SECONDS = 1.8;
+/** The camera starts this long before the event and holds this long after it. */
+export const LEAD_SECONDS = 0.4;
+export const TAIL_SECONDS = 1.4;
+/** Two push ins further apart than this get a pan between them. */
+export const PAN_GAP_SECONDS = 3;
+/** A move shorter than this has no room for two 0.6 s ramps and a 0.6 s hold, so it is dropped. */
+export const MIN_MOVE_SECONDS = 1.8;
+
+interface Focus {
+  t0: number;
+  t1: number;
+  box: Box;
+  clicks: number;
+}
+
+const unionBox = (a: Box, b: Box): Box => {
+  const x0 = Math.min(a[0], b[0]);
+  const y0 = Math.min(a[1], b[1]);
+  const x1 = Math.max(a[0] + a[2], b[0] + b[2]);
+  const y1 = Math.max(a[1] + a[3], b[1] + b[3]);
+  return [x0, y0, x1 - x0, y1 - y0];
+};
+
+const round2 = (n: number): number => Math.round(n * 100) / 100;
+
+/**
+ * The camera moves for a recorded scene, from its events and nothing else (no model choice).
+ * - Click and type events closer than 1.8 s are one focus. Each focus gets a push in from 0.4 s before it to 1.4 s after.
+ *   Scale is 1.2 (calm) or 1.35 (dynamic). In dynamic, a click also gets a spotlight.
+ * - Two foci more than 3 s apart get a slow pan between them.
+ * - Moves never overlap: a push in is cut where the next one starts, and dropped when too short to hold 0.6 s.
+ * - With two or more events there are always at least two moves.
+ * - With no events: one slow push in (scale 1.1) on the frame center.
+ */
+export function planMoves(events: readonly EventLike[], style: CameraStyle, seconds: number, frame = { width: 1920, height: 1080 }): Move[] {
+  const scale = style === "dynamic" ? 1.35 : 1.2;
+  const usable = events.filter((e) => (e.action === "click" || e.action === "type") && e.box).sort((a, b) => a.t - b.t);
+  if (usable.length === 0) {
+    return seconds >= 2 ? [{ kind: "pushIn", at: [frame.width / 2, frame.height / 2], from: 0.3, to: round2(seconds - 0.3), scale: 1.1 }] : [];
+  }
+  const foci: Focus[] = [];
+  for (const e of usable) {
+    const last = foci[foci.length - 1];
+    const box = e.box as Box;
+    if (last && e.t - last.t1 < FOCUS_MERGE_SECONDS) {
+      last.t1 = e.t;
+      last.box = unionBox(last.box, box);
+      last.clicks += e.action === "click" ? 1 : 0;
+    } else foci.push({ t0: e.t, t1: e.t, box, clicks: e.action === "click" ? 1 : 0 });
+  }
+
+  const push: Move[] = [];
+  const spots: Move[] = [];
+  for (const f of foci) {
+    push.push({ kind: "pushIn", at: f.box, from: Math.max(0, f.t0 - LEAD_SECONDS), to: Math.min(seconds, f.t1 + TAIL_SECONDS), scale });
+    if (style === "dynamic" && f.clicks > 0) spots.push({ kind: "spotlight", at: f.box, from: Math.max(0, f.t0 - 0.1), to: Math.min(seconds, f.t0 + 0.9) });
+  }
+  // no overlap: cut a push in where the next one starts
+  for (let i = 0; i < push.length - 1; i++) {
+    const a = push[i] as Move;
+    const b = push[i + 1] as Move;
+    if (a.to > b.from) a.to = b.from;
+  }
+  const kept = push.filter((m) => m.to - m.from >= MIN_MOVE_SECONDS - 1e-9).map((m) => ({ ...m, from: round2(m.from), to: round2(m.to) }));
+  const spotKept = spots.filter((m) => m.to - m.from >= 0.5).map((m) => ({ ...m, from: round2(m.from), to: round2(m.to) }));
+  // a pan over a long quiet stretch
+  const pans: Move[] = [];
+  for (let i = 0; i < foci.length - 1; i++) {
+    const a = foci[i] as Focus;
+    const b = foci[i + 1] as Focus;
+    if (b.t0 - a.t1 <= PAN_GAP_SECONDS) continue;
+    const from = round2(Math.min(seconds, a.t1 + TAIL_SECONDS));
+    const to = round2(Math.max(0, b.t0 - LEAD_SECONDS));
+    if (to - from >= MIN_MOVE_SECONDS - 1e-9) pans.push({ kind: "pan", at: a.box, panTo: b.box, from, to, scale: 1.15 });
+  }
+  const moves: Move[] = [...kept, ...pans, ...spotKept];
+  if (moves.length < 2 && usable.length >= 2) {
+    const ev = usable[usable.length - 1] as EventLike;
+    const from = round2(Math.max(0, ev.t - 0.1));
+    const to = round2(Math.min(seconds, ev.t + 0.9));
+    if (to - from >= 0.5 && ev.box) moves.push({ kind: "spotlight", at: ev.box, from, to });
+  }
+  return moves.sort((a, b) => a.from - b.from);
+}

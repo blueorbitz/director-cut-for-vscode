@@ -297,7 +297,7 @@ For a weak model, `AutoCamera` derives moves from the events with no model choic
 ```
 
 `planMoves(events, style, sceneSeconds): Move[]` is pure and unit tested:
-1. Take `click` and `type` events. Merge ones closer than 1.2 s into one focus box (their union).
+1. Take `click` and `type` events. Merge ones closer than 1.8 s into one focus box (their union). The number is 1.8 s, not 1.2 s: a push in needs two 0.6 s ramps and a 0.6 s hold (R7.6), so a focus closer than that to the next could not keep its hold.
 2. For each focus: `pushIn` from `t - 0.4` to `t + 1.4` (`calm` scale 1.2, `dynamic` 1.35), plus `spotlight` on the box from `t - 0.1` to `t + 0.9` for clicks only in `dynamic`.
 3. Between foci more than 3 s apart, a `pan` over the gap.
 4. Clamp every move into the scene and keep 0.6 s hold. Moves never overlap: a later move cuts the earlier one's hold.

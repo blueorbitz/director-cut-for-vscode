@@ -9,6 +9,7 @@ import {
   cameraState,
   clampScale,
   cursorAt,
+  planMoves,
   envelope,
   resolveTarget,
   ripple,
@@ -198,5 +199,87 @@ describe('badgePlacement', () => {
   });
   it('is null for an event the clip does not have', () => {
     expect(badgePlacement('click:9', events, FRAME)).toBeNull();
+  });
+});
+
+describe('planMoves', () => {
+  const ev = (t: number, x: number, action = 'click'): EventLike => ({ t, action, box: [x, 300, 100, 50], center: [x + 50, 325] });
+  const pushes = (m: Move[]) => m.filter((x) => x.kind === 'pushIn');
+  const overlaps = (m: Move[]) => {
+    const p = m.filter((x) => x.kind !== 'spotlight').sort((a, b) => a.from - b.from);
+    return p.some((x, i) => i > 0 && x.from < (p[i - 1] as Move).to - 1e-9);
+  };
+
+  it('pushes in on a click from 0.4 s before to 1.4 s after, calm scale 1.2', () => {
+    const m = planMoves([ev(5, 400)], 'calm', 12);
+    expect(m).toEqual([{ kind: 'pushIn', at: [400, 300, 100, 50], from: 4.6, to: 6.4, scale: 1.2 }]);
+  });
+
+  it('dynamic is 1.35 and adds a spotlight for a click, not for typing', () => {
+    const click = planMoves([ev(5, 400)], 'dynamic', 12);
+    expect(pushes(click)[0]?.scale).toBe(1.35);
+    expect(click.filter((x) => x.kind === 'spotlight')).toHaveLength(1);
+    const typing = planMoves([ev(5, 400, 'type')], 'dynamic', 12);
+    expect(typing.filter((x) => x.kind === 'spotlight')).toHaveLength(0);
+  });
+
+  it('merges events closer than 1.8 s into one focus over the union box', () => {
+    const m = planMoves([ev(3, 400), ev(3.9, 700)], 'calm', 12);
+    expect(pushes(m)).toHaveLength(1);
+    expect(pushes(m)[0]).toMatchObject({ at: [400, 300, 400, 50], from: 2.6, to: 5.3 });
+  });
+
+  it('two events in one focus still give at least two moves', () => {
+    const m = planMoves([ev(3, 400), ev(3.9, 700)], 'calm', 12);
+    expect(m.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('pans over a gap of more than 3 s between foci', () => {
+    const m = planMoves([ev(2, 100), ev(9, 1500)], 'calm', 14);
+    const pan = m.find((x) => x.kind === 'pan');
+    expect(pan).toMatchObject({ at: [100, 300, 100, 50], panTo: [1500, 300, 100, 50], from: 3.4, to: 8.6, scale: 1.15 });
+    expect(pushes(m)).toHaveLength(2);
+  });
+
+  it('does not pan when the gap is short', () => {
+    expect(planMoves([ev(2, 100), ev(4.5, 900)], 'calm', 10).some((x) => x.kind === 'pan')).toBe(false);
+  });
+
+  it('never overlaps push ins and keeps a hold of at least 0.6 s in each', () => {
+    const many = [1, 2.5, 4, 5.5, 7, 8.5].map((t, i) => ev(t, 100 + i * 200));
+    for (const style of ['calm', 'dynamic'] as const) {
+      const m = planMoves(many, style, 12);
+      expect(overlaps(m)).toBe(false);
+      for (const p of m.filter((x) => x.kind === 'pushIn')) {
+        const ramp = Math.min(0.6, (p.to - p.from) / 3);
+        expect(p.to - p.from - 2 * ramp).toBeGreaterThanOrEqual(0.6 - 1e-9);
+        expect(p.to - p.from).toBeGreaterThanOrEqual(1.8 - 1e-9);
+      }
+    }
+  });
+
+  it('keeps every move inside the scene', () => {
+    const m = planMoves([ev(0.1, 100), ev(11.8, 900)], 'dynamic', 12);
+    for (const x of m) {
+      expect(x.from).toBeGreaterThanOrEqual(0);
+      expect(x.to).toBeLessThanOrEqual(12);
+    }
+  });
+
+  it('with no usable events: one slow push in on the frame center', () => {
+    expect(planMoves([], 'calm', 8)).toEqual([{ kind: 'pushIn', at: [960, 540], from: 0.3, to: 7.7, scale: 1.1 }]);
+    expect(planMoves([{ t: 0, action: 'goto' }, { t: 1, action: 'click' }], 'dynamic', 8)).toHaveLength(1);
+    expect(planMoves([], 'calm', 1)).toEqual([]);
+  });
+
+  it('every plan is a valid camera: moves resolve and stay within the scale limits', () => {
+    const many = [1, 4, 9].map((t, i) => ev(t, 200 + i * 500));
+    const moves = planMoves(many, 'dynamic', 12);
+    for (let t = 0; t < 12; t += 0.1) {
+      const st = cameraState(moves, t, many, FRAME);
+      expect(st.bad).toEqual([]);
+      expect(st.scale).toBeGreaterThanOrEqual(1);
+      expect(st.scale).toBeLessThanOrEqual(SCALE_MAX + 1e-9);
+    }
   });
 });

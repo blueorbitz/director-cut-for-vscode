@@ -56,7 +56,7 @@ Independent of SQ except T2.6.
 - [x] **T2.2 Events in props and task text.** Add `events?: ClipEvent[]` to `SceneProps` (`remotion/src/kit/types.ts`). `sceneBuild.ts` writes it to `props.json`. `buildSceneTask` (or the inline task if SQ has not landed) adds lines `3.2s click [x,y,w,h] "Save"`, redacted, at most 30. With no events it says so (R7.8).
   Tests: lines match the fixture; a secret in a label is redacted; no events gives the fallback sentence. (R7.4, R7.8)
   Done when: tests pass.
-- [ ] **T2.3 `Camera` and presets.** `remotion/src/kit/camera/`: `Camera`, moves `pushIn`, `pan`, `spotlight`, `follow`, `ease.ts` shared with `Zoom` (scale 1.1 to 1.4 clamp, 0.6 s ease, 0.6 s hold). The `EventRef` type and runtime fallback with a logged `bad-event-ref`.
+- [x] **T2.3 `Camera` and presets.** `remotion/src/kit/camera/`: `Camera`, moves `pushIn`, `pan`, `spotlight`, `follow`, `cameraLogic.ts` with the same numbers as `Zoom` (scale 1.1 to 1.4 clamp, 0.6 s ease, 0.6 s hold); `Zoom` itself is left untouched so its pixel test stays valid. The `EventRef` type and runtime fallback with a logged `bad-event-ref`.
   Tests: scale never leaves 1.1 to 1.4; hold of 0.6 s; a mask box stays on the same clip pixels at scale 1.3 (pixel test); unknown ref falls back to the center. Existing `Zoom` tests unchanged. (R7.1, R7.6, R7.7)
   Done when: tests pass.
 - [ ] **T2.4 `CursorTrail`, `ClickRipple`, `StepBadge at`.** Add the two overlays and the `at="click:N"` prop to `StepBadge` (stays at least 1.5 s).

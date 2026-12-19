@@ -15,3 +15,4 @@ export * from "./sampleData";
 export { StageSurface } from "./StageSurface";
 export type { StageSurfaceProps } from "./StageSurface";
 export * from "./cards";
+export * from "./camera";

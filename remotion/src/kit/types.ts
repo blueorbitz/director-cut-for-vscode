@@ -56,6 +56,8 @@ export interface SceneProps {
   maskRegions?: MaskRegion[];
   /** record scenes: what happened in the clip, in frame pixels. Written from events.json (src/core/clipEvents.ts has the same shape). */
   events?: ClipEvent[];
+  /** Set only by the layout checks: the scene logs where its text is (see Probe). */
+  probe?: boolean;
   /** Anything else the scene needs (sample data, step labels, ...). */
   data?: Record<string, unknown>;
 }

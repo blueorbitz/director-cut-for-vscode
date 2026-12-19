@@ -2,6 +2,7 @@ import { promises as fsp } from 'node:fs';
 import path from 'node:path';
 import { PortError } from '../../src/core/ports';
 import type {
+  CheckedFrame,
   AppRunnerPort,
   AuthPort,
   CapturePort,
@@ -56,6 +57,8 @@ export class FakePorts {
 
   /** Results of successive typechecks. When empty, the typecheck is clean. */
   typecheckResults: TypeIssue[][] = [];
+  /** What checkFrames returns. Without it the fake renders nothing, so the layout checks have nothing to say. */
+  onCheckFrames?: (sceneDir: string, frames: Array<{ frame: number; jpeg?: boolean }>) => Promise<CheckedFrame[]> | CheckedFrame[];
   /** File name the fake capture writes. The real capture.mjs writes clip.webm (no ffmpeg step). */
   clipName = 'clip.mp4';
   appStarts = 0;
@@ -199,6 +202,8 @@ export class FakePorts {
         await fsp.writeFile(still, 'fake-still');
         return { bundle, still };
       }),
+    checkFrames: (sceneDir: string, frames: Array<{ frame: number; jpeg?: boolean }>, signal: AbortSignal): Promise<CheckedFrame[]> =>
+      this.enter('scene.checkFrames', [sceneDir, frames], signal, async () => (this.onCheckFrames ? this.onCheckFrames(sceneDir, frames) : [])),
     renderPreview: (sceneDir: string, outMp4: string, signal: AbortSignal, onProgress?: ProgressFn) =>
       this.enter('scene.renderPreview', [sceneDir, outMp4], signal, async () => {
         await fsp.mkdir(path.dirname(outMp4), { recursive: true });

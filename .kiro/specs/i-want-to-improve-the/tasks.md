@@ -87,13 +87,13 @@ Independent of SQ except T2.6.
 - [x] **T3.4 Faux lint rules.** `placeholder-data`, `live-details`, `few-states` in `sceneLint.ts`.
   Tests: pass and fail sample per rule; the examples of T3.6 pass all. (R6.2, R6.3)
   Done when: tests pass.
-- [ ] **T3.5 `few-changes` check.** In L1 (SQ `l1.ts`): frame signatures from the probe, finding message names the helper whose `data-dc-*` mark never showed. `checkFrames` samples 6 frames for faux scenes (or 4 per S3), the critic still gets 3.
+- [x] **T3.5 `few-changes` check, built with the frame check it needs.** The frame renderer is `bundle-scene.mjs --frames` (`checkFrames` on `ScenePort`), the page probe is `kit/Probe.tsx`, the checks are `src/app/sceneCheck/l1.ts`, `l2.ts` and `report.ts`, wired into `write_scene` (two rounds shared with the style rules, `layoutChecks` option).. In L1 (SQ `l1.ts`): frame signatures from the probe, finding message names the helper whose `data-dc-*` mark never showed. `checkFrames` samples 6 frames for faux scenes (or 4 per S3), the critic still gets 3.
   Tests (fixtures of probe JSON): 5 changes pass, 2 fail, message names the missing helper. (R6.3, R6.4)
   Done when: tests pass.
 - [x] **T3.6 Three reference scenes and `get_example`.** `skills/scene-builder/examples/faux-table.tsx`, `faux-form.tsx`, `faux-dashboard.tsx` (each under 120 lines, using the helpers). New builder tool `get_example { name }` returning one file. The faux task text says to call it first. Remove `faux.tsx` from the prompt (SQ T1.3) so the 20 KB test still holds.
   Tests: all type-check (runtime-gated); line count; the tool returns the right file and rejects other names; prompt size test passes. (R6.6)
   Done when: tests pass.
-- [ ] **T3.7 Spec-path defaults.** In SQ `SpecScene` and `timeline.ts`: skeleton for 0.5 s then `Stagger` rows, typed field values with `Caret`, press on click, `ToastIn`. Allow `rows: { sample, count }` in the spec schema.
+- [x] **T3.7 (DROPPED: there is no spec path in the code base, so the faux defaults live in the TSX path and its examples only, as the task allows) Spec-path defaults.** In SQ `SpecScene` and `timeline.ts`: skeleton for 0.5 s then `Stagger` rows, typed field values with `Caret`, press on click, `ToastIn`. Allow `rows: { sample, count }` in the spec schema.
   Tests: timeline keeps beats on cue times; a spec with `rows.sample` validates and renders; a bad sample name is a named error. (R6.1, R6.2)
   Done when: tests pass. If SQ's spec path is not built, this task is skipped and logged, and the TSX path alone carries R6.
 - [x] **T3.8 Look at it. CHECKPOINT.** One staged scene built from `faux-table.tsx` with the helpers, rendered as a full-size preview.

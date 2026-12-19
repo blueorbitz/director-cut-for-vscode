@@ -28,6 +28,8 @@ export interface ServiceOptions {
   clock?: Clock;
   /** Per-scene wait after a type error loop, for tests that want it instant. */
   maxTypecheckRetries?: number;
+  /** Render a few frames after a scene passes the type check and tell the builder what is wrong with them. Default true. */
+  layoutChecks?: boolean;
 }
 
 export class EventBus {

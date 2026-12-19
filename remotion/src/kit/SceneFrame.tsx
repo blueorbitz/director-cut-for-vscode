@@ -1,6 +1,7 @@
 import React from "react";
 import { AbsoluteFill, Audio, Sequence } from "remotion";
 import { Captions } from "./Captions";
+import { Probe } from "./Probe";
 import { FONT } from "./theme";
 import type { SceneProps } from "./types";
 
@@ -18,5 +19,6 @@ export const SceneFrame: React.FC<{ scene: SceneProps; children: React.ReactNode
       </Sequence>
     ) : null}
     {captions ? <Captions cues={scene.cues} /> : null}
+    {scene.probe ? <Probe /> : null}
   </AbsoluteFill>
 );

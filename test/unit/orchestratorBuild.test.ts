@@ -66,7 +66,7 @@ describe('Orchestrator: building scenes', () => {
       expect(await exists(path.join(v1, f)), f).toBe(true);
     }
     expect(await exists(path.join(t.h.store.sceneRoot(id, 's1'), '.building'))).toBe(false);
-    const keys = t.h.ports.calls.map((c) => c.key).filter((k) => k !== 'auth.exists');
+    const keys = t.h.ports.calls.map((c) => c.key).filter((k) => k !== 'auth.exists' && k !== 'scene.checkFrames');
     expect(keys.slice(0, 4)).toEqual(['voice.synthesize', 'scene.typecheck', 'scene.bundleAndStill', 'scene.renderPreview']);
     expect(t.h.client.violations).toEqual([]);
     const props = JSON.parse(await fsp.readFile(path.join(v1, 'props.json'), 'utf8'));

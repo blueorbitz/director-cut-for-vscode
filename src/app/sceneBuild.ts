@@ -8,6 +8,10 @@ import { describeLint, lintScene } from '../agent/sceneLint';
 import { describeScan, MAX_SCENE_BYTES, scanSceneCode } from '../agent/sceneScan';
 import { ToolError } from '../agent/toolRegistry';
 import type { SceneHooks } from '../agent/tools/env';
+import { decodePng, emptyShare, meanDiff } from '../core/pngStats';
+import { l1, type Finding, type FrameFacts } from './sceneCheck/l1';
+import { l2 } from './sceneCheck/l2';
+import { formatFindings } from './sceneCheck/report';
 import { countActions, describeEvents, eventList, normalizeEvents, type ClipEvent } from '../core/clipEvents';
 import { authStatePathOf } from '../core/config';
 import { pathExists, readJsonFile, writeAtomic, writeJsonAtomic } from '../core/fsAtomic';
@@ -591,15 +595,21 @@ export class SceneBuilder {
       // Style rules are advice: the scene is already kept (s.written), so a builder that stops here still has it.
       const events = s.scene.kind === 'record' ? countActions(await this.clipEvents(s.tmpDir)) : undefined;
       const hits = lintScene(code, { kind: s.scene.kind, ...(events ? { events } : {}) });
-      if (hits.length > 0) {
-        s.lintRounds += 1;
-        const text = ctx.redactor.redact(describeLint(hits));
-        if (s.lintRounds <= MAX_LINT_ROUNDS) {
-          return `ok: ${passed}, but it breaks ${hits.length} style rule${hits.length > 1 ? 's' : ''} (round ${s.lintRounds} of ${MAX_LINT_ROUNDS}). Fix these and call write_scene again with the whole file, or reply done if you cannot:\n${text}`;
-        }
-        return `ok: ${passed}. Style notes (not fixed, the scene is kept):\n${text}`;
+      // The render checks cost a bundle and a few stills, so they run only while the builder can still be sent a round.
+      const roundsLeft = s.lintRounds < MAX_LINT_ROUNDS;
+      const checks = roundsLeft && ctx.options.layoutChecks !== false ? await this.runChecks(s, signal) : { findings: [], map: '', note: '' };
+      const lintText = hits.length > 0 ? describeLint(hits) : '';
+      const checkText = formatFindings(checks.findings);
+      if (hits.length === 0 && checks.findings.length === 0) return `ok: ${passed}.${checks.note ? ` ${checks.note}` : ''}`;
+      s.lintRounds += 1;
+      const text = ctx.redactor.redact([lintText, checkText, checks.note].filter(Boolean).join('\n'));
+      const count = hits.length + checks.findings.length;
+      const what = checks.findings.length === 0 ? `style rule${count > 1 ? 's' : ''}` : hits.length === 0 ? `layout check${count > 1 ? 's' : ''}` : 'style rules and layout checks';
+      if (s.lintRounds <= MAX_LINT_ROUNDS) {
+        const map = checks.findings.length > 0 && checks.map ? `\n\n${ctx.redactor.redact(checks.map)}` : '';
+        return `ok: ${passed}, but it breaks ${count} ${what} (round ${s.lintRounds} of ${MAX_LINT_ROUNDS}). Fix these and call write_scene again with the whole file, or reply done if you cannot:\n${text}${map}`;
       }
-      return `ok: ${passed}.`;
+      return `ok: ${passed}. Notes (not fixed, the scene is kept):\n${text}`;
     }
     const fixesUsed = s.typeChecks - 1;
     if (fixesUsed >= (this.ctx.options.maxTypecheckRetries ?? MAX_TYPE_FIXES)) {
@@ -608,6 +618,45 @@ export class SceneBuilder {
     }
     const left = (this.ctx.options.maxTypecheckRetries ?? MAX_TYPE_FIXES) - fixesUsed;
     return `errors (fixesLeft ${left}). Fix exactly these and call write_scene again with the whole corrected file:\n${ctx.redactor.redact(formatIssues(issues))}`;
+  }
+
+  /**
+   * Renders a few frames of the scene and checks them (L1, L2: no model call). A failure here never fails the scene (R6.7):
+   * it returns a note and no findings. The full size PNGs are removed after they are measured; the JPEGs stay for a critic.
+   */
+  private async runChecks(s: Session, signal: AbortSignal): Promise<{ findings: Finding[]; map: string; note: string }> {
+    const none = { findings: [] as Finding[], map: '', note: '' };
+    try {
+      const props = (await readJsonFile(path.join(s.tmpDir, 'props.json'))) as { durationInFrames?: number; width?: number; height?: number };
+      const total = Math.max(1, props.durationInFrames ?? 1);
+      const faux = s.scene.kind === 'faux';
+      const percents = faux ? [10, 25, 40, 55, 70, 90] : [25, 50, 90];
+      const eyes = new Set(faux ? [25, 55, 90] : percents);
+      const jobs = percents.map((p) => ({ frame: Math.min(total - 1, Math.round(((total - 1) * p) / 100)), jpeg: eyes.has(p) }));
+      const rendered = await this.ctx.deps.ports.scene.checkFrames(s.tmpDir, jobs, signal);
+      if (rendered.length === 0) return none;
+      const pngs = await Promise.all(rendered.map(async (f) => decodePng(await fsp.readFile(f.png).catch(() => new Uint8Array()))));
+      const facts: FrameFacts[] = rendered.map((f, i) => {
+        const png = pngs[i];
+        return { frame: f.frame, ...(png ? { emptyShare: emptyShare(png) } : {}), ...(f.probe ? { probe: f.probe } : {}) };
+      });
+      const diffs: number[] = [];
+      for (let i = 1; i < pngs.length; i++) {
+        const a = pngs[i - 1];
+        const b = pngs[i];
+        if (a && b) diffs.push(meanDiff(a, b));
+      }
+      await Promise.all(rendered.map((f) => fsp.rm(f.png, { force: true })));
+      const findings = l1({ kind: s.scene.kind, frames: facts, diffs, width: props.width ?? VIDEO.width, height: props.height ?? VIDEO.height });
+      const map = l2(facts);
+      await writeAtomic(path.join(s.tmpDir, `checks-${s.typeChecks}.txt`), [formatFindings(findings) || 'No findings.', map].filter(Boolean).join('\n\n') + '\n');
+      return { findings, map, note: '' };
+    } catch (err) {
+      if (err instanceof PortError && err.code === 'ABORTED') throw err;
+      const why = err instanceof Error ? err.message : String(err);
+      this.ctx.log.warn(`Layout checks did not run for ${s.scene.id}: ${why}`);
+      return { ...none, note: `Layout checks did not run: ${this.ctx.redactor.redact(why).slice(0, 160)}` };
+    }
   }
 
   private async writeProps(s: Session, data: Record<string, unknown> | undefined): Promise<void> {

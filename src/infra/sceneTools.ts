@@ -2,7 +2,7 @@ import { promises as fsp } from 'node:fs';
 import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { resolveInside } from '../core/paths';
-import { PortError, type ProgressFn, type ScenePort, type TypeIssue } from '../core/ports';
+import { PortError, type CheckedFrame, type ProgressFn, type ScenePort, type TypeIssue } from '../core/ports';
 import { redact } from '../core/redact';
 import type { ProcessRunner } from './processRunner';
 import { ErrorCollector, prepareScript, resolveScript } from './scriptHost';
@@ -157,6 +157,32 @@ export class SceneTools implements ScenePort {
       const stage = typeof result?.stage === 'string' ? result.stage.toUpperCase() : 'FAILED';
       const detail = formatIssues(result?.errors) || errors.message || res.stderrTail || `exit ${String(res.code)}`;
       throw new PortError(`SCENE_${stage}`, redact(detail.slice(0, 800)));
+    });
+  }
+
+  async checkFrames(sceneDir: string, frames: Array<{ frame: number; jpeg?: boolean }>, signal: AbortSignal): Promise<CheckedFrame[]> {
+    if (signal.aborted) throw new PortError('ABORTED', 'aborted');
+    return this.locked(signal, async () => {
+      const errors = new ErrorCollector();
+      const { node, scriptPath } = await resolveScript(this.o, 'bundle-scene.mjs');
+      const spec = frames.map((f) => `${Math.max(0, Math.floor(f.frame))}${f.jpeg ? ':j' : ''}`).join(',');
+      let result: Record<string, unknown> | undefined;
+      const res = await this.o.runner.run({
+        cmd: node,
+        args: [scriptPath, path.resolve(sceneDir), '--frames', spec],
+        env: { PLAYWRIGHT_BROWSERS_PATH: browsersDir(this.o.runtimeRoot) },
+        cwd: this.o.runtimeRoot,
+        signal,
+        label: 'check-frames',
+        onJson: (o) => {
+          errors.accept(o);
+          if (typeof o.ok === 'boolean') result = o;
+        }
+      });
+      if (res.aborted || res.code === 130) throw new PortError('ABORTED', 'aborted');
+      if (res.code === 0 && result?.ok === true && Array.isArray(result.frames)) return result.frames as CheckedFrame[];
+      const detail = formatIssues(result?.errors) || errors.message || res.stderrTail || `exit ${String(res.code)}`;
+      throw new PortError('CHECK_FRAMES_FAILED', redact(detail.slice(0, 800)));
     });
   }
 

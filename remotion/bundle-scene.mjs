@@ -175,13 +175,16 @@ export function sceneAssets(sceneDir, props) {
 const activeWork = new Set();
 let cancelSignal;
 
-export async function renderSceneStill(sceneFile, rawProps, outFile, frame) {
+/**
+ * Bundles the scene once and calls `fn({ serveUrl, comp, props, renderStill })` so one bundle can render many stills.
+ * The voice and clip are served from a public dir, as in the final cut (render.mjs); a bare "clip.webm" would 404.
+ */
+async function withBundle(sceneFile, rawProps, workParent, fn) {
   const { bundle } = await import("@remotion/bundler");
   const { renderStill, selectComposition } = await import("@remotion/renderer");
-  const work = fs.mkdtempSync(path.join(path.dirname(outFile), ".still-"));
+  const work = fs.mkdtempSync(path.join(workParent, ".still-"));
   activeWork.add(work);
   try {
-    // Voice and clip are served from a public dir, as in the final cut (render.mjs); a bare "clip.webm" would 404.
     const publicDir = path.join(work, "public");
     fs.mkdirSync(publicDir);
     const { assets, props } = sceneAssets(path.dirname(sceneFile), rawProps);
@@ -220,12 +223,65 @@ registerRoot(Root);
       }),
     });
     const comp = await selectComposition({ serveUrl, id: "scene", inputProps: props, ...(cancelSignal ? { cancelSignal } : {}) });
-    const at = Math.min(comp.durationInFrames - 1, frame ?? Math.floor(comp.durationInFrames / 2));
-    await renderStill({ composition: comp, serveUrl, output: outFile, frame: at, inputProps: props, ...(cancelSignal ? { cancelSignal } : {}) });
+    return await fn({ serveUrl, comp, props, renderStill });
   } finally {
     activeWork.delete(work);
     fs.rmSync(work, { recursive: true, force: true });
   }
+}
+
+export async function renderSceneStill(sceneFile, rawProps, outFile, frame) {
+  await withBundle(sceneFile, rawProps, path.dirname(outFile), async ({ serveUrl, comp, props, renderStill }) => {
+    const at = Math.min(comp.durationInFrames - 1, frame ?? Math.floor(comp.durationInFrames / 2));
+    await renderStill({ composition: comp, serveUrl, output: outFile, frame: at, inputProps: props, ...(cancelSignal ? { cancelSignal } : {}) });
+  });
+}
+
+/**
+ * Renders several frames from one bundle for the layout checks. `jobs` is [{ frame, jpeg }]: every frame gets a full size PNG
+ * (for pixel statistics) and a probe (`DCPROBE {json}` lines the kit's Probe logs in the browser: text boxes, sizes, marks);
+ * a frame with `jpeg: true` also gets a JPEG at two thirds size for a critic that can see.
+ * Returns [{ frame, png, jpg?, probe? }].
+ */
+export async function renderSceneFrames(sceneFile, rawProps, outDir, jobs) {
+  fs.mkdirSync(outDir, { recursive: true });
+  return withBundle(sceneFile, { ...rawProps, probe: true }, outDir, async ({ serveUrl, comp, props, renderStill }) => {
+    const out = [];
+    for (const job of jobs) {
+      const at = Math.min(comp.durationInFrames - 1, Math.max(0, job.frame));
+      let probe;
+      const onBrowserLog = (log) => {
+        const m = /^DCPROBE (.*)$/s.exec(log.text || "");
+        if (m) {
+          try {
+            probe = JSON.parse(m[1]);
+          } catch {
+            /* a cut line is no probe */
+          }
+        }
+      };
+      const png = path.join(outDir, `f${String(at).padStart(5, "0")}.png`);
+      await renderStill({ composition: comp, serveUrl, output: png, frame: at, inputProps: props, onBrowserLog, ...(cancelSignal ? { cancelSignal } : {}) });
+      const item = { frame: at, png, ...(probe ? { probe } : {}) };
+      if (job.jpeg) {
+        const jpg = path.join(outDir, `f${String(at).padStart(5, "0")}.jpg`);
+        await renderStill({
+          composition: comp,
+          serveUrl,
+          output: jpg,
+          frame: at,
+          inputProps: { ...props, probe: false },
+          imageFormat: "jpeg",
+          jpegQuality: 80,
+          scale: 2 / 3,
+          ...(cancelSignal ? { cancelSignal } : {}),
+        });
+        item.jpg = jpg;
+      }
+      out.push(item);
+    }
+    return out;
+  });
 }
 
 // ----------------------------------------------------------------------- run
@@ -288,7 +344,25 @@ if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === imp
   process.on("SIGTERM", onSignal);
   process.on("SIGINT", onSignal);
   const fi = args.indexOf("--frame");
-  running = run(dir, { still: !args.includes("--no-still"), frame: fi >= 0 ? Number(args[fi + 1]) : undefined });
+  const fr = args.indexOf("--frames");
+  if (fr >= 0) {
+    // --frames 15,45:j,90:j  renders those frames from one bundle into <scene>/check (":j" also makes a JPEG). Used by the layout checks.
+    const jobs = String(args[fr + 1] || "")
+      .split(",")
+      .filter(Boolean)
+      .map((s) => ({ frame: Number(s.split(":")[0]), jpeg: s.endsWith(":j") }))
+      .filter((j) => Number.isFinite(j.frame));
+    running = (async () => {
+      const dirAbs = path.resolve(dir);
+      try {
+        const props = JSON.parse(fs.readFileSync(path.join(dirAbs, "props.json"), "utf8"));
+        const frames = await renderSceneFrames(path.join(dirAbs, "Scene.tsx"), props, path.join(dirAbs, "check"), jobs);
+        return { ok: true, frames };
+      } catch (err) {
+        return { ok: false, stage: "frames", errors: [{ file: "", line: 0, column: 0, message: String(err.message || err).slice(0, 1500) }] };
+      }
+    })();
+  } else running = run(dir, { still: !args.includes("--no-still"), frame: fi >= 0 ? Number(args[fi + 1]) : undefined });
   const res = await running;
   if (!aborted) {
     process.stdout.write(JSON.stringify(res) + "\n", () => process.exit(res.ok ? 0 : 1));

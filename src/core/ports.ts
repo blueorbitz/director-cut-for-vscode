@@ -88,11 +88,31 @@ export interface TypeIssue {
   message: string;
 }
 
+/** What the kit's Probe saw on one rendered frame. Same shape as ProbeData in remotion/src/kit/Probe.tsx. */
+export interface FrameProbe {
+  size: { w: number; h: number };
+  texts: Array<{ t: string; x: number; y: number; w: number; h: number; fs: number; color: string }>;
+  marks: Record<string, number>;
+  window?: { x: number; y: number; w: number; h: number };
+  cursor?: { x: number; y: number; click: boolean };
+  ids: Array<{ id: string; x: number; y: number; w: number; h: number }>;
+}
+
+/** One frame rendered for the layout checks. `png` is full size, `jpg` (two thirds size) only when asked for. */
+export interface CheckedFrame {
+  frame: number;
+  png: string;
+  jpg?: string;
+  probe?: FrameProbe;
+}
+
 export interface ScenePort {
   /** `tsc --noEmit` against one scene folder with the kit types. Empty array means clean. */
   typecheck(sceneDir: string, signal: AbortSignal): Promise<TypeIssue[]>;
   /** Bundles Scene.tsx to scene.bundle.mjs and renders still.png. */
   bundleAndStill(sceneDir: string, signal: AbortSignal): Promise<{ bundle: string; still: string }>;
+  /** Renders these frames from one bundle into <sceneDir>/check, with a probe of the page for each. A frame with `jpeg` also gets a JPEG. */
+  checkFrames(sceneDir: string, frames: Array<{ frame: number; jpeg?: boolean }>, signal: AbortSignal): Promise<CheckedFrame[]>;
   /** Full size mp4 of one scene for the review panel and the large view (1:1 with the final cut, a little more compressed). */
   renderPreview(sceneDir: string, outMp4: string, signal: AbortSignal, onProgress?: ProgressFn): Promise<string>;
 }

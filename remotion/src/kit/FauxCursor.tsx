@@ -21,6 +21,8 @@ export const FauxCursor: React.FC<{ path: CursorKey[]; color?: string }> = ({ pa
   const clicking = path.some((p) => p.click && t >= p.t && t < p.t + 0.25);
   return (
     <svg
+      data-dc-cursor
+      data-dc-click={clicking ? "true" : "false"}
       width={36}
       height={36}
       viewBox="0 0 24 24"

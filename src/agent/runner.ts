@@ -109,6 +109,7 @@ function estimateTokens(messages: readonly Msg[]): number {
     for (const p of m.parts) {
       if (p.type === 'text') chars += p.text.length;
       else if (p.type === 'toolResult') chars += p.text.length;
+      else if (p.type === 'image') chars += Math.ceil(p.base64.length / 20); // a picture costs tokens, not characters: a rough share
       else chars += p.name.length + JSON.stringify(p.input).length;
     }
   }
@@ -338,7 +339,7 @@ export class AgentRunner {
       } catch (err) {
         if (req.signal.aborted) throw new ModelError('cancelled', 'cancelled', err);
         // The shape of what was sent (roles, part kinds, call ids; no text), so a refused request can be traced in the log.
-        if (!/cancel/i.test((err as Error).message ?? '')) this.deps.log.warn(`Model refused the request: ${this.deps.redact((err as Error).message)}. Shape: ${messages.map((m) => `[${m.parts.map((p) => (p.type === 'text' ? 'text' : `:${p.id}`)).join(',')}]`).join(' ')}`);
+        if (!/cancel/i.test((err as Error).message ?? '')) this.deps.log.warn(`Model refused the request: ${this.deps.redact((err as Error).message)}. Shape: ${messages.map((m) => `[${m.parts.map((p) => (p.type === 'text' ? 'text' : p.type === 'image' ? 'image' : `:${p.id}`)).join(',')}]`).join(' ')}`);
         // A retry after output repeats the streamed text in the chat, so only an empty attempt is retried.
         if (err instanceof ModelError && err.kind === 'provider' && !produced && attempt < BACKOFF_MS.length) {
           this.deps.log.warn(`Model provider error, retrying in ${BACKOFF_MS[attempt]} ms: ${this.deps.redact(err.message)}`);

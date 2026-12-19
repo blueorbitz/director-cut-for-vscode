@@ -597,7 +597,7 @@ export class SceneBuilder {
       const hits = lintScene(code, { kind: s.scene.kind, ...(events ? { events } : {}) });
       // The render checks cost a bundle and a few stills, so they run only while the builder can still be sent a round.
       const roundsLeft = s.lintRounds < MAX_LINT_ROUNDS;
-      const checks = roundsLeft && ctx.options.layoutChecks !== false ? await this.runChecks(s, signal) : { findings: [], map: '', note: '' };
+      const checks = roundsLeft && ctx.settings().layoutChecks ? await this.runChecks(s, signal) : { findings: [], map: '', note: '' };
       const lintText = hits.length > 0 ? describeLint(hits) : '';
       const checkText = formatFindings(checks.findings);
       if (hits.length === 0 && checks.findings.length === 0) return `ok: ${passed}.${checks.note ? ` ${checks.note}` : ''}`;

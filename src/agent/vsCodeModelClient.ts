@@ -14,14 +14,15 @@ const keyOf = (m: { vendor: string; id: string }): string => `${m.vendor}\u0000$
 
 export function toChatModel(m: vscode.LanguageModelChat): ChatModel {
   // VS Code 1.104 typings omit capabilities on LanguageModelChat, but the object has it (proven in the spike).
-  const caps = (m as unknown as { capabilities?: { supportsToolCalling?: boolean | number; toolCalling?: boolean | number } }).capabilities;
+  const caps = (m as unknown as { capabilities?: { supportsToolCalling?: boolean | number; toolCalling?: boolean | number; imageInput?: boolean } }).capabilities;
   return {
     id: m.id,
     vendor: m.vendor,
     name: m.name,
     family: m.family,
     maxInputTokens: m.maxInputTokens,
-    toolCalling: Boolean(caps?.supportsToolCalling ?? caps?.toolCalling)
+    toolCalling: Boolean(caps?.supportsToolCalling ?? caps?.toolCalling),
+    ...(typeof caps?.imageInput === 'boolean' ? { imageInput: caps.imageInput } : {})
   };
 }
 
@@ -32,6 +33,17 @@ export type ResultStyle = 'withText' | 'resultsOnly';
 export const RESULTS_ONLY_REFUSAL = /ToolResultPart|tool ?result|toolUse|callId/i;
 /** A refusal that says the request needs text to route on (Copilot Auto). */
 export const NEEDS_TEXT_REFUSAL = /needs a prompt|route a request|must (contain|include) text|empty (prompt|message)/i;
+
+/**
+ * A picture as a message part. VS Code 1.104 has no LanguageModelDataPart in its typings (spike S2); a newer VS Code has one, so
+ * it is read at run time. Without it the request fails with a clear error instead of sending the picture as text.
+ */
+export function imagePart(mime: string, base64: string): vscode.LanguageModelTextPart {
+  // Typed as a text part only because the typings have no data part; the message constructor takes either.
+  const api = vscode as unknown as { LanguageModelDataPart?: { image(data: Uint8Array, mime: string): vscode.LanguageModelTextPart } };
+  if (!api.LanguageModelDataPart?.image) throw new ModelError('noImages', 'This version of VS Code cannot send pictures to a model. Update VS Code, or use a critic that reads text only.');
+  return api.LanguageModelDataPart.image(Buffer.from(base64, 'base64'), mime);
+}
 
 /** Builds the vscode messages. Exported for tests that run inside VS Code. */
 export function toVsCodeMessages(messages: readonly Msg[], style: ResultStyle = 'withText'): vscode.LanguageModelChatMessage[] {
@@ -50,7 +62,7 @@ export function toVsCodeMessages(messages: readonly Msg[], style: ResultStyle = 
         if (p.type === 'text' && p.text.length > 0) {
           parts.push(new vscode.LanguageModelTextPart(p.text));
           hasText = true;
-        }
+        } else if (p.type === 'image') parts.push(imagePart(p.mime, p.base64));
       }
       if (parts.length > 0 && !hasText && m.parts.some((p) => p.type === 'toolResult')) parts.push(new vscode.LanguageModelTextPart(RESULT_HINT));
       if (parts.length === 0) parts.push(new vscode.LanguageModelTextPart(' '));

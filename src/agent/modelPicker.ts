@@ -4,7 +4,7 @@ import { ModelError } from './modelClient';
 import type { ChatModel, ModelClient } from './modelClient';
 import type { KeyValueStore, Logger } from '../core/ports';
 
-export const ROLES = ['director', 'capture', 'voiceover', 'scene-builder', 'chat'] as const;
+export const ROLES = ['director', 'capture', 'voiceover', 'scene-builder', 'chat', 'critic'] as const;
 export type Role = (typeof ROLES)[number];
 
 export interface ModelRef {
@@ -50,7 +50,8 @@ export class ModelPicker {
     const models = await this.deps.client.list();
     const base = await this.base(models, opts.requestModel);
     const chosen = this.override(models, opts.role) ?? base;
-    if (!chosen.toolCalling) {
+    // The critic only reads and answers: it uses no tools, so a model without tool calling is fine for it.
+    if (!chosen.toolCalling && opts.role !== 'critic') {
       throw new ModelError('noTools', `${chosen.name} cannot call tools, which Director's Cut needs. Pick another model.`);
     }
     return chosen;

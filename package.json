@@ -604,6 +604,11 @@
               "type": "string",
               "pattern": "^$|^[^/]+/.+$",
               "description": "Model for the job chat: vendor/id."
+            },
+            "critic": {
+              "type": "string",
+              "pattern": "^$|^[^/]+/.+$",
+              "description": "Model for the critic that reviews a scene (Review with AI): vendor/id. Pick one that can see images."
             }
           },
           "additionalProperties": false
@@ -636,6 +641,36 @@
           ],
           "default": "info",
           "description": "How much the Director's Cut log records."
+        },
+        "directorsCut.model.visionOverride": {
+          "type": "object",
+          "default": {},
+          "additionalProperties": {
+            "type": "boolean"
+          },
+          "markdownDescription": "Tells Director's Cut whether a model can see images, as `vendor/id: true or false`, for a model that does not say. Example: `{\"copilot/gpt-4o\": true}`. Without an entry the model's own `imageInput` capability is used, and a model that says nothing is shown as \"vision unknown\". Names are never guessed."
+        },
+        "directorsCut.critic.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Allow the critic: the Review with AI button, and the automatic loop when it is turned on. Turn this off to make no critic call at all."
+        },
+        "directorsCut.critic.autoLoop": {
+          "type": "boolean",
+          "default": false,
+          "markdownDescription": "After each scene is built, run a critic review and send its feedback to the builder by itself, up to the limits below. Off by default. It spends model credit without you in the loop: the **Review with AI** button, which puts the feedback in the box for you to edit, is the default way."
+        },
+        "directorsCut.critic.maxCallsPerJob": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20,
+          "default": 6,
+          "description": "At most this many critic calls for one video, from the button and from the automatic loop together."
+        },
+        "directorsCut.scene.layoutChecks": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "After a scene passes the type check, render a few frames and tell the builder what is wrong with them (text too small, nothing moving, empty stage). No model call. Costs a few seconds per scene."
         }
       }
     },

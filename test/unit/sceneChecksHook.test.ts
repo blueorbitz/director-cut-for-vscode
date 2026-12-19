@@ -2,6 +2,7 @@ import { promises as fsp } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { createAppContext } from '../../src/app/appContext';
+import { DEFAULT_SCENE_SETTINGS } from '../../src/app/jobServiceApi';
 import { Orchestrator } from '../../src/app/orchestrator';
 import { PortError, type CheckedFrame, type FrameProbe } from '../../src/core/ports';
 import { GOOD_SCENE, autoPilot } from '../helpers/fakeModel';
@@ -110,9 +111,9 @@ describe('layout checks after write_scene (scene-polish R6)', () => {
     expect(toolResults(t.h)).toContain('Layout checks did not run: browser crashed');
   });
 
-  it('is off when layoutChecks is false: the renderer is never called', async () => {
+  it('is off when the setting layoutChecks is false: the renderer is never called', async () => {
     const h = makeHarness();
-    const ctx = createAppContext(h.deps, { ...h.options, layoutChecks: false });
+    const ctx = createAppContext({ ...h.deps, settings: () => ({ ...DEFAULT_SCENE_SETTINGS, layoutChecks: false }) }, h.options);
     const orch = new Orchestrator(ctx);
     h.ports.onCheckFrames = renderer(16.8);
     autoPilot(h.client, { sceneTsx: () => GOOD_SCENE });

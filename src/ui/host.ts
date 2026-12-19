@@ -30,6 +30,7 @@ import { pickWorkspaceFolder, forgetWorkspaceFolder } from './workspaceFolder';
 import { TypeDiagnostics } from './typeDiagnostics';
 import { suggestYamlExtension } from './yamlHint';
 import { parseModelRef, roleOverridesReader } from './roleOverrides';
+import { readSceneSettings } from './sceneSettings';
 import { refreshSecrets } from './workspaceSecrets';
 
 /** Settings that are read when the stack starts. The role overrides and the log level are read on every use. */
@@ -103,6 +104,7 @@ export async function activateHost(context: vscode.ExtensionContext, factories: 
     })
   );
   const roleOverrides = roleOverridesReader(() => vscode.workspace.getConfiguration('directorsCut').get<unknown>('model.roleOverrides'), (m) => log.warn(m));
+  const sceneSettings = () => readSceneSettings((key) => vscode.workspace.getConfiguration('directorsCut').get<unknown>(key));
   const actions = new Actions({ api: switchable, log, models, modelState });
   const panelDeps = { extensionUri: context.extensionUri, api: switchable, actions, log, modelState, ready };
   const panels = new JobPanels(panelDeps);
@@ -190,6 +192,7 @@ export async function activateHost(context: vscode.ExtensionContext, factories: 
         },
         roleOverrides,
         defaultModel,
+        settings: sceneSettings,
         tools: toolPaths(),
         resolveRun: (brief) => resolveRunSettings(brief, () => askRunChoice()),
         onBlocked: (b) => {

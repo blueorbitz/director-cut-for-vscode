@@ -22,13 +22,14 @@ export const PROMPTS: Record<Role, string> = {
   capture,
   voiceover,
   'scene-builder': sceneBuilder,
-  chat
+  chat,
+  critic
 };
 
 /**
  * The Critic's prompt: one for a model that sees the stills, one for a model that only reads the checks and the code. The critic has no
  * tools; its answer is one JSON object (see core/criticFix.ts for the fix shape). It is not a Role yet: the critic role arrives with the
- * scene-quality spec.
+ * scene-quality spec. Since then it is a role: rolePromptFor('critic', { mode }) returns the same text.
  */
 export function criticPromptFor(mode: 'vision' | 'text'): string {
   return mode === 'vision' ? critic.trim() : criticText.trim();
@@ -51,7 +52,8 @@ const SKILLS_FOR: Record<Role, readonly string[]> = {
   capture: ['capture'],
   voiceover: ['voiceover'],
   'scene-builder': ['scene-builder', 'stageshow'],
-  chat: []
+  chat: [],
+  critic: []
 };
 
 /**
@@ -71,7 +73,9 @@ function stripFrontmatter(md: string): string {
 }
 
 /** The role prompt followed by the skills the role follows. This is the start of the first user message. */
-export function rolePromptFor(role: Role, opts: { kind?: string } = {}): string {
+export function rolePromptFor(role: Role, opts: { kind?: string; mode?: 'vision' | 'text' } = {}): string {
+  // The critic has its own two prompts and no skills. mode picks the one for a model that sees or one that reads text only.
+  if (role === 'critic') return criticPromptFor(opts.mode ?? 'vision');
   // A card scene needs 2 KB of guidance, not the 15 KB of the screen builder: one layout by name, no pixels.
   if (role === 'scene-builder' && opts.kind === 'card') {
     return [sceneBuilderCard.trim(), UNTRUSTED_RULES, `# Skill: card\n\n${stripFrontmatter(cardSkill)}`].join('\n\n');

@@ -206,7 +206,19 @@ export interface JobServiceDeps {
   roleOverrides?: () => Partial<Record<Role, ModelRef>>;
   /** The default model from settings, used when the user has not picked one. */
   defaultModel?: () => ModelRef | undefined;
+  /** Scene quality and critic settings, read on every use so a change applies at once. */
+  settings?: () => SceneSettings;
 }
+
+/** The settings directorsCut.scene.layoutChecks, directorsCut.critic.* and directorsCut.model.visionOverride. */
+export interface SceneSettings {
+  layoutChecks: boolean;
+  critic: { enabled: boolean; autoLoop: boolean; maxCallsPerJob: number };
+  /** "vendor/id" to true (vision) or false (no vision) */
+  visionOverride: Record<string, boolean>;
+}
+
+export const DEFAULT_SCENE_SETTINGS: SceneSettings = { layoutChecks: true, critic: { enabled: true, autoLoop: false, maxCallsPerJob: 6 }, visionOverride: {} };
 
 /** Signature of the factory in src/app/jobService.ts. */
 export type CreateJobService = (deps: JobServiceDeps) => JobServiceApi;

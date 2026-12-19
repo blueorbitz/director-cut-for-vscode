@@ -8,7 +8,8 @@ export const ROLE_OVERRIDE_KEYS: Readonly<Record<string, Role>> = {
   capture: 'capture',
   sceneBuilder: 'scene-builder',
   voiceover: 'voiceover',
-  chat: 'chat'
+  chat: 'chat',
+  critic: 'critic'
 };
 
 /** "vendor/id" -> ModelRef. The id may itself contain slashes; the vendor is everything before the first one. */

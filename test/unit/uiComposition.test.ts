@@ -10,7 +10,7 @@ import { Redactor } from '../../src/core/redact';
 import type { InfraOptions } from '../../src/infra';
 import { buildStack } from '../../src/ui/composition';
 import { outsidePathLines, refreshGitignores, ROOT_BLOCK_END, ROOT_BLOCK_START, withAuthIgnored, writeRootGitignore } from '../../src/ui/rootGitignore';
-import { parseRoleOverrides } from '../../src/ui/roleOverrides';
+import { parseRoleOverrides, ROLE_OVERRIDE_KEYS } from '../../src/ui/roleOverrides';
 import { pickTaskByLabel } from '../../src/ui/taskPick';
 import { isEnvFileName, loadStoredApiKeys, loadWorkspaceSecrets, refreshSecrets } from '../../src/ui/workspaceSecrets';
 import { FakeJobService } from '../helpers/fakeJobService';
@@ -276,7 +276,9 @@ describe("the 'capture' role override and the chosen folder's tasks", () => {
   it('package.json offers every override key the code reads', async () => {
     const pkg = JSON.parse(await read(path.resolve('package.json'))) as { contributes: { configuration: { properties: Record<string, { properties?: Record<string, unknown> }> } } };
     const props = Object.keys(pkg.contributes.configuration.properties['directorsCut.model.roleOverrides']?.properties ?? {}).sort();
-    expect(props).toEqual(['capture', 'chat', 'director', 'sceneBuilder', 'voiceover']);
+    expect(props).toEqual(['capture', 'chat', 'critic', 'director', 'sceneBuilder', 'voiceover']);
+    // and the code reads exactly those
+    expect(Object.keys(ROLE_OVERRIDE_KEYS).sort()).toEqual(props);
   });
 
   it('picks the task of the chosen folder, then a workspace-wide one, never another folder', () => {

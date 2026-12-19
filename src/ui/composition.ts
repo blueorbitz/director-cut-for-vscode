@@ -4,7 +4,7 @@
 import { promises as fsp } from 'node:fs';
 import path from 'node:path';
 import type { ModelClient } from '../agent/modelClient';
-import type { CreateJobService, JobServiceApi } from '../app/jobServiceApi';
+import type { CreateJobService, JobServiceApi, SceneSettings } from '../app/jobServiceApi';
 import { authStatePathOf, dataRootOf, defaultLoaded, runtimeRootOf, type LoadedConfig } from '../core/config';
 import { writeJsonAtomic } from '../core/fsAtomic';
 import { JobStore } from '../core/jobStore';
@@ -40,6 +40,8 @@ export interface StackInput {
   roleOverrides?: () => Partial<Record<Role, ModelRef>>;
   /** The setting directorsCut.model.default: the model used until the user picks one. */
   defaultModel?: () => ModelRef | undefined;
+  /** Scene quality and critic settings, read on every use. */
+  settings?: () => SceneSettings;
   /** Shows why a call did not start (untrusted workspace, failed setup check). Without it the thrown BlockedError carries the text. */
   onBlocked?: (blocked: Blocked) => void;
   /** R3.5: asks what to do when look is real and there is no way to run the app. */
@@ -120,7 +122,8 @@ export async function buildStack(input: StackInput): Promise<Stack> {
     log: input.log,
     secrets,
     ...(input.roleOverrides ? { roleOverrides: input.roleOverrides } : {}),
-    ...(input.defaultModel ? { defaultModel: input.defaultModel } : {})
+    ...(input.defaultModel ? { defaultModel: input.defaultModel } : {}),
+    ...(input.settings ? { settings: input.settings } : {})
   });
 
   // One guard for every entry point (commands, panel, chat): Workspace Trust and the setup preflight (A-06, A-07).

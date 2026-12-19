@@ -17,7 +17,7 @@ import type { JobStore } from '../core/jobStore';
 import type { Logger } from '../core/ports';
 import { Redactor } from '../core/redact';
 import { classifyUrl } from '../core/urlSafety';
-import type { JobEvent, JobServiceDeps, Unsubscribe } from './jobServiceApi';
+import { DEFAULT_SCENE_SETTINGS, type JobEvent, type JobServiceDeps, type SceneSettings, type Unsubscribe } from './jobServiceApi';
 import { ChatThread } from './chatThread';
 
 /** Extras for tests. The extension passes none of them. */
@@ -28,8 +28,6 @@ export interface ServiceOptions {
   clock?: Clock;
   /** Per-scene wait after a type error loop, for tests that want it instant. */
   maxTypecheckRetries?: number;
-  /** Render a few frames after a scene passes the type check and tell the builder what is wrong with them. Default true. */
-  layoutChecks?: boolean;
 }
 
 export class EventBus {
@@ -64,6 +62,8 @@ export interface AppContext {
   readonly chat: ChatThread;
   readonly bus: EventBus;
   readonly options: ServiceOptions;
+  /** The scene quality and critic settings as they are now. */
+  readonly settings: () => SceneSettings;
   /** Events raised by tools while a run is going: used to learn that a URL needs confirmation. */
   readonly agentEvents: Array<(e: AgentEvent) => void>;
   /**
@@ -196,7 +196,8 @@ export function createAppContext(deps: JobServiceDeps, options: ServiceOptions =
     toolEnv.ownHosts = ownHostsOfConfig(next);
   };
 
-  return { deps, store: deps.store, log: deps.log, clock, redactor, picker, registry, runner, toolEnv, chat, bus, options, agentEvents, configOf, freezeConfig, releaseConfig, setConfig, emit };
+  const settings = (): SceneSettings => deps.settings?.() ?? DEFAULT_SCENE_SETTINGS;
+  return { deps, store: deps.store, log: deps.log, clock, redactor, picker, registry, runner, toolEnv, chat, bus, options, settings, agentEvents, configOf, freezeConfig, releaseConfig, setConfig, emit };
 }
 
 export interface RoleRun {

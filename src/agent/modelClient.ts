@@ -10,12 +10,16 @@ export interface ChatModel {
   maxInputTokens: number;
   /** Whether the model advertises tool calling. */
   toolCalling: boolean;
+  /** What the model says about images (capabilities.imageInput): true, false, or missing when it does not say. Never guessed from the name. */
+  imageInput?: boolean;
 }
 
 export type MsgPart =
   | { type: 'text'; text: string }
   | { type: 'toolCall'; id: string; name: string; input: Record<string, unknown> }
-  | { type: 'toolResult'; id: string; text: string };
+  | { type: 'toolResult'; id: string; text: string }
+  /** A picture for a model that can see. Only the critic sends these. */
+  | { type: 'image'; mime: 'image/jpeg' | 'image/png'; base64: string };
 
 /** The VS Code model API has no system role. Put instructions in the first user message. */
 export interface Msg {
@@ -34,7 +38,7 @@ export type StreamEvent =
   | { type: 'text'; value: string }
   | { type: 'toolCall'; id: string; name: string; input: Record<string, unknown> };
 
-export type ModelErrorKind = 'consent' | 'quota' | 'provider' | 'policy' | 'cancelled' | 'contextTooLong' | 'noModel' | 'noTools' | 'unknown';
+export type ModelErrorKind = 'consent' | 'quota' | 'provider' | 'policy' | 'cancelled' | 'contextTooLong' | 'noModel' | 'noTools' | 'noImages' | 'unknown';
 
 export class ModelError extends Error {
   constructor(

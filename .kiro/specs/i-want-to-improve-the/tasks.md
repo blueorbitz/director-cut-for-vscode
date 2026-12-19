@@ -75,10 +75,10 @@ Independent of SQ except T2.6.
 
 ## M3. Faux realism (R6)
 
-- [ ] **T3.1 Live helpers.** `remotion/src/kit/live/`: `useTyped`, `Caret`, `useLoaded`, `Skeleton`, `Stagger`, `usePress`, `ToastIn`, each with the `data-dc-*` mark of D6.1.
+- [x] **T3.1 Live helpers.** `remotion/src/kit/live/`: `useTyped`, `TextCaret` (named so it does not clash with Stageshow's `Caret`), `useLoaded`, `Skeleton`, `Stagger`, `usePress`, `ToastIn`, each with the `data-dc-*` mark of D6.1.
   Tests: pure parts (`useTyped` string at frame N, `usePress` curve, `useLoaded` phases); a still of each is not blank. (R6.1)
   Done when: tests pass.
-- [ ] **T3.2 Hover helper.** S2 result: `FauxCursor` does not read the DOM, so hover is a pure `useHover(path, rect)` in `kit/live/` that returns an eased 0 to 1 while the cursor is inside the rect.
+- [x] **T3.2 Hover helper.** S2 result: `FauxCursor` does not read the DOM, so hover is a pure `useHover(path, rect)` in `kit/live/` that returns an eased 0 to 1 while the cursor is inside the rect.
   Tests: 0 before the cursor arrives, ramps to 1 inside, back to 0 after it leaves, rect given in pixels.
   Done when: tests pass.
 - [ ] **T3.3 Sample data.** `DATASETS` (8 kinds, at least 14 rows each, mixed lengths, statuses, dates) and `sampleRows(kind, count, offset)` in `kit/sampleData.ts`.

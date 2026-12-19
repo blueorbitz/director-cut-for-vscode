@@ -16,3 +16,4 @@ export { StageSurface } from "./StageSurface";
 export type { StageSurfaceProps } from "./StageSurface";
 export * from "./cards";
 export * from "./camera";
+export * from "./live";

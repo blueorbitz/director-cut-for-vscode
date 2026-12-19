@@ -201,7 +201,7 @@ New folder `remotion/src/kit/live/`, exported from `@dc/kit`. All are pure funct
 | Helper | Use | Notes |
 |---|---|---|
 | `useTyped(text, startSec, cps = 16)` | text typed into a field | returns the visible string; `Caret` shows at its end |
-| `Caret` | blinking text caret | blink period 1 s; `data-dc-caret` attribute for the probe |
+| `TextCaret` | blinking text caret (not `Caret`: Stageshow already exports one) | blink period 1 s; `data-dc-caret` attribute for the probe |
 | `useLoaded(atSec, dur = 0.5)` | loading phase | returns `{ loading: boolean, progress }` |
 | `Skeleton` | grey bars while loading | shimmer from frame count; `data-dc-skeleton` |
 | `Stagger` | children enter one after another | 60 ms gap, 12 px rise, ease out |

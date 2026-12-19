@@ -37,7 +37,7 @@ Independent of SQ.
 - [x] **T1.2 Four layouts.** `TitleCard`, `StatCard`, `ListCard`, `QuoteCard` with the sizes of D8.1 (body at least 28 px), one non-text element each, truncation with `…` at 60 and 90 characters, `ListCard` 3 to 5 items.
   Tests: a still of each layout with long text stays inside the 96 px margin (pixel check on edges); `ListCard` with 2 or 6 items is a type error (`// @ts-expect-error` test). (R8.2, R8.3)
   Done when: tests pass and the four stills are saved under `docs/shots/cards/` for you to look at.
-- [ ] **T1.3 Card prompt and example.** `skills/scene-builder/CARD.md` (about 2 KB, with a 25-line example inline). `rolePromptFor` loads it instead of the scene-builder and stageshow skills when the scene kind is `card`. Regenerate `kit-api.md` with `scripts/kit-api.mjs`.
+- [x] **T1.3 Card prompt and example.** `skills/scene-builder/CARD.md` (about 2 KB, with a 25-line example inline). `rolePromptFor` loads it instead of the scene-builder and stageshow skills when the scene kind is `card`. Regenerate `kit-api.md` with `scripts/kit-api.mjs`.
   Tests: card prompt is under 4 KB; other kinds are byte-identical to before; the inline example type-checks (runtime-gated). (R8.4, R8.6)
   Done when: tests pass.
 - [ ] **T1.4 Card lint rules.** In `src/agent/sceneLint.ts` (create it with the rule shape of SQ D6 if SQ has not landed; same `LintHit` type): `no-plain-card`, `need-layout`, `need-card-stage`, `text-only`. Add the 28 px card threshold to the scan options for L1 later.

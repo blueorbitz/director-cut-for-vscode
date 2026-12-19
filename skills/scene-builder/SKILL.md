@@ -67,9 +67,9 @@ Build the actual product screen from Stageshow parts (`Window`, `Row`, `Card`, `
 - Do not use Stageshow's `Stage`, `Act` or its own cursor: they run on timers. Load the `stageshow` skill for the look and the parts.
 - Do not use `Card` for a faux scene. Do not render `ITEMS.map(...)` as a list of headings and captions. That is a slide, not the product.
 
-### `card` (opening or closing only)
+### `card` (short opening, closing or one idea)
 
-Use `<Card title=... subtitle=... brand={props.brand} />` only when the storyboard says this is the short opening or closing. Keep it to one line and one supporting line. Never put a feature list, a step list, or a paragraph on a card. If the scene is not an opening or closing, it must not be a card.
+Draw it with one layout from `@dc/kit` inside `CardStage`: `TitleCard`, `StatCard` (one number), `ListCard` (3 to 5 short lines) or `QuoteCard`. Pick the layout by name and fill its props; place nothing by pixel. Do not use the plain `Card`. A card is never a paragraph or a long feature list. If the scene is not an opening, a closing or a single idea, it must not be a card.
 
 ### Explainer scenes
 

@@ -206,6 +206,8 @@ export interface RoleRun {
   /** The model the user picked in the UI, when there is one. */
   model?: ChatModel;
   label?: string;
+  /** The kind of the scene being built (record, faux, card): the scene builder gets a prompt that fits it. */
+  sceneKind?: string;
   snapshot?: string;
   sceneFiles?: Array<{ path: string; text: string }>;
   chatLines?: string[];
@@ -224,7 +226,7 @@ export async function runRole(ctx: AppContext, r: RoleRun): Promise<RunResult> {
     ...(r.sceneId ? { sceneId: r.sceneId } : {}),
     model,
     signal: r.signal,
-    rolePrompt: rolePromptFor(r.role),
+    rolePrompt: rolePromptFor(r.role, r.sceneKind ? { kind: r.sceneKind } : {}),
     ...(r.label ? { label: r.label } : {}),
     ...(r.onText ? { onText: r.onText } : {}),
     ...(r.mustFinish ? { mustFinish: r.mustFinish } : {}),

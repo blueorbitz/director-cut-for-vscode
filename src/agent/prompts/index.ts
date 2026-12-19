@@ -5,9 +5,11 @@ import capture from './capture.md';
 import chat from './chat.md';
 import director from './director.md';
 import sceneBuilder from './scene-builder.md';
+import sceneBuilderCard from './scene-builder-card.md';
 import voiceover from './voiceover.md';
 import kitApi from './kit-api.md';
 import captureSkill from '../../../skills/capture/SKILL.md';
+import cardSkill from '../../../skills/scene-builder/CARD.md';
 import sceneBuilderSkill from '../../../skills/scene-builder/SKILL.md';
 import stageshowSkill from '../../../skills/stageshow/SKILL.md';
 import storyboardingSkill from '../../../skills/storyboarding/SKILL.md';
@@ -29,7 +31,8 @@ export const SKILLS: Record<string, string> = {
   capture: captureSkill,
   voiceover: voiceoverSkill,
   'scene-builder': sceneBuilderSkill,
-  stageshow: stageshowSkill
+  stageshow: stageshowSkill,
+  card: cardSkill
 };
 
 const SKILLS_FOR: Record<Role, readonly string[]> = {
@@ -57,7 +60,11 @@ function stripFrontmatter(md: string): string {
 }
 
 /** The role prompt followed by the skills the role follows. This is the start of the first user message. */
-export function rolePromptFor(role: Role): string {
+export function rolePromptFor(role: Role, opts: { kind?: string } = {}): string {
+  // A card scene needs 2 KB of guidance, not the 15 KB of the screen builder: one layout by name, no pixels.
+  if (role === 'scene-builder' && opts.kind === 'card') {
+    return [sceneBuilderCard.trim(), UNTRUSTED_RULES, `# Skill: card\n\n${stripFrontmatter(cardSkill)}`].join('\n\n');
+  }
   const parts = [PROMPTS[role].trim(), UNTRUSTED_RULES];
   for (const name of SKILLS_FOR[role]) {
     const skill = SKILLS[name];

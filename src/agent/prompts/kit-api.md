@@ -11,6 +11,8 @@ Use these props and no others. A prop that is not listed is a type error. Option
 - <Callout> props: { text: string; x: number; y: number; from: number; to: number; color?: string }
 - <Captions> props: { cues: Cue[] }
 - <Card> props: { title: string; subtitle?: string; brand: Brand }
+- <CardStage> props: { brand: Brand; look?: 'light' | 'dark'; children: ReactNode }
+- type CardStageProps = { brand: Brand; look?: 'light' | 'dark'; children: ReactNode }
 - type Cue = { start: number; end: number; text: string }
 - type CursorKey = { t: number; x: number; y: number; click?: boolean }
 - const DEFAULT_PADDING: 0.6
@@ -21,12 +23,18 @@ Use these props and no others. A prop that is not listed is a type error. Option
 - <Highlight> props: { box: [number, number, number, number]; from: number; to: number; color?: string }
 - const HIGHLIGHT: '#facc15'
 - const INK: '#0f172a'
+- <ListCard> props: { title: string; items: [ListItem, ListItem, ListItem] | [ListItem, ListItem, ListItem, ListItem] | [ListItem, ListItem, ListItem, ListItem, ListItem] }
+- type ListCardProps = { title: string; items: [ListItem, ListItem, ListItem] | [ListItem, ListItem, ListItem, ListItem] | [ListItem, ListItem, ListItem, ListItem, ListItem] }
+- type ListItem = { icon: 'check' | 'plus' | 'close' | 'chevron-right' | 'chevron-down' | 'search' | 'globe' | 'external' | 'clock' | 'archive' | 'trash' | 'more' | 'arrow' | 'file' | 'user' | 'bell' | 'card' | 'bolt' | 'lock' | 'play' | 'pause' | 'faceid' | 'wifi' | 'heart' | 'star' | 'calendar' | 'mail' | 'send' | 'home' | 'gear' | 'grip' | 'chip' | 'contactless'; text: string }
+- type ListItems = { 0: ListItem; 1: ListItem; 2: ListItem; length: 4 | 3 | 5; toString: (() => string) | (() => string) | (() => string); toLocaleString: { (): string; (locales: string | string[], options?: (NumberFormatOptions & DateTimeFormatOptions) | undefined): string; } | { (): string; (locales: string | string[], options?: (NumberFormatOptions & DateTimeFormatOptions) | undefined): string; } | { (): string; (locales: string | string[], options?: (NumberFormatOptions & DateTimeFormatOptions) | undefined): string; }; pop: (() => ListItem | undefined) | (() => ListItem | undefined) | (() => ListItem | undefined); push: ((...items: ListItem[]) => number) | ((...items: ListItem[]) => number) | ((...items: ListItem[]) => number); concat: { (...items: ConcatArray<ListItem>[]): ListItem[]; (...items: (ListItem | ConcatArray<ListItem>)[]): ListItem[]; } | { (...items: ConcatArray<ListItem>[]): ListItem[]; (...items: (ListItem | ConcatArray<ListItem>)[]): ListItem[]; } | { (...items: ConcatArray<ListItem>[]): ListItem[]; (...items: (ListItem | ConcatArray<ListItem>)[]): ListItem[]; }; join: ((separator?: string | undefined) => string) | ((separator?: string | undefined) => string) | ((separator?: strin ...
 - <MaskBox> props: { region: MaskRegion }
 - type MaskRegion = { box: [number, number, number, number]; style: 'blur' | 'box'; start?: number; end?: number }
 - maskVisible(m: MaskRegion, t: number)
 - const MUTED: '#64748b'
 - onColor(hex: string)
 - const PAPER: '#ffffff'
+- <QuoteCard> props: { quote: string; by: string } (plus the standard HTML attributes)
+- type QuoteCardProps = { quote: string; by: string } (plus the standard HTML attributes)
 - <RecordedClip> props: { src: string; maskRegions?: MaskRegion[]; children?: ReactNode }
 - const SAMPLE_ROWS: { id: string; label: string; status: string; amount: string; }[]
 - const SAMPLE_URL: 'app.example.com'
@@ -35,7 +43,12 @@ Use these props and no others. A prop that is not listed is a type error. Option
 - type SceneProps = { id: string; title: string; brand: Brand; fps: number; width: number; height: number; audioSeconds: number; padding: number; durationInFrames: number; audio: string; cues: Cue[]; clip?: string; maskRegions?: MaskRegion[]; data?: { [x: string]: unknown; } }
 - <StageSurface> props: { accent?: string; theme?: 'light' | 'dark' | 'blueprint' | 'glass'; palette?: 'accent' | 'mono'; fidelity?: 'minimal' | 'standard' | 'realistic'; width: string | number; height: string | number; style?: CSSProperties; children: ReactNode }
 - type StageSurfaceProps = { accent?: string; theme?: 'light' | 'dark' | 'blueprint' | 'glass'; palette?: 'accent' | 'mono'; fidelity?: 'minimal' | 'standard' | 'realistic'; width: string | number; height: string | number; style?: CSSProperties; children: ReactNode }
+- <StatCard> props: { value: string; label: string; delta?: string; note?: string }
+- type StatCardProps = { value: string; label: string; delta?: string; note?: string }
 - <StepBadge> props: { n: number; x: number; y: number; from: number; to: number; color?: string }
+- <TitleCard> props: { title: string; subtitle?: string; eyebrow?: string }
+- type TitleCardProps = { title: string; subtitle?: string; eyebrow?: string }
+- useCardMotion()
 - windowOpacity(t: number, from: number, to: number, fade: number)
 - <Zoom> props: { focus: [number, number]; scale?: number; from: number; to: number; children: ReactNode }
 
@@ -45,8 +58,8 @@ Use these props and no others. A prop that is not listed is a type error. Option
 - <Avatar> props: { name?: string; plain?: boolean; size?: number; tone?: 'accent' | 'ink' | 'success' | 'person' | 'ios'; src?: string; ring?: 'pending' | 'waiting' | 'confirmed' | 'declined'; className?: string; id?: string; style?: CSSProperties; title?: string; color?: string; children?: ReactNode } (plus the standard HTML attributes)
 - type AvatarProps = { name?: string; plain?: boolean; size?: number; tone?: 'accent' | 'ink' | 'success' | 'person' | 'ios'; src?: string; ring?: 'pending' | 'waiting' | 'confirmed' | 'declined'; className?: string; id?: string; style?: CSSProperties; title?: string; color?: string; children?: ReactNode } (plus the standard HTML attributes)
 - <Badge> props: { className?: string; id?: string; style?: CSSProperties; title?: string; color?: string; children?: ReactNode; tone?: 'accent' | 'success' | 'neutral' | 'danger' | 'warning'; dot?: boolean; icon?: ReactNode } (plus the standard HTML attributes)
-- <Bar> props: { w: string | number; h?: number; tone?: 4 | 2 | 1 | 3 | 5; r?: number; shrink?: boolean; className?: string; id?: string; style?: CSSProperties; title?: string; color?: string; children?: ReactNode } (plus the standard HTML attributes)
-- type BarProps = { w: string | number; h?: number; tone?: 4 | 2 | 1 | 3 | 5; r?: number; shrink?: boolean; className?: string; id?: string; style?: CSSProperties; title?: string; color?: string; children?: ReactNode } (plus the standard HTML attributes)
+- <Bar> props: { w: string | number; h?: number; tone?: 4 | 3 | 5 | 2 | 1; r?: number; shrink?: boolean; className?: string; id?: string; style?: CSSProperties; title?: string; color?: string; children?: ReactNode } (plus the standard HTML attributes)
+- type BarProps = { w: string | number; h?: number; tone?: 4 | 3 | 5 | 2 | 1; r?: number; shrink?: boolean; className?: string; id?: string; style?: CSSProperties; title?: string; color?: string; children?: ReactNode } (plus the standard HTML attributes)
 - between(a: { x: number; y: number; }, b: { x: number; y: number; })
 - bezier(e: Bezier | 'house' | 'through' | 'settle' | 'enter' | 'trip' | 'camera')
 - type Bezier = { 0: number; 1: number; 2: number; 3: number; length: 4; toString: () => string; toLocaleString: { (): string; (locales: string | string[], options?: (NumberFormatOptions & DateTimeFormatOptions) | undefined): string; }; concat: { (...items: ConcatArray<number>[]): number[]; (...items: (number | ConcatArray<number>)[]): number[]; }; join: (separator?: string | undefined) => string; slice: (start?: number | undefined, end?: number | undefined) => number[]; indexOf: (searchElement: number, fromIndex?: number | undefined) => number; lastIndexOf: (searchElement: number, fromIndex?: number | undefined) => number; every: { <S extends number>(predicate: (value: number, index: number, array: readonly number[]) => value is S, thisArg?: any): this is readonly S[]; (predicate: (value: number, index: number, array: readonly number[]) => unknown, thisArg?: any): boolean; }; some: (predicate: (value: number, index: number, array: readonly number[]) => unknown, thisArg?: any) => boolean; forEach: (callbackfn: (value: number, index: number, array: readonly number[]) => void, thisArg?: any) => void; map: <U>(callbackfn: (value: number, index: number, array: readonly number[]) => U, thisArg?: any) = ...
@@ -65,7 +78,7 @@ Use these props and no others. A prop that is not listed is a type error. Option
 - <Caret> props: { still?: boolean }
 - cellOf(value: number, size: number, prev: number | null, hysteresis: number)
 - <Chart> props: { data: number[]; kind?: 'line' | 'bars'; width: number; height: number; show?: boolean; area?: boolean; dot?: boolean; max?: number; className?: string; style?: CSSProperties }
-- chartPoints(__0: { data: number[]; kind?: 'line' | 'bars' | undefined; width: number; height: number; dot?: boolean | undefined; max?: number | undefined; })
+- chartPoints(__0: { height: number; max?: number | undefined; width: number; data: number[]; kind?: 'line' | 'bars' | undefined; dot?: boolean | undefined; })
 - type ChartProps = { data: number[]; kind?: 'line' | 'bars'; width: number; height: number; show?: boolean; area?: boolean; dot?: boolean; max?: number; className?: string; style?: CSSProperties }
 - <Check> props: { className?: string; id?: string; style?: CSSProperties; title?: string; color?: string; children?: ReactNode; on: boolean; pending?: boolean; size?: number } (plus the standard HTML attributes)
 - <Chip> props: { show?: boolean; remove?: string; gap?: number; children: ReactNode; className?: string; style?: CSSProperties }
@@ -80,24 +93,24 @@ Use these props and no others. A prop that is not listed is a type error. Option
 - <Count> props: { value: number; format?: (n: number) => string; duration?: number; stagger?: number; className?: string; id?: string; style?: CSSProperties; title?: string; color?: string; children?: ReactNode } (plus the standard HTML attributes)
 - type CountProps = { value: number; format?: (n: number) => string; duration?: number; stagger?: number; className?: string; id?: string; style?: CSSProperties; title?: string; color?: string; children?: ReactNode } (plus the standard HTML attributes)
 - type CursorKind = 'pointer' | 'ibeam' | 'crosshair' | 'hand' | 'open' | 'grab' | 'wait' | 'resize-ns' | 'resize-ew' | 'resize-nwse' | 'resize-nesw'
-- type CursorStyle = 'large' | 'real' | 'circle' | 'touch' | 'arrow'
+- type CursorStyle = 'arrow' | 'large' | 'real' | 'circle' | 'touch'
 - <Divider> props: { className?: string; id?: string; style?: CSSProperties; title?: string; color?: string; children?: ReactNode; vertical?: boolean; inset?: number } (plus the standard HTML attributes)
-- <Draft> props: { value: string; full?: string; editing: boolean; placeholder?: string; className?: string; id?: string; style?: CSSProperties; title?: string; color?: string } (plus the standard HTML attributes)
-- type DraftProps = { value: string; full?: string; editing: boolean; placeholder?: string; className?: string; id?: string; style?: CSSProperties; title?: string; color?: string } (plus the standard HTML attributes)
+- <Draft> props: { value: string; full?: string; editing: boolean; placeholder?: string; className?: string; color?: string; id?: string; style?: CSSProperties; title?: string } (plus the standard HTML attributes)
+- type DraftProps = { value: string; full?: string; editing: boolean; placeholder?: string; className?: string; color?: string; id?: string; style?: CSSProperties; title?: string } (plus the standard HTML attributes)
 - const EASE: { readonly house: readonly [0.65, 0, 0.1, 1]; readonly through: readonly [0.8, 0, 0.1, 1]; readonly settle: readonly [0.05, 0.85, 0.3, 1]; readonly enter: readonly [0.1, 0.8, 0.3, 0.95]; readonly trip: readonly [0.78, 0, 0.17, 1]; readonly camera: readonly [0.45, 0, 0.1, 1]; }
 - easeCss(e: Bezier | 'house' | 'through' | 'settle' | 'enter' | 'trip' | 'camera')
 - type EaseName = 'house' | 'through' | 'settle' | 'enter' | 'trip' | 'camera'
 - <Expand> props: { className?: string; id?: string; style?: CSSProperties; title?: string; color?: string; children?: ReactNode; open: boolean; from: { x: number; y: number; width: number; height: number; }; radius?: number; duration?: number; face?: ReactNode } (plus the standard HTML attributes)
 - <Facepile> props: { names: string[]; size?: number; overlap?: number; gap?: number; tones?: ('accent' | 'ink' | 'success' | 'person' | 'ios' | undefined)[]; className?: string; style?: CSSProperties }
 - type Fidelity = 'minimal' | 'standard' | 'realistic'
-- <Field> props: { label?: ReactNode; value: string; placeholder?: string; focused?: boolean; password?: boolean; status?: 'valid' | 'error'; chip?: boolean; remove?: string; leading?: ReactNode; trailing?: ReactNode; box?: HTMLAttributes<HTMLDivElement> & Record<`data-${string}`, unknown>; className?: string; id?: string; style?: CSSProperties; title?: string; color?: string } (plus the standard HTML attributes)
-- type FieldProps = { label?: ReactNode; value: string; placeholder?: string; focused?: boolean; password?: boolean; status?: 'valid' | 'error'; chip?: boolean; remove?: string; leading?: ReactNode; trailing?: ReactNode; box?: HTMLAttributes<HTMLDivElement> & Record<`data-${string}`, unknown>; className?: string; id?: string; style?: CSSProperties; title?: string; color?: string } (plus the standard HTML attributes)
+- <Field> props: { label?: ReactNode; value: string; placeholder?: string; focused?: boolean; password?: boolean; status?: 'valid' | 'error'; chip?: boolean; remove?: string; leading?: ReactNode; trailing?: ReactNode; box?: HTMLAttributes<HTMLDivElement> & Record<`data-${string}`, unknown>; className?: string; color?: string; id?: string; style?: CSSProperties; title?: string } (plus the standard HTML attributes)
+- type FieldProps = { label?: ReactNode; value: string; placeholder?: string; focused?: boolean; password?: boolean; status?: 'valid' | 'error'; chip?: boolean; remove?: string; leading?: ReactNode; trailing?: ReactNode; box?: HTMLAttributes<HTMLDivElement> & Record<`data-${string}`, unknown>; className?: string; color?: string; id?: string; style?: CSSProperties; title?: string } (plus the standard HTML attributes)
 - <Fly> props: { from: { x: number; y: number; width: number; height: number; }; to: { x: number; y: number; width: number; height: number; }; go: boolean; held?: boolean; duration?: number; children: ReactNode; className?: string }
 - type FlyProps = { from: { x: number; y: number; width: number; height: number; }; to: { x: number; y: number; width: number; height: number; }; go: boolean; held?: boolean; duration?: number; children: ReactNode; className?: string }
 - <Follow> props: { to: { x: number; y: number; width: number; height: number; }; stiffness?: number; children?: ReactNode; className?: string; id?: string; style?: CSSProperties; title?: string; color?: string } (plus the standard HTML attributes)
 - type FollowProps = { to: { x: number; y: number; width: number; height: number; }; stiffness?: number; children?: ReactNode; className?: string; id?: string; style?: CSSProperties; title?: string; color?: string } (plus the standard HTML attributes)
-- <Icon> props: { name: 'arrow' | 'check' | 'plus' | 'close' | 'chevron-right' | 'chevron-down' | 'search' | 'globe' | 'external' | 'clock' | 'archive' | 'trash' | 'more' | 'file' | 'user' | 'bell' | 'card' | 'bolt' | 'lock' | 'play' | 'pause' | 'faceid' | 'wifi' | 'heart' | 'star' | 'calendar' | 'mail' | 'send' | 'home' | 'gear' | 'grip' | 'chip' | 'contactless'; size?: number; stroke?: number; filled?: boolean; className?: string; style?: CSSProperties }
-- type IconName = 'arrow' | 'check' | 'plus' | 'close' | 'chevron-right' | 'chevron-down' | 'search' | 'globe' | 'external' | 'clock' | 'archive' | 'trash' | 'more' | 'file' | 'user' | 'bell' | 'card' | 'bolt' | 'lock' | 'play' | 'pause' | 'faceid' | 'wifi' | 'heart' | 'star' | 'calendar' | 'mail' | 'send' | 'home' | 'gear' | 'grip' | 'chip' | 'contactless'
+- <Icon> props: { name: 'check' | 'plus' | 'close' | 'chevron-right' | 'chevron-down' | 'search' | 'globe' | 'external' | 'clock' | 'archive' | 'trash' | 'more' | 'arrow' | 'file' | 'user' | 'bell' | 'card' | 'bolt' | 'lock' | 'play' | 'pause' | 'faceid' | 'wifi' | 'heart' | 'star' | 'calendar' | 'mail' | 'send' | 'home' | 'gear' | 'grip' | 'chip' | 'contactless'; size?: number; stroke?: number; filled?: boolean; className?: string; style?: CSSProperties }
+- type IconName = 'check' | 'plus' | 'close' | 'chevron-right' | 'chevron-down' | 'search' | 'globe' | 'external' | 'clock' | 'archive' | 'trash' | 'more' | 'arrow' | 'file' | 'user' | 'bell' | 'card' | 'bolt' | 'lock' | 'play' | 'pause' | 'faceid' | 'wifi' | 'heart' | 'star' | 'calendar' | 'mail' | 'send' | 'home' | 'gear' | 'grip' | 'chip' | 'contactless'
 - inset(r: { x: number; y: number; width: number; height: number; }, by: number)
 - installVirtualClock(opts: { fps?: number | undefined; epoch?: number | undefined; onLayout?: (() => void) | undefined; })
 - <Kbd> props: { className?: string; id?: string; style?: CSSProperties; title?: string; color?: string; children?: ReactNode; keys: string[]; plain?: boolean } (plus the standard HTML attributes)
@@ -110,8 +123,8 @@ Use these props and no others. A prop that is not listed is a type error. Option
 - type LookTokens = { [token: `--ss-${string}`]: string; }
 - <Menu> props: { items: ReactNode[]; value?: number; targets?: (string | undefined)[]; className?: string; style?: CSSProperties }
 - <Meter> props: { value: number; tone?: 'accent' | 'ink' | 'success' | 'danger' | 'warning'; className?: string; style?: CSSProperties }
-- <Notification> props: { icon?: ReactNode; title: ReactNode; body?: ReactNode; time?: string; banner?: boolean; children?: ReactNode; className?: string; id?: string; style?: CSSProperties; color?: string } (plus the standard HTML attributes)
-- type NotificationProps = { icon?: ReactNode; title: ReactNode; body?: ReactNode; time?: string; banner?: boolean; children?: ReactNode; className?: string; id?: string; style?: CSSProperties; color?: string } (plus the standard HTML attributes)
+- <Notification> props: { icon?: ReactNode; title: ReactNode; body?: ReactNode; time?: string; banner?: boolean; className?: string; color?: string; id?: string; style?: CSSProperties; children?: ReactNode } (plus the standard HTML attributes)
+- type NotificationProps = { icon?: ReactNode; title: ReactNode; body?: ReactNode; time?: string; banner?: boolean; className?: string; color?: string; id?: string; style?: CSSProperties; children?: ReactNode } (plus the standard HTML attributes)
 - type Palette = 'accent' | 'mono'
 - <Phone> props: { width: number; frame?: 'pro' | 'photo' | 'bezel' | 'soft' | 'bare' | 'silver' | 'clay' | 'outline' | 'android'; time?: string; island?: boolean; status?: boolean; dark?: boolean; wallpaper?: string; children?: ReactNode; className?: string; id?: string; style?: CSSProperties; title?: string; color?: string } (plus the standard HTML attributes)
 - type PhoneFrame = 'pro' | 'photo' | 'bezel' | 'soft' | 'bare' | 'silver' | 'clay' | 'outline' | 'android'
@@ -127,8 +140,8 @@ Use these props and no others. A prop that is not listed is a type error. Option
 - <Receipt> props: { show?: boolean; children: string; className?: string }
 - type Rect = { x: number; y: number; width: number; height: number }
 - <Roll> props: { children: string; stagger?: number; align?: 'end' | 'start'; variant?: 'roll' | 'fade'; className?: string; style?: CSSProperties; delay?: number }
-- <Row> props: { lead?: ReactNode; title: ReactNode; subtitle?: ReactNode; meta?: ReactNode; preview?: string | number | boolean | number[] | ReactElement<any, string | JSXElementConstructor<any>> | Iterable<ReactNode> | ReactPortal; unread?: boolean; selected?: boolean; pad?: number; children?: ReactNode; className?: string; id?: string; style?: CSSProperties; color?: string } (plus the standard HTML attributes)
-- type RowProps = { lead?: ReactNode; title: ReactNode; subtitle?: ReactNode; meta?: ReactNode; preview?: string | number | boolean | number[] | ReactElement<any, string | JSXElementConstructor<any>> | Iterable<ReactNode> | ReactPortal; unread?: boolean; selected?: boolean; pad?: number; children?: ReactNode; className?: string; id?: string; style?: CSSProperties; color?: string } (plus the standard HTML attributes)
+- <Row> props: { lead?: ReactNode; title: ReactNode; subtitle?: ReactNode; meta?: ReactNode; preview?: ReactNode | number[]; unread?: boolean; selected?: boolean; pad?: number; className?: string; color?: string; id?: string; style?: CSSProperties; children?: ReactNode } (plus the standard HTML attributes)
+- type RowProps = { lead?: ReactNode; title: ReactNode; subtitle?: ReactNode; meta?: ReactNode; preview?: ReactNode | number[]; unread?: boolean; selected?: boolean; pad?: number; className?: string; color?: string; id?: string; style?: CSSProperties; children?: ReactNode } (plus the standard HTML attributes)
 - type Script = (act: Act<S>) => Promise<void>
 - <Scroll> props: { name: string; bar?: 'none' | 'overlay' | 'always'; className?: string; style?: CSSProperties; children: ReactNode }
 - <Segmented> props: { items: ReactNode[]; value: number; targets?: (string | undefined)[]; cursor?: 'pointer' | 'ibeam' | 'crosshair' | 'hand' | 'open' | 'grab' | 'wait' | 'resize-ns' | 'resize-ew' | 'resize-nwse' | 'resize-nesw'; className?: string; style?: CSSProperties }
@@ -142,8 +155,8 @@ Use these props and no others. A prop that is not listed is a type error. Option
 - <Swap> props: { id: string | number; children: ReactNode; duration?: number; className?: string; style?: CSSProperties }
 - <Tabs> props: { items: ReactNode[]; value: number; targets?: (string | undefined)[]; className?: string; style?: CSSProperties }
 - type Target = { toString: (() => string) | (() => string); valueOf: (() => string) | (() => Object) }
-- <Text> props: { children: string; filler?: boolean; w?: number; h?: number; tone?: 4 | 2 | 1 | 3 | 5; wrap?: boolean; className?: string; id?: string; style?: CSSProperties; title?: string; color?: string } (plus the standard HTML attributes)
-- type TextProps = { children: string; filler?: boolean; w?: number; h?: number; tone?: 4 | 2 | 1 | 3 | 5; wrap?: boolean; className?: string; id?: string; style?: CSSProperties; title?: string; color?: string } (plus the standard HTML attributes)
+- <Text> props: { children: string; filler?: boolean; w?: number; h?: number; tone?: 4 | 3 | 5 | 2 | 1; wrap?: boolean; className?: string; id?: string; style?: CSSProperties; title?: string; color?: string } (plus the standard HTML attributes)
+- type TextProps = { children: string; filler?: boolean; w?: number; h?: number; tone?: 4 | 3 | 5 | 2 | 1; wrap?: boolean; className?: string; id?: string; style?: CSSProperties; title?: string; color?: string } (plus the standard HTML attributes)
 - type Theme = 'light' | 'dark' | 'blueprint' | 'glass'
 - <Thread> props: { app?: 'imessage' | 'sms' | 'chat'; className?: string; style?: CSSProperties; children?: ReactNode }
 - type ThreadProps = { app?: 'imessage' | 'sms' | 'chat'; className?: string; style?: CSSProperties; children?: ReactNode }
@@ -153,5 +166,5 @@ Use these props and no others. A prop that is not listed is a type error. Option
 - useLook()
 - useReducedMotion()
 - const WALLPAPER: 'radial-gradient(120% 70% at 25% 0%, rgba(255, 255, 255, 0.3), transparent 65%), linear-gradient(172deg, #8ea9d6 0%, #9aa1d4 50%, #aca3cf 100%)'
-- <Window> props: { url?: ReactNode; urlShape?: 'rounded' | 'pill'; tabs?: ReactNode[]; nav?: boolean; title?: string; sidebar?: ReactNode; sidebarWidth?: number; sidebarStyle?: 'flush' | 'floating'; toolbar?: ReactNode; lead?: ReactNode; body?: HTMLAttributes<HTMLDivElement> & Record<`data-${string}`, unknown>; receded?: boolean; chrome?: 'glass' | 'card' | 'native' | 'terminal' | 'hairline'; lights?: 'color' | 'grey' | 'white'; lightsSize?: 'standard' | 'large'; barSize?: 'standard' | 'tall'; children?: ReactNode; className?: string; id?: string; style?: CSSProperties; color?: string } (plus the standard HTML attributes)
-- type WindowProps = { url?: ReactNode; urlShape?: 'rounded' | 'pill'; tabs?: ReactNode[]; nav?: boolean; title?: string; sidebar?: ReactNode; sidebarWidth?: number; sidebarStyle?: 'flush' | 'floating'; toolbar?: ReactNode; lead?: ReactNode; body?: HTMLAttributes<HTMLDivElement> & Record<`data-${string}`, unknown>; receded?: boolean; chrome?: 'glass' | 'card' | 'native' | 'terminal' | 'hairline'; lights?: 'color' | 'grey' | 'white'; lightsSize?: 'standard' | 'large'; barSize?: 'standard' | 'tall'; children?: ReactNode; className?: string; id?: string; style?: CSSProperties; color?: string } (plus the standard HTML attributes)
+- <Window> props: { url?: ReactNode; urlShape?: 'rounded' | 'pill'; tabs?: ReactNode[]; nav?: boolean; title?: string; sidebar?: ReactNode; sidebarWidth?: number; sidebarStyle?: 'flush' | 'floating'; toolbar?: ReactNode; lead?: ReactNode; body?: HTMLAttributes<HTMLDivElement> & Record<`data-${string}`, unknown>; receded?: boolean; chrome?: 'card' | 'glass' | 'native' | 'terminal' | 'hairline'; lights?: 'color' | 'grey' | 'white'; lightsSize?: 'standard' | 'large'; barSize?: 'standard' | 'tall'; children?: ReactNode; className?: string; color?: string; id?: string; style?: CSSProperties } (plus the standard HTML attributes)
+- type WindowProps = { url?: ReactNode; urlShape?: 'rounded' | 'pill'; tabs?: ReactNode[]; nav?: boolean; title?: string; sidebar?: ReactNode; sidebarWidth?: number; sidebarStyle?: 'flush' | 'floating'; toolbar?: ReactNode; lead?: ReactNode; body?: HTMLAttributes<HTMLDivElement> & Record<`data-${string}`, unknown>; receded?: boolean; chrome?: 'card' | 'glass' | 'native' | 'terminal' | 'hairline'; lights?: 'color' | 'grey' | 'white'; lightsSize?: 'standard' | 'large'; barSize?: 'standard' | 'tall'; children?: ReactNode; className?: string; color?: string; id?: string; style?: CSSProperties } (plus the standard HTML attributes)

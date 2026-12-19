@@ -31,6 +31,21 @@ describe('prompts and skills', () => {
     expect(rolePromptFor('chat')).not.toContain('# Skill');
   });
 
+  it('gives a card scene a short prompt of its own and leaves the other kinds as they were', () => {
+    const card = rolePromptFor('scene-builder', { kind: 'card' });
+    expect(card.startsWith('ROLE: scene-builder\n')).toBe(true);
+    expect(card.length).toBeLessThan(4096);
+    expect(card).toContain('# Skill: card');
+    expect(card).toContain('StatCard');
+    expect(card).not.toContain('Kit reference');
+    expect(card).not.toContain('# Skill: stageshow');
+    expect(card).not.toMatch(/^name: /m);
+    const base = rolePromptFor('scene-builder');
+    expect(rolePromptFor('scene-builder', { kind: 'faux' })).toBe(base);
+    expect(rolePromptFor('scene-builder', { kind: 'record' })).toBe(base);
+    expect(rolePromptFor('director', { kind: 'card' })).toBe(rolePromptFor('director'));
+  });
+
   it('never names the product it was ported from', async () => {
     const files = [...(await walk(path.join(root, 'src'))), ...(await walk(path.join(root, 'skills')))];
     expect(files.length).toBeGreaterThan(20);

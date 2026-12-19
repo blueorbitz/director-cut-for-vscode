@@ -75,6 +75,15 @@ test("a card is empty at frame 0 and full at the hold", { timeout: 240000 }, asy
   assert.ok(darkPixels(hold.png, [0, 0, 1920, 1080], 120) > 2000, "no text at the hold");
 });
 
+test("the example in the card skill type-checks and renders", { timeout: 240000 }, async (t) => {
+  const md = fs.readFileSync(new URL("../../skills/scene-builder/CARD.md", import.meta.url), "utf8");
+  const code = /```tsx\n([\s\S]*?)```/.exec(md)?.[1];
+  assert.ok(code, "CARD.md has no tsx example");
+  const r = await still("", 70, code);
+  if (r.skip) return t.skip("Remotion browser missing");
+  assert.ok(lumaSpread(r.png) > 8);
+});
+
 test("a list of two or six items is a type error", { timeout: 240000 }, async () => {
   const two = `<ListCard title="T" items={[{ icon: "check", text: "a" }, { icon: "bolt", text: "b" }]} />`;
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dc-card-"));

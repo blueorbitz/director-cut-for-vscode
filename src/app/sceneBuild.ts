@@ -526,6 +526,7 @@ export class SceneBuilder {
       role: 'scene-builder',
       jobId: s.jobId,
       sceneId: s.scene.id,
+      sceneKind: s.scene.kind,
       signal: s.signal,
       label: `Scene code for ${s.scene.title}`,
       task: [

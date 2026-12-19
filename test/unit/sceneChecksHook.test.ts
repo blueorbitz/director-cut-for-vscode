@@ -4,45 +4,15 @@ import { describe, expect, it } from 'vitest';
 import { createAppContext } from '../../src/app/appContext';
 import { DEFAULT_SCENE_SETTINGS } from '../../src/app/jobServiceApi';
 import { Orchestrator } from '../../src/app/orchestrator';
-import { PortError, type CheckedFrame, type FrameProbe } from '../../src/core/ports';
+import { PortError } from '../../src/core/ports';
 import { GOOD_SCENE, autoPilot } from '../helpers/fakeModel';
 import { fauxScenes, jobBuilding, makeHarness } from '../helpers/appHarness';
-import { encodePng } from '../helpers/pngEncode';
+import { renderer } from '../helpers/checkFrames';
 
 function make() {
   const h = makeHarness();
   const ctx = createAppContext(h.deps, h.options);
   return { h, orch: new Orchestrator(ctx) };
-}
-
-const probe = (fs: number, over: Partial<FrameProbe> = {}): FrameProbe => ({
-  size: { w: 1920, h: 1080 },
-  texts: [{ t: 'checkout-web is healthy today', x: 300, y: 300, w: 500, h: 30, fs, color: 'rgb(0,0,0)' }],
-  marks: { caret: 1, skeleton: 1, toast: 1, stagger: 1 },
-  window: { x: 134, y: 76, w: 1651, h: 929 },
-  cursor: { x: 500, y: 400, click: false },
-  ids: [],
-  ...over
-});
-
-/** Writes real PNG files for the frames, one picture per frame, and a JPEG where asked. */
-function renderer(fs: number, over: Partial<FrameProbe> = {}) {
-  return async (sceneDir: string, frames: Array<{ frame: number; jpeg?: boolean }>): Promise<CheckedFrame[]> => {
-    const dir = path.join(sceneDir, 'check');
-    await fsp.mkdir(dir, { recursive: true });
-    const out: CheckedFrame[] = [];
-    for (const [i, f] of frames.entries()) {
-      const png = path.join(dir, `f${f.frame}.png`);
-      await fsp.writeFile(png, encodePng(64, 36, (x, y) => [(x * 9 + i * 40) % 255, (y * 13) % 255, (i * 50) % 255]));
-      const item: CheckedFrame = { frame: f.frame, png, probe: probe(fs, { marks: { caret: i % 2, skeleton: i === 0 ? 1 : 0, toast: i === 5 ? 1 : 0, stagger: i === 2 ? 1 : 0 }, texts: [{ t: `row ${i} of the table today`, x: 300, y: 300, w: 500, h: 30, fs, color: 'rgb(0,0,0)' }], ...over }) };
-      if (f.jpeg) {
-        item.jpg = path.join(dir, `f${f.frame}.jpg`);
-        await fsp.writeFile(item.jpg, 'fake-jpeg');
-      }
-      out.push(item);
-    }
-    return out;
-  };
 }
 
 const toolResults = (h: ReturnType<typeof make>['h']): string =>

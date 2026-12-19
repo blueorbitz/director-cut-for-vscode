@@ -18,13 +18,13 @@ Refs: `R<n>.<m>` = requirements.md. `D<n>` = design.md section number (D7 = live
 
 ## M0. Spikes (D12)
 
-- [ ] **T0.1 Spike S1: clip time and viewport.** Script in `scripts/spikes/clip-events.mjs`. Take a real fixture clip and `events.json` (record one with `remotion/capture.mjs` against a local static page if none exists). Draw each click box on the matching clip frame with the contain mapping of D7.1 and write PNGs.
+- [x] **T0.1 Spike S1: clip time and viewport.** Script in `scripts/spikes/clip-events.mjs`. Take a real fixture clip and `events.json` (record one with `remotion/capture.mjs` against a local static page if none exists). Draw each click box on the matching clip frame with the contain mapping of D7.1 and write PNGs.
   Done when: `scripts/spikes/RESULT.md` says whether boxes land on the elements, with one image. If they do not, it names the fix (`clipOffset`, real pixel size in `events.json`). (R7.2, R7.4)
-- [ ] **T0.2 Spike S2: hover from the cursor.** In the same folder, a small scene where `FauxCursor` reads a target `data-dc-id` box in the same render.
+- [x] **T0.2 Spike S2: hover from the cursor.** In the same folder, a small scene where `FauxCursor` reads a target `data-dc-id` box in the same render.
   Done when: `RESULT.md` says yes or no. No means automatic hover is dropped and D6.1 keeps the press state only. (R6.1)
-- [ ] **T0.3 Spike S3: cost of 6 frames.** Time 6 `renderStill` calls and 4 calls on a faux scene.
+- [x] **T0.3 Spike S3: cost of 6 frames.** Time 6 `renderStill` calls and 4 calls on a faux scene.
   Done when: `RESULT.md` has both times. If 6 frames cost more than 25 s, the faux check uses 4 frames and `few-changes` needs 2 of 3 changes (design edited in the same commit). (R6.3, R6.4)
-- [ ] **T0.4 Record the results.** Add one table row per spike to `design.md` section 12 and commit with the spike files.
+- [x] **T0.4 Record the results.** Add one table row per spike to `design.md` section 12 and commit with the spike files.
   Done when: committed. A result that changes a later task edits that task in the same commit.
 
 ## M1. Cards on Stageshow (R8)
@@ -78,8 +78,9 @@ Independent of SQ except T2.6.
 - [ ] **T3.1 Live helpers.** `remotion/src/kit/live/`: `useTyped`, `Caret`, `useLoaded`, `Skeleton`, `Stagger`, `usePress`, `ToastIn`, each with the `data-dc-*` mark of D6.1.
   Tests: pure parts (`useTyped` string at frame N, `usePress` curve, `useLoaded` phases); a still of each is not blank. (R6.1)
   Done when: tests pass.
-- [ ] **T3.2 Hover on the cursor.** Only if S2 said yes: `FauxCursor` applies the long-ramp press to the element under it.
-  Done when: test passes, or the task is marked dropped with the S2 line.
+- [ ] **T3.2 Hover helper.** S2 result: `FauxCursor` does not read the DOM, so hover is a pure `useHover(path, rect)` in `kit/live/` that returns an eased 0 to 1 while the cursor is inside the rect.
+  Tests: 0 before the cursor arrives, ramps to 1 inside, back to 0 after it leaves, rect given in pixels.
+  Done when: tests pass.
 - [ ] **T3.3 Sample data.** `DATASETS` (8 kinds, at least 14 rows each, mixed lengths, statuses, dates) and `sampleRows(kind, count, offset)` in `kit/sampleData.ts`.
   Tests: deterministic output; every row has all columns; no value matches the placeholder deny list; no name that looks like a real person (names come from a fixed fake list). (R6.2)
   Done when: tests pass.

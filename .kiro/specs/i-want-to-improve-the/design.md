@@ -417,6 +417,14 @@ The 73 unit and 37 integration test files stay green (R9.5).
 
 Each spike is a throwaway script under `scripts/spikes/`, with its result written into `tasks.md` before the dependent task starts.
 
+**Results (2026-12-19, details in `scripts/spikes/RESULT.md`):**
+
+| Spike | Result | Effect on the design |
+|---|---|---|
+| S1 | Event time equals clip time within one frame (offset -0.055 s). Clip size equals `viewport`. | None. No `clipOffset`. |
+| S2 | `FauxCursor` works from a key path and does not read the DOM. | Hover is a pure `useHover(path, rect)` helper, not a `FauxCursor` feature. Section 6.1 and T3.2 use it. |
+| S3 | 0.32 s per still on a bundle that already exists; 6 stills take 1.9 s. | The faux check keeps 6 frames. |
+
 ## 13. Risks
 
 | Risk | Handling |

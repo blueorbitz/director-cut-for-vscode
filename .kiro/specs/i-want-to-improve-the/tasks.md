@@ -31,10 +31,10 @@ Refs: `R<n>.<m>` = requirements.md. `D<n>` = design.md section number (D7 = live
 
 Independent of SQ.
 
-- [ ] **T1.1 `CardStage` and card motion.** `remotion/src/kit/cards/CardStage.tsx` and `useCardMotion.ts`: `StageSurface` at frame size, accent from `brand.color`, gradient wash, enter 0.5 s, hold, leave 0.4 s. Export from `kit/index.ts`.
+- [x] **T1.1 `CardStage` and card motion.** `remotion/src/kit/cards/CardStage.tsx` and `useCardMotion.ts`: `StageSurface` at frame size, accent from `brand.color`, gradient wash, enter 0.5 s, hold, leave 0.4 s. Export from `kit/index.ts`.
   Tests (`remotion/test`): `useCardMotion` returns 0 at frame 0, 1 in the hold, falls in the last 0.4 s; a still of an empty stage is not blank. (R8.1, R8.3)
   Done when: tests pass.
-- [ ] **T1.2 Four layouts.** `TitleCard`, `StatCard`, `ListCard`, `QuoteCard` with the sizes of D8.1 (body at least 28 px), one non-text element each, truncation with `…` at 60 and 90 characters, `ListCard` 3 to 5 items.
+- [x] **T1.2 Four layouts.** `TitleCard`, `StatCard`, `ListCard`, `QuoteCard` with the sizes of D8.1 (body at least 28 px), one non-text element each, truncation with `…` at 60 and 90 characters, `ListCard` 3 to 5 items.
   Tests: a still of each layout with long text stays inside the 96 px margin (pixel check on edges); `ListCard` with 2 or 6 items is a type error (`// @ts-expect-error` test). (R8.2, R8.3)
   Done when: tests pass and the four stills are saved under `docs/shots/cards/` for you to look at.
 - [ ] **T1.3 Card prompt and example.** `skills/scene-builder/CARD.md` (about 2 KB, with a 25-line example inline). `rolePromptFor` loads it instead of the scene-builder and stageshow skills when the scene kind is `card`. Regenerate `kit-api.md` with `scripts/kit-api.mjs`.

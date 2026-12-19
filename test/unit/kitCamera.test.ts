@@ -1,13 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import {
+  BADGE_MIN_SECONDS,
   RAMP_SECONDS,
   SCALE_DEFAULT,
   SCALE_MAX,
   SCALE_MIN,
+  badgePlacement,
   cameraState,
   clampScale,
+  cursorAt,
   envelope,
   resolveTarget,
+  ripple,
+  trailPoints,
   type EventLike,
   type Move
 } from '../../remotion/src/kit/camera/cameraLogic';
@@ -131,5 +136,67 @@ describe('cameraState', () => {
     const a: Move = { kind: 'pushIn', at: 'click:1', from: 0, to: 4 };
     const b: Move = { kind: 'pushIn', at: 'click:2', from: 2, to: 6 };
     expect(cameraState([b, a], 3, events, FRAME).origin).toEqual([1550, 825]);
+  });
+});
+
+describe('cursorAt', () => {
+  it('waits on an element, then glides to the next one in the 0.5 to 0.9 s before its event', () => {
+    expect(cursorAt(0, events)).toEqual([500, 350]);
+    expect(cursorAt(2.5, events)).toEqual([500, 350]);
+    // the gap 2 to 4 s is 2 s: the glide takes 0.9 s at most, so it starts at 3.1 s
+    expect(cursorAt(3.05, events)).toEqual([500, 350]);
+    const mid = cursorAt(3.55, events) as [number, number];
+    expect(mid[0]).toBeGreaterThan(500);
+    expect(mid[0]).toBeLessThan(1000);
+    expect(cursorAt(4, events)).toEqual([1000, 530]);
+    expect(cursorAt(99, events)).toEqual([1550, 825]);
+  });
+  it('is undefined without a click or type event', () => {
+    expect(cursorAt(1, [{ t: 0, action: 'goto' }])).toBeUndefined();
+  });
+});
+
+describe('trailPoints', () => {
+  it('is empty while the cursor rests and fills while it glides', () => {
+    expect(trailPoints(2.5, events)).toEqual([]);
+    const gliding = trailPoints(3.6, events);
+    expect(gliding.length).toBeGreaterThan(5);
+    const xs = gliding.map((p) => p[0]);
+    expect(xs).toEqual([...xs].sort((a, b) => a - b));
+  });
+  it('is empty without events', () => {
+    expect(trailPoints(3, [])).toEqual([]);
+  });
+});
+
+describe('ripple', () => {
+  it('grows and fades over half a second at a click', () => {
+    expect(ripple(1.9, 2)).toBeNull();
+    expect(ripple(2.6, 2)).toBeNull();
+    const start = ripple(2, 2);
+    expect(start?.opacity).toBe(1);
+    const mid = ripple(2.25, 2);
+    expect(mid?.opacity).toBeCloseTo(0.5, 5);
+    expect(mid?.radius).toBeGreaterThan(start?.radius ?? 0);
+    expect(ripple(2.5, 2)?.opacity).toBe(0);
+  });
+});
+
+describe('badgePlacement', () => {
+  it('sits on the corner of the event box and shows at least 1.5 s after the event', () => {
+    const p = badgePlacement('click:1', events, FRAME);
+    expect(p).toEqual({ x: 372, y: 272, from: 1.8, to: 2 + BADGE_MIN_SECONDS });
+    expect(badgePlacement('click:1', events, FRAME, 0.2)?.to).toBe(2 + BADGE_MIN_SECONDS);
+    expect(badgePlacement('click:1', events, FRAME, 3)?.to).toBe(5);
+  });
+  it('stays inside the frame', () => {
+    const edge: EventLike[] = [{ t: 1, action: 'click', box: [0, 0, 50, 50], center: [25, 25] }, { t: 2, action: 'click', box: [1900, 1070, 20, 10], center: [1910, 1075] }];
+    expect(badgePlacement('click:1', edge, FRAME)).toMatchObject({ x: 8, y: 8 });
+    const far = badgePlacement('click:2', edge, FRAME);
+    expect(far?.x).toBeLessThanOrEqual(1920 - 56 - 8);
+    expect(far?.y).toBeLessThanOrEqual(1080 - 56 - 8);
+  });
+  it('is null for an event the clip does not have', () => {
+    expect(badgePlacement('click:9', events, FRAME)).toBeNull();
   });
 });

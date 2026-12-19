@@ -99,7 +99,7 @@ export interface CameraState {
 const lerpPt = (a: Pt, b: Pt, p: number): Pt => [a[0] + (b[0] - a[0]) * p, a[1] + (b[1] - a[1]) * p];
 
 /** Where the cursor's path (click and type events) is at time `t`, held before the first and after the last. */
-function pathAt(t: number, events: readonly EventLike[]): Pt | undefined {
+export function pathAt(t: number, events: readonly EventLike[]): Pt | undefined {
   const pts = events.filter((e) => (e.action === "click" || e.action === "type") && (e.center || e.box));
   if (pts.length === 0) return undefined;
   const at = (e: EventLike): Pt => e.center ?? boxCenter(e.box as Box);
@@ -149,4 +149,92 @@ export function cameraState(moves: readonly Move[], t: number, events: readonly 
     }
   }
   return state;
+}
+
+// ------------------------------------------------------------------ cursor, ripple and badge
+
+export const TRAVEL_MIN_SECONDS = 0.5;
+export const TRAVEL_MAX_SECONDS = 0.9;
+export const TRAIL_SECONDS = 0.4;
+export const RIPPLE_SECONDS = 0.5;
+export const RIPPLE_RADIUS = 64;
+/** A step badge stays at least this long after its event (R7.3). */
+export const BADGE_MIN_SECONDS = 1.5;
+export const BADGE_SIZE = 56;
+
+/**
+ * Where the cursor is at `t` when it visits the click and type events in order. It waits where it is, then glides to the
+ * next event during the 0.5 to 0.9 s before that event, so it arrives as the click happens.
+ */
+export function cursorAt(t: number, events: readonly EventLike[]): Pt | undefined {
+  const pts = events.filter((e) => (e.action === "click" || e.action === "type") && (e.center || e.box));
+  if (pts.length === 0) return undefined;
+  const at = (e: EventLike): Pt => e.center ?? boxCenter(e.box as Box);
+  const first = pts[0] as EventLike;
+  if (t <= first.t) return at(first);
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1] as EventLike;
+    const b = pts[i] as EventLike;
+    if (t > b.t) continue;
+    const travel = Math.min(TRAVEL_MAX_SECONDS, Math.max(TRAVEL_MIN_SECONDS, (b.t - a.t) / 2), Math.max(1e-6, b.t - a.t));
+    const start = b.t - travel;
+    if (t <= start) return at(a);
+    return lerpPt(at(a), at(b), ease((t - start) / travel));
+  }
+  return at(pts[pts.length - 1] as EventLike);
+}
+
+/** Cursor positions over the last 0.4 s, oldest first, one per 0.04 s. Empty while the cursor is not moving. */
+export function trailPoints(t: number, events: readonly EventLike[]): Pt[] {
+  const now = cursorAt(t, events);
+  if (!now) return [];
+  const out: Pt[] = [];
+  const steps = Math.round(TRAIL_SECONDS / 0.04);
+  for (let i = steps; i >= 0; i--) {
+    const p = cursorAt(Math.max(0, t - i * 0.04), events);
+    if (p) out.push(p);
+  }
+  const last = out[0] as Pt;
+  const moving = out.some((p) => Math.abs(p[0] - last[0]) + Math.abs(p[1] - last[1]) > 2);
+  return moving ? out : [];
+}
+
+/** A ring at a click: grows to RIPPLE_RADIUS and fades over 0.5 s. null before the click and after the ring is gone. */
+export function ripple(t: number, clickT: number): { radius: number; opacity: number } | null {
+  const p = (t - clickT) / RIPPLE_SECONDS;
+  if (p < 0 || p > 1) return null;
+  return { radius: 8 + (RIPPLE_RADIUS - 8) * ease(p), opacity: 1 - p };
+}
+
+export interface BadgePlacement {
+  x: number;
+  y: number;
+  from: number;
+  to: number;
+}
+
+/**
+ * Where a step badge for an event goes: its top-left corner is on the corner of the event's box (or its point), kept inside the
+ * frame, and it shows from 0.2 s before the event until `hold` seconds after it (never under 1.5 s). null when the ref matches nothing.
+ */
+export function badgePlacement(
+  at: Target,
+  events: readonly EventLike[],
+  frame: { width: number; height: number },
+  hold = BADGE_MIN_SECONDS
+): BadgePlacement | null {
+  const r = resolveTarget(at, events, frame);
+  if (!r.ok) return null;
+  let eventT = 0;
+  if (typeof at === "string") {
+    const m = /^(click|type|scroll):(\d+)$/.exec(at);
+    const list = m ? events.filter((e) => e.action === m[1] && (e.box || e.center)) : events.filter((e) => e.box || e.center);
+    const ev = m ? list[Number(m[2]) - 1] : list[list.length - 1];
+    eventT = ev ? ev.t : 0;
+  }
+  const corner: Pt = r.box ? [r.box[0], r.box[1]] : r.point;
+  const x = Math.min(frame.width - BADGE_SIZE - 8, Math.max(8, corner[0] - BADGE_SIZE / 2));
+  const y = Math.min(frame.height - BADGE_SIZE - 8, Math.max(8, corner[1] - BADGE_SIZE / 2));
+  const from = Math.max(0, eventT - 0.2);
+  return { x, y, from, to: eventT + Math.max(BADGE_MIN_SECONDS, hold) };
 }

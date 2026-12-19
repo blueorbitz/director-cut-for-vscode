@@ -59,7 +59,7 @@ Independent of SQ except T2.6.
 - [x] **T2.3 `Camera` and presets.** `remotion/src/kit/camera/`: `Camera`, moves `pushIn`, `pan`, `spotlight`, `follow`, `cameraLogic.ts` with the same numbers as `Zoom` (scale 1.1 to 1.4 clamp, 0.6 s ease, 0.6 s hold); `Zoom` itself is left untouched so its pixel test stays valid. The `EventRef` type and runtime fallback with a logged `bad-event-ref`.
   Tests: scale never leaves 1.1 to 1.4; hold of 0.6 s; a mask box stays on the same clip pixels at scale 1.3 (pixel test); unknown ref falls back to the center. Existing `Zoom` tests unchanged. (R7.1, R7.6, R7.7)
   Done when: tests pass.
-- [ ] **T2.4 `CursorTrail`, `ClickRipple`, `StepBadge at`.** Add the two overlays and the `at="click:N"` prop to `StepBadge` (stays at least 1.5 s).
+- [x] **T2.4 `CursorTrail`, `ClickRipple`, `StepBadge at`.** Add the two overlays and the `at="click:N"` prop to `StepBadge` (stays at least 1.5 s).
   Tests: ripple is at the event center at the event frame; badge visible for 1.5 s; pixel-based props still work. (R7.2, R7.3)
   Done when: tests pass.
 - [ ] **T2.5 `AutoCamera` and `planMoves`.** Pure `planMoves(events, style, seconds)` per D7.3 and the `AutoCamera` component.

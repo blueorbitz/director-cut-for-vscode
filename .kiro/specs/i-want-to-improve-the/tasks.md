@@ -96,7 +96,7 @@ Independent of SQ except T2.6.
 - [ ] **T3.7 Spec-path defaults.** In SQ `SpecScene` and `timeline.ts`: skeleton for 0.5 s then `Stagger` rows, typed field values with `Caret`, press on click, `ToastIn`. Allow `rows: { sample, count }` in the spec schema.
   Tests: timeline keeps beats on cue times; a spec with `rows.sample` validates and renders; a bad sample name is a named error. (R6.1, R6.2)
   Done when: tests pass. If SQ's spec path is not built, this task is skipped and logged, and the TSX path alone carries R6.
-- [ ] **T3.8 Look at it. CHECKPOINT.** One staged scene built from `faux-table.tsx` with the helpers, rendered as a full-size preview.
+- [x] **T3.8 Look at it. CHECKPOINT.** One staged scene built from `faux-table.tsx` with the helpers, rendered as a full-size preview.
   Done when: you have seen it. If it looks dead, I change the helper defaults before M4.
 
 ## M4. Review with AI, host side (R1, R3, R4, R5)
@@ -124,6 +124,7 @@ Independent of SQ except T2.6.
 
 - [ ] **T5.1 Mockup first.** HTML mock of the scene view in four states (idle, reviewing, ready with draft, box has text with the Replace row) in `docs/mockups/review-with-ai.html`, using the existing chip and button styles only.
   Done when: you approve it. **CHECKPOINT.** No UI code before this. (R9.6)
+  Status: the mock is made (`docs/mockups/review-with-ai.html`, picture `docs/shots/review/mock-review-with-ai.png`). It waits for your approval, so T5.1 stays open.
 - [ ] **T5.2 Button and states.** In `webview/src/components/scenes.tsx`: `Review with AI`, `Reviewing...` with Stop, score and summary line, text-only note, error line, `Critic log` link.
   Tests (`scripts/webview-test.mjs`): each state renders; Stop posts `cancelReview`; a failed review leaves the box untouched. (R1.1, R1.5, R1.6, R3.2)
   Done when: tests pass.

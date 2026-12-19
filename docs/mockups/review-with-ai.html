@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Review with AI: scene view in four states (mock)</title>
+<style>
+  :root { --bg:#1e1e1e; --panel:#252526; --fg:#cccccc; --muted:#9d9d9d; --line:#3c3c3c; --accent:#0e639c; --accent-fg:#fff; --input:#3c3c3c; --focus:#007fd4; --ok:#89d185; --warn:#cca700; }
+  * { box-sizing: border-box; }
+  body { margin:0; padding:24px; background:#121212; color:var(--fg); font:13px/1.45 "Segoe UI",system-ui,sans-serif; }
+  h1 { font-size:16px; margin:0 0 4px; } p.lead { color:var(--muted); margin:0 0 20px; max-width:900px; }
+  .grid { display:grid; grid-template-columns:repeat(2, minmax(420px, 1fr)); gap:20px; max-width:1200px; }
+  .state { background:var(--bg); border:1px solid var(--line); border-radius:6px; padding:14px 16px; }
+  .state > h2 { font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin:0 0 12px; font-weight:600; }
+  .field { margin-bottom:12px; } .field label { display:block; margin-bottom:4px; }
+  textarea { width:100%; background:var(--input); color:var(--fg); border:1px solid transparent; border-radius:2px; padding:6px 8px; font:inherit; resize:none; min-height:64px; }
+  textarea.focus { border-color:var(--focus); }
+  .actions { display:flex; align-items:center; gap:8px; margin-top:8px; flex-wrap:wrap; }
+  .btn { display:inline-flex; align-items:center; gap:6px; background:#3a3d41; color:var(--fg); border:0; border-radius:2px; padding:5px 12px; font:inherit; cursor:default; }
+  .btn.primary { background:var(--accent); color:var(--accent-fg); }
+  .btn[disabled] { opacity:.45; }
+  .ic { width:14px; height:14px; display:inline-block; vertical-align:-2px; }
+  .hint { color:var(--muted); font-size:12px; }
+  .review { border-left:3px solid var(--accent); background:var(--panel); padding:8px 12px; margin:0 0 10px; border-radius:2px; }
+  .review b { color:#fff; } .review .row { display:flex; gap:12px; align-items:baseline; flex-wrap:wrap; }
+  .link { color:#3794ff; text-decoration:underline; cursor:default; }
+  .error { border-left-color:#f14c4c; } .note { border-left-color:var(--warn); }
+  .replace { display:flex; gap:8px; align-items:center; background:var(--panel); border:1px solid var(--line); padding:8px 10px; border-radius:2px; margin-top:8px; flex-wrap:wrap; }
+  .spin { animation:spin 1s linear infinite; } @keyframes spin { to { transform:rotate(360deg); } }
+  .chips { display:flex; gap:8px; margin:0 0 10px; }
+  .chip { display:inline-flex; gap:6px; align-items:center; background:var(--panel); border:1px solid var(--line); border-radius:4px; padding:3px 8px; color:var(--fg); }
+  .chip .v { color:var(--ok); }
+  .legend { max-width:1200px; margin-top:20px; color:var(--muted); }
+  .legend li { margin-bottom:4px; }
+</style>
+<h1>Review with AI: scene view, four states</h1>
+<p class="lead">Mock for task T5.1. It uses the buttons, text area, hint line and model chip that the scene view already has. Nothing new is a control type: one button next to Send feedback, one status block above the text area, and an inline row when the box already has text.</p>
+
+<div class="grid">
+
+  <section class="state">
+    <h2>1. Idle</h2>
+    <div class="chips"><span class="chip">&#9670; claude-sonnet <span class="v">&#128065; vision</span></span><span class="chip">critic: gpt-4o <span class="v">&#128065; vision</span></span></div>
+    <div class="field">
+      <label>Feedback for this scene</label>
+      <textarea placeholder="For example: slow the cursor down and zoom into the card form"></textarea>
+      <div class="actions">
+        <button class="btn" disabled>&#128172; Send feedback</button>
+        <button class="btn">&#10024; Review with AI</button>
+        <span class="hint">The critic reads the picture and writes the feedback here. You edit it, then send it.</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="state">
+    <h2>2. Reviewing</h2>
+    <div class="chips"><span class="chip">&#9670; claude-sonnet <span class="v">&#128065; vision</span></span><span class="chip">critic: gpt-4o <span class="v">&#128065; vision</span></span></div>
+    <div class="field">
+      <label>Feedback for this scene</label>
+      <textarea placeholder="For example: slow the cursor down and zoom into the card form"></textarea>
+      <div class="actions">
+        <button class="btn" disabled>&#128172; Send feedback</button>
+        <button class="btn" disabled><span class="spin">&#8635;</span> Reviewing...</button>
+        <button class="btn">&#9632; Stop</button>
+        <span class="hint">Review 1 of 6 for this job.</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="state">
+    <h2>3. Ready: the draft is in the box (it was empty)</h2>
+    <div class="review"><div class="row"><b>Score 6 of 10.</b><span>Window is too small and the table text is under 24 px.</span></div>
+      <div class="row"><span class="link">Critic log (critic-1.json)</span><span class="hint">Copy critic prompt is on the log page.</span></div></div>
+    <div class="field">
+      <label>Feedback for this scene</label>
+      <textarea class="focus">- Window (app): fills 62% of the frame. Change 62% to 86%. (scale the app container to 1.29)
+- Table body (tbl): text is 17px. Change 17px to 24px. (fontSize 19 inside the 1.29 scale)
+- Toast: covers row 3. Set bottom right, 96px from the edges. (ToastIn style right and bottom)
+- Primary button: #cccccc. Change #cccccc to #2563eb. (Button variant primary)</textarea>
+      <div class="actions">
+        <button class="btn primary">&#128172; Send feedback</button>
+        <button class="btn">&#10024; Review with AI</button>
+        <span class="hint">Only this scene is rebuilt. The old version is kept.</span>
+      </div>
+    </div>
+  </section>
+
+  <section class="state">
+    <h2>4. Ready: the box already has your text</h2>
+    <div class="review"><div class="row"><b>Score 6 of 10.</b><span>Window is too small and the table text is under 24 px.</span></div>
+      <div class="row"><span class="link">Critic log (critic-1.json)</span></div></div>
+    <div class="field">
+      <label>Feedback for this scene</label>
+      <textarea>Slow the cursor down at the search box.</textarea>
+      <div class="replace">
+        <span>The critic wrote 4 fixes. Your text stays until you choose.</span>
+        <button class="btn">Replace</button><button class="btn">Add to end</button><button class="btn">Discard</button>
+      </div>
+      <div class="actions">
+        <button class="btn primary">&#128172; Send feedback</button>
+        <button class="btn" disabled>&#10024; Review with AI</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="state">
+    <h2>5. Failed (no change to the box)</h2>
+    <div class="review error"><div class="row"><b>The review did not run.</b><span>The critic model has no vision. Pick another model with the critic chip.</span></div></div>
+    <div class="field">
+      <label>Feedback for this scene</label>
+      <textarea>Slow the cursor down at the search box.</textarea>
+      <div class="actions">
+        <button class="btn primary">&#128172; Send feedback</button>
+        <button class="btn">&#10024; Review with AI</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="state">
+    <h2>6. Ready, text only (the critic did not see the picture)</h2>
+    <div class="review note"><div class="row"><b>The critic did not see the picture.</b><span>It read the layout checks and the code. No score.</span></div>
+      <div class="row"><span class="link">Critic log (critic-2.json)</span></div></div>
+    <div class="field">
+      <label>Feedback for this scene</label>
+      <textarea class="focus">- Heading (h1): fontSize 18. Change fontSize 18 to 40px bold. (fontSize on the header Text)
+- Table (tbl): 12 rows. Change 12 rows to 6 rows, row height 64px. (sampleRows count)</textarea>
+      <div class="actions">
+        <button class="btn primary">&#128172; Send feedback</button>
+        <button class="btn">&#10024; Review with AI</button>
+      </div>
+    </div>
+  </section>
+
+</div>
+
+<ul class="legend">
+  <li><b>When the automatic loop is on</b> (setting <code>directorsCut.critic.autoLoop</code>, off by default) the loop controls from the scene-quality spec show here too: the review count, the job count, Pause and Stop.</li>
+  <li><b>Review with AI never sends.</b> Send feedback is the existing button and the existing flow.</li>
+  <li><b>Review with AI</b> is disabled while the box has an unanswered draft choice (state 4), so a second review cannot pile up on the first.</li>
+</ul>

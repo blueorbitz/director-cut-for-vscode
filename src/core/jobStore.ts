@@ -58,6 +58,8 @@ export interface JobStoreOptions {
   clock?: Clock;
   sessionId?: string;
   pidAlive?: (pid: number) => boolean;
+  /** Runs first in create(), before anything is written. The project's data folder is made here, not at start-up. */
+  beforeCreate?: () => Promise<void>;
 }
 
 export class OwnerBusyError extends Error {
@@ -119,6 +121,7 @@ function stepFor(status: JobStatus): StepName {
 
 export class JobStore {
   readonly dataRoot: string;
+  private readonly beforeCreate: (() => Promise<void>) | undefined;
   private readonly clock: Clock;
   private readonly sessionId: string;
   private readonly pidAlive: (pid: number) => boolean;
@@ -130,6 +133,7 @@ export class JobStore {
     this.clock = opts.clock ?? systemClock;
     this.sessionId = opts.sessionId ?? `s-${process.pid}-${Date.now().toString(36)}`;
     this.pidAlive = opts.pidAlive ?? defaultPidAlive;
+    this.beforeCreate = opts.beforeCreate;
   }
 
   // ------------------------------------------------------------ paths
@@ -240,6 +244,7 @@ export class JobStore {
   // ------------------------------------------------------------ create, read, list
 
   async create(input: { title: string; brief: Brief; id?: string }): Promise<JobState> {
+    await this.beforeCreate?.();
     await fsp.mkdir(this.jobsDir(), { recursive: true });
     const existing = await this.listIds();
     const now = this.clock.iso();

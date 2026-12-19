@@ -30,6 +30,8 @@ export interface RuntimeInstallerOptions {
   isTrusted: () => boolean;
   runner: ProcessRunner;
   log: Logger;
+  /** Runs before the first write into the runtime folder (it makes the project's data folder and its .gitignore). */
+  beforeWrite?: () => Promise<void>;
   /** Path of the node binary for scripts. Resolved from PATH when omitted. */
   nodePath?: string;
   fetch?: typeof fetch;
@@ -92,6 +94,7 @@ export class RuntimeInstaller {
 
   /** Creates the runtime folder, or takes over an existing one only when it is empty or already ours. */
   private async claimRoot(): Promise<void> {
+    await this.o.beforeWrite?.();
     const root = this.o.runtimeRoot;
     let st;
     try {

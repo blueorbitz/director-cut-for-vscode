@@ -1,6 +1,7 @@
 // Builds the real stack: config -> JobStore -> Ports (infra) -> ModelClient -> JobService.
 // The agent, infra and app factories are passed in (by src/extension.ts, which is not layer-restricted),
 // so the ui layer never imports those layers' code and tests can pass fakes.
+import { promises as fsp } from 'node:fs';
 import path from 'node:path';
 import type { ModelClient } from '../agent/modelClient';
 import type { CreateJobService, JobServiceApi } from '../app/jobServiceApi';
@@ -59,8 +60,10 @@ export interface Stack {
 }
 
 /**
- * Wires the layers. In a trusted workspace it first creates the data folder and refreshes its .gitignore on every start
- * (R1, R2, A-09, A-25). Throws when the config has errors, so the caller can show one clear message.
+ * Wires the layers. A project that already has a data folder gets its .gitignore refreshed on every start (R1, R2, A-09,
+ * A-25). A project that has none gets nothing: the folder, its .gitignore and the root block are made just before the
+ * first job is created or the runtime is installed, so a project that never uses Director's Cut never sees a
+ * `.director-cut` folder. Throws when the config has errors, so the caller can show one clear message.
  */
 export async function buildStack(input: StackInput): Promise<Stack> {
   const { workspaceRoot, factories } = input;
@@ -77,13 +80,18 @@ export async function buildStack(input: StackInput): Promise<Stack> {
   const runtimeRoot = runtimeRootOf(config, workspaceRoot);
   const authStatePath = authStatePathOf(config, workspaceRoot);
   const trusted = input.isTrusted();
-  if (trusted) {
+  let dataReady = false;
+  const prepareData = async (): Promise<void> => {
+    if (dataReady || !input.isTrusted()) return;
     await refreshGitignores({ workspaceRoot, dataRoot, authStatePath, runtimeRoot, config, warn: (m) => input.log.warn(m) });
-  }
+    dataReady = true;
+  };
+  // Only a project that already uses Director's Cut is touched at start-up.
+  if (trusted && (await fsp.stat(dataRoot).then((s) => s.isDirectory(), () => false))) await prepareData();
   // Masked everywhere (R20, A-11): .env values, and the stored OpenAI and ElevenLabs keys (read only in a trusted workspace).
   const secrets = await refreshSecrets({ root: workspaceRoot, redactor: input.redactor, secrets: input.secrets, trusted, log: input.log });
 
-  const store = new JobStore({ dataRoot });
+  const store = new JobStore({ dataRoot, beforeCreate: prepareData });
   const tools = input.tools ?? {};
   const ports = factories.createInfra({
     workspaceRoot,
@@ -97,7 +105,8 @@ export async function buildStack(input: StackInput): Promise<Stack> {
     taskHost: input.taskHost,
     secrets: input.secrets,
     log: input.log,
-    isTrusted: input.isTrusted
+    isTrusted: input.isTrusted,
+    prepareData
   });
   const modelClient = factories.createModelClient();
   const rawService = factories.createJobService({

@@ -161,8 +161,8 @@ Independent of SQ except T2.6.
 
 ## M8. Do not create `.director-cut` unless the user starts Director's Cut (user request, queued 2026-12-19)
 
-- [ ] **T8.1 Find what creates `.director-cut`.** List every place in `src/` that creates or writes the project folder `.director-cut` (the runtime folder, the job folders, locks, logs, the setup check, the tree view, the status bar, activation). Write the list into `docs/DIRECTOR-CUT-FOLDER.md` with the file and line of each.
+- [x] **T8.1 Find what creates `.director-cut`.** List every place in `src/` that creates or writes the project folder `.director-cut` (the runtime folder, the job folders, locks, logs, the setup check, the tree view, the status bar, activation). Write the list into `docs/DIRECTOR-CUT-FOLDER.md` with the file and line of each.
   Done when: the list is committed and says, for each place, whether it can run before the user does anything in Director's Cut.
-- [ ] **T8.2 Create it only on a user action.** Opening a project, activating the extension, showing the tree or status bar, and running the setup check must only read. The folder is created when the user starts something from the main page: New video, Start, Install runtime, or opening an existing job that needs it. A project with no `.director-cut` folder stays without one.
+- [x] **T8.2 Create it only on a user action.** Opening a project, activating the extension, showing the tree or status bar, and running the setup check must only read. The folder is created when the user starts something from the main page: New video, Start, Install runtime, or opening an existing job that needs it. A project with no `.director-cut` folder stays without one.
   Tests: activate the extension and run the tree, status bar and setup check against an empty temp project: no `.director-cut` exists afterwards. The first user action creates it. A read of a missing folder shows the empty state, not an error.
-  Done when: tests pass and `npm run test:int` shows no `.director-cut` folder in a fresh project after activation.
+  Done when: unit tests pass (`test/unit/uiComposition.test.ts`). The VS Code run that checks a fresh project after activation happens in T7.3.

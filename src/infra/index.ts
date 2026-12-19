@@ -26,6 +26,8 @@ export interface InfraOptions {
   secrets: SecretStore;
   log: Logger;
   isTrusted: () => boolean;
+  /** Called before the first write into the data or runtime folder, so the project gets no .director-cut folder until the user starts something. */
+  prepareData?: () => Promise<void>;
   /** Node binary for the runtime scripts. Default: DIRECTOR_CUT_NODE, process.execPath when it is node, else PATH. */
   nodePath?: string;
   /** From the setting directorsCut.ffmpegPath. */
@@ -49,6 +51,7 @@ export function createInfra(opts: InfraOptions): Ports {
     isTrusted: opts.isTrusted,
     runner,
     log: opts.log,
+    ...(opts.prepareData ? { beforeWrite: opts.prepareData } : {}),
     ...(opts.nodePath ? { nodePath: opts.nodePath } : {})
   });
 

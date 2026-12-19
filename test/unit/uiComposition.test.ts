@@ -86,6 +86,7 @@ describe('.gitignore on every start (A-09, A-25)', () => {
   it('writes the data folder block with auth/ and runtime/ even when git.ignore leaves auth out, and refreshes it on the next start', async () => {
     const loaded = yaml('git:\n  ignore: [media]\n');
     const a = await stack({ loaded });
+    await a.deps().store.create({ title: 'First', brief: makeBrief() }); // the first job makes the folder
     const file = path.join(a.s.dataRoot, '.gitignore');
     const first = await read(file);
     expect(first).toContain(BLOCK_START);
@@ -99,6 +100,44 @@ describe('.gitignore on every start (A-09, A-25)', () => {
     b.s.dispose();
   });
 
+  it('a project that never used Director\'s Cut gets no data folder, no .gitignore and no root block at start-up', async () => {
+    const loaded = yaml('auth:\n  storage: secrets/state.json\nruntime:\n  folder: tools/rt\n');
+    const a = await stack({ loaded });
+    expect(await exists(a.s.dataRoot)).toBe(false);
+    expect(await exists(path.join(a.root, '.gitignore'))).toBe(false);
+    expect(await exists(path.join(a.root, '.director-cut'))).toBe(false);
+    // reading is fine: an empty list, not an error, and still nothing on disk
+    expect(await a.s.store.list()).toEqual({ jobs: [], invalid: [] });
+    expect(await exists(a.s.dataRoot)).toBe(false);
+    a.s.dispose();
+  });
+
+  it('the first job makes the folder, its .gitignore and the root block, once', async () => {
+    const a = await stack({});
+    await a.deps().store.create({ title: 'First', brief: makeBrief() });
+    expect(await exists(path.join(a.s.dataRoot, '.gitignore'))).toBe(true);
+    const first = await read(path.join(a.s.dataRoot, '.gitignore'));
+    await a.deps().store.create({ title: 'Second', brief: makeBrief() });
+    expect(await read(path.join(a.s.dataRoot, '.gitignore'))).toBe(first);
+    a.s.dispose();
+  });
+
+  it('installing the runtime makes the folder first: infra gets a prepareData that does it', async () => {
+    const a = await stack({});
+    expect(await exists(a.s.dataRoot)).toBe(false);
+    await a.infra().prepareData?.();
+    expect(await exists(path.join(a.s.dataRoot, '.gitignore'))).toBe(true);
+    a.s.dispose();
+  });
+
+  it('a project that already has the folder is refreshed at start-up, with no job', async () => {
+    const root = makeTempDir('dc-comp-');
+    await fsp.mkdir(path.join(root, '.director-cut'), { recursive: true });
+    const a = await stack({ root });
+    expect(await read(path.join(root, '.director-cut', '.gitignore'))).toContain(BLOCK_START);
+    a.s.dispose();
+  });
+
   it('writes nothing in an untrusted workspace', async () => {
     const a = await stack({ trusted: false });
     expect(await exists(path.join(a.s.dataRoot, '.gitignore'))).toBe(false);
@@ -108,6 +147,7 @@ describe('.gitignore on every start (A-09, A-25)', () => {
   it('adds the sign-in file and the runtime to the workspace .gitignore when they live outside the data folder', async () => {
     const loaded = yaml('auth:\n  storage: secrets/state.json\nruntime:\n  folder: tools/rt\n');
     const a = await stack({ loaded });
+    await a.deps().store.create({ title: 'First', brief: makeBrief() });
     const root = await read(path.join(a.root, '.gitignore'));
     expect(root).toContain(ROOT_BLOCK_START);
     expect(root).toContain('/secrets/state.json');

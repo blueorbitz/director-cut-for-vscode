@@ -113,7 +113,7 @@ Independent of SQ except T2.6.
 - [x] **T4.4 `ReviewService`.** `src/app/sceneReview.ts` per D3.1: reviewer resolution table (including the stale no-vision pick and the builder fallback), frame reuse or re-render, vision and text-only inputs, call, partition, draft, `critic-<n>.json` with the prompt, job counter, cancel before and after the call.
   Tests (`sceneReview.test.ts`, fake client): every row of the reviewer table; unknown vision note; job limit error text; cancel before the call does not count, after does; the draft is returned and not queued; the log holds `prompt.system`. (R1.2, R1.4 to R1.8, R3.3, R4.1 to R4.5)
   Done when: tests pass.
-- [ ] **T4.5 Task text for feedback.** In `buildSceneTask`: layout map section from `checks-<N>.txt` (or the "No layout map" fallback), the "change only what the feedback names" line, previous `spec.json` for the spec path.
+- [x] **T4.5 Task text for feedback.** In `buildSceneTask`: layout map section from `checks-<N>.txt` (or the "No layout map" fallback), the "change only what the feedback names" line, previous `spec.json` for the spec path.
   Tests: map included when present; fallback sentence otherwise; spec path uses `spec.json`. (R5.5, R5.6)
   Done when: tests pass.
 - [ ] **T4.6 Protocol and router.** Four messages and `SceneView.review` in `src/shared/protocol.ts`; parsing with limits; `panelRouter.ts` routes, `NEEDS_MODEL`, `TRUST_FEATURES.build`, `SCENE_MESSAGES`; `jobService.reviewScene` and `cancelReview`; bus event `review`; `copyCriticPrompt` in `ui/` through `vscode.env.clipboard`.

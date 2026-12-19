@@ -9,6 +9,7 @@ import { describeScan, MAX_SCENE_BYTES, scanSceneCode } from '../agent/sceneScan
 import { ToolError } from '../agent/toolRegistry';
 import type { SceneHooks } from '../agent/tools/env';
 import { decodePng, emptyShare, meanDiff } from '../core/pngStats';
+import { latestChecksText } from './sceneCheck/files';
 import { l1, type Finding, type FrameFacts } from './sceneCheck/l1';
 import { l2 } from './sceneCheck/l2';
 import { formatFindings } from './sceneCheck/report';
@@ -533,6 +534,14 @@ export class SceneBuilder {
     }
     const feedback = opts.feedback?.trim();
     const eventsText = s.scene.kind === 'record' ? await this.eventsText(s.tmpDir) : '';
+    // Feedback names elements the builder cannot see. The layout map of the version being changed tells where they are (R5.5).
+    let feedbackMap = '';
+    if (feedback && priorDir) {
+      const map = await latestChecksText(priorDir);
+      feedbackMap = map
+        ? `The layout map of the version you are changing, from its render. Use it to find the elements the feedback names:\n<untrusted source="render">\n${this.ctx.redactor.redact(map)}\n</untrusted>`
+        : 'There is no layout map for this version. Read the previous Scene.tsx below to find the elements the feedback names.';
+    }
     const result = await runRole(this.ctx, {
       role: 'scene-builder',
       jobId: s.jobId,
@@ -543,7 +552,8 @@ export class SceneBuilder {
       task: [
         `Build scene ${s.scene.id} ("${s.scene.title}", kind ${s.scene.kind}, ${s.scene.seconds} seconds).`,
         eventsText,
-        feedback ? `The user gave this feedback. Change only what it asks:\n"""\n${feedback}\n"""` : '',
+        feedback ? `The user gave this feedback. Change only what it asks. Leave everything else as it is:\n"""\n${feedback}\n"""` : '',
+        feedbackMap,
         sceneFiles.length ? 'The previous version of Scene.tsx is included below.' : '',
         `Read at most ${SCENE_READ_BUDGET} files, then call write_scene with the whole file. The scene is not done until write_scene says ok.`
       ]

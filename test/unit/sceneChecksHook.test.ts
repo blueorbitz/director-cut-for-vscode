@@ -106,3 +106,36 @@ describe('layout checks after write_scene (scene-polish R6)', () => {
     expect(asked.every((f) => f.jpeg)).toBe(true);
   });
 });
+
+describe('feedback task text (scene-polish R5.5, R5.6)', () => {
+  async function rebuildWithFeedback(withChecks: boolean) {
+    const t = make();
+    if (withChecks) t.h.ports.onCheckFrames = renderer(16.8);
+    autoPilot(t.h.client, { sceneTsx: () => GOOD_SCENE });
+    const id = await jobBuilding(t.h, fauxScenes(3));
+    t.orch.start(id);
+    await t.orch.whenIdle();
+    t.h.client.calls.length = 0;
+    await t.h.store.enqueue(id, { type: 'feedback', sceneId: 's2', text: 'Make "Table (tbl)" text 24px' });
+    await t.h.store.transition(id, 'building', 'ui');
+    t.orch.start(id);
+    await t.orch.whenIdle();
+    const call = [...t.h.client.calls].reverse().find((c) => c.messages.length === 1);
+    return (call?.messages[0]?.parts[0] as { text: string }).text;
+  }
+
+  it('gives the builder the layout map of the version it changes, and tells it to change only what the feedback names', async () => {
+    const prompt = await rebuildWithFeedback(true);
+    expect(prompt).toContain('Make "Table (tbl)" text 24px');
+    expect(prompt).toContain('Leave everything else as it is');
+    expect(prompt).toContain('The layout map of the version you are changing');
+    expect(prompt).toContain('<untrusted source="render">');
+    expect(prompt).toContain('Layout map (frame 1920 by 1080):');
+  });
+
+  it('says there is no map for a version built without one, and points at the previous code', async () => {
+    const prompt = await rebuildWithFeedback(false);
+    expect(prompt).toContain('There is no layout map for this version. Read the previous Scene.tsx below');
+    expect(prompt).not.toContain('The layout map of the version you are changing');
+  });
+});

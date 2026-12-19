@@ -10,6 +10,7 @@ import { parseCriticAnswer } from '../core/criticAnswer';
 import { composeDraft, partition, type Fix } from '../core/criticFix';
 import { pathExists, readJsonFile, writeJsonAtomic } from '../core/fsAtomic';
 import type { AppContext } from './appContext';
+import { latestChecksText } from './sceneCheck/files';
 
 export type ReviewErrorKind = 'disabled' | 'noScene' | 'jobLimit' | 'noCritic' | 'noImages' | 'badAnswer' | 'model' | 'aborted';
 
@@ -171,7 +172,7 @@ export class ReviewService {
 
     const frames = who.mode === 'vision' ? await this.frames(dir, signal) : [];
     if (who.mode === 'vision' && frames.length === 0) throw new ReviewError('model', 'No frames of the scene could be made for the review.');
-    const checks = await this.latestChecks(dir);
+    const checks = await latestChecksText(dir);
     const storyboardScene = (await ctx.store.getStoryboard(jobId, job.storyboardVersion))?.scenes.find((s) => s.id === sceneId);
     const narration = (await this.read(path.join(dir, 'narration.txt'))).trim();
     const code = who.mode === 'text' ? (await this.read(path.join(dir, 'Scene.tsx'))).slice(0, MAX_CODE_CHARS) : '';
@@ -226,12 +227,6 @@ export class ReviewService {
   private async nextIndex(dir: string): Promise<number> {
     const names = await fsp.readdir(dir).catch(() => [] as string[]);
     return names.filter((f) => /^critic-\d+\.json$/.test(f)).length + 1;
-  }
-
-  private async latestChecks(dir: string): Promise<string> {
-    const names = (await fsp.readdir(dir).catch(() => [] as string[])).filter((f) => /^checks-\d+\.txt$/.test(f));
-    names.sort((a, b) => Number(/\d+/.exec(b)?.[0]) - Number(/\d+/.exec(a)?.[0]));
-    return names[0] ? (await this.read(path.join(dir, names[0]))).trim() : '';
   }
 
   /** The three JPEG stills for the critic: from the check folder when it has them, else rendered now. */

@@ -129,6 +129,9 @@ export class FakePorts {
 
   // ---------------------------------------------------------------- ports
 
+  /** What the fake capture writes to events.json. */
+  captureEvents: unknown = { events: [] };
+
   readonly capture: CapturePort = {
     capture: (req: CaptureRequest): Promise<CaptureResult> =>
       this.enter('capture.capture', [{ ...req, signal: undefined, onProgress: undefined }], req.signal, async () => {
@@ -138,7 +141,7 @@ export class FakePorts {
         const events = path.join(req.outDir, 'events.json');
         await fsp.writeFile(clip, 'fake-clip');
         await fsp.writeFile(still, 'fake-still');
-        await fsp.writeFile(events, JSON.stringify({ events: [] }));
+        await fsp.writeFile(events, JSON.stringify(this.captureEvents));
         req.onProgress?.({ percent: 100, label: 'captured' });
         return { clip, still, events };
       })

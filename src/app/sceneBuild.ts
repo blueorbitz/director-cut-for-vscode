@@ -8,6 +8,7 @@ import { describeLint, lintScene } from '../agent/sceneLint';
 import { describeScan, MAX_SCENE_BYTES, scanSceneCode } from '../agent/sceneScan';
 import { ToolError } from '../agent/toolRegistry';
 import type { SceneHooks } from '../agent/tools/env';
+import { describeEvents, eventList, normalizeEvents, type ClipEvent } from '../core/clipEvents';
 import { authStatePathOf } from '../core/config';
 import { pathExists, readJsonFile, writeAtomic, writeJsonAtomic } from '../core/fsAtomic';
 import { BuildSupersededError } from '../core/jobStore';
@@ -527,6 +528,7 @@ export class SceneBuilder {
       sceneFiles.push({ path: `scenes/${s.scene.id}/v${priorVersion}/Scene.tsx`, text: await fsp.readFile(path.join(priorDir, 'Scene.tsx'), 'utf8') });
     }
     const feedback = opts.feedback?.trim();
+    const eventsText = s.scene.kind === 'record' ? await this.eventsText(s.tmpDir) : '';
     const result = await runRole(this.ctx, {
       role: 'scene-builder',
       jobId: s.jobId,
@@ -536,6 +538,7 @@ export class SceneBuilder {
       label: `Scene code for ${s.scene.title}`,
       task: [
         `Build scene ${s.scene.id} ("${s.scene.title}", kind ${s.scene.kind}, ${s.scene.seconds} seconds).`,
+        eventsText,
         feedback ? `The user gave this feedback. Change only what it asks:\n"""\n${feedback}\n"""` : '',
         sceneFiles.length ? 'The previous version of Scene.tsx is included below.' : '',
         `Read at most ${SCENE_READ_BUDGET} files, then call write_scene with the whole file. The scene is not done until write_scene says ok.`
@@ -629,18 +632,38 @@ export class SceneBuilder {
     if (clip) {
       props.clip = path.basename(clip);
       props.maskRegions = await this.maskRegions(s.tmpDir);
+      const events = await this.clipEvents(s.tmpDir);
+      if (events.length > 0) props.events = events;
     }
     if (data && Object.keys(data).length > 0) props.data = ctx.redactor.redactDeep(data);
     await writeJsonAtomic(path.join(s.tmpDir, 'props.json'), props);
+  }
+
+  /** What happened in the recorded clip, in frame pixels (core/clipEvents). Empty when the file is missing or unreadable. */
+  private async clipEvents(dir: string): Promise<ClipEvent[]> {
+    try {
+      return normalizeEvents(await readJsonFile(path.join(dir, 'events.json')), VIDEO);
+    } catch {
+      return [];
+    }
+  }
+
+  /** The clip's events for the builder's task text (R7.4), or the sentence that says there are none (R7.8). */
+  private async eventsText(dir: string): Promise<string> {
+    const events = await this.clipEvents(dir);
+    if (events.length === 0) {
+      return 'The clip has no usable events (events.json is missing or empty). Use one slow push in on the center of the clip and one caption.';
+    }
+    const lines = describeEvents(events, (t) => this.ctx.redactor.redact(t));
+    return `The clip shows these events: time in seconds, then the box in frame pixels (1920 by 1080). They are also in props.events. Aim callouts and camera moves at them.\n${lines.join('\n')}`;
   }
 
   /** Boxes the capture refused to type into, as fractions of the frame. They are always covered. */
   private async maskRegions(dir: string): Promise<Array<{ box: [number, number, number, number]; style: 'box' }>> {
     try {
       const raw = (await readJsonFile(path.join(dir, 'events.json'))) as unknown;
-      const list = Array.isArray(raw) ? raw : ((raw as { events?: unknown[] })?.events ?? []);
       const out: Array<{ box: [number, number, number, number]; style: 'box' }> = [];
-      for (const ev of list as Array<Record<string, unknown>>) {
+      for (const ev of eventList(raw)) {
         const b = ev.box;
         if (ev.type === 'skipped' && Array.isArray(b) && b.length === 4 && b.every((n) => typeof n === 'number')) {
           const [x, y, w, h] = b as [number, number, number, number];

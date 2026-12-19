@@ -5,6 +5,20 @@ export interface Cue {
   text: string;
 }
 
+/** One thing that happened in a recorded clip. `t` is seconds from the start of the clip, which is the start of the scene. */
+export interface ClipEvent {
+  t: number;
+  action: "click" | "type" | "scroll" | "goto";
+  /** x, y, width, height in frame pixels. Missing for a goto. */
+  box?: [number, number, number, number];
+  /** center of the box in frame pixels */
+  center?: [number, number];
+  /** the selector the capture used, only for a label */
+  selector?: string;
+  /** number of characters typed, never the text */
+  chars?: number;
+}
+
 export interface Brand {
   name: string;
   color: string;
@@ -40,6 +54,8 @@ export interface SceneProps {
   /** record scenes: URL of the clip and the regions to hide in it */
   clip?: string;
   maskRegions?: MaskRegion[];
+  /** record scenes: what happened in the clip, in frame pixels. Written from events.json (src/core/clipEvents.ts has the same shape). */
+  events?: ClipEvent[];
   /** Anything else the scene needs (sample data, step labels, ...). */
   data?: Record<string, unknown>;
 }

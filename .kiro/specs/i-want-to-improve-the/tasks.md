@@ -50,10 +50,10 @@ Independent of SQ.
 
 Independent of SQ except T2.6.
 
-- [ ] **T2.1 Event normalizer.** `src/core/clipEvents.ts` `normalizeEvents(raw, frame)` per D7.1: array and `{ events }` forms, contain mapping, merge within 0.25 s, drop `refused` and box-less events (keep `goto`), cap 30. Refactor the `maskRegions` reader in `sceneBuild.ts` to share `readEvents`.
+- [x] **T2.1 Event normalizer.** `src/core/clipEvents.ts` `normalizeEvents(raw, frame)` per D7.1: array and `{ events }` forms, contain mapping, merge within 0.25 s, drop `refused` and box-less events (keep `goto`), cap 30. Refactor the `maskRegions` reader in `sceneBuild.ts` to share `readEvents`.
   Tests (`clipEvents.test.ts`): 16:9 and 4:3 viewports, merge, secret events dropped, both file forms, bad input returns `[]`. (R7.2, R7.4)
   Done when: tests pass and the existing mask tests are unchanged.
-- [ ] **T2.2 Events in props and task text.** Add `events?: ClipEvent[]` to `SceneProps` (`remotion/src/kit/types.ts`). `sceneBuild.ts` writes it to `props.json`. `buildSceneTask` (or the inline task if SQ has not landed) adds lines `3.2s click [x,y,w,h] "Save"`, redacted, at most 30. With no events it says so (R7.8).
+- [x] **T2.2 Events in props and task text.** Add `events?: ClipEvent[]` to `SceneProps` (`remotion/src/kit/types.ts`). `sceneBuild.ts` writes it to `props.json`. `buildSceneTask` (or the inline task if SQ has not landed) adds lines `3.2s click [x,y,w,h] "Save"`, redacted, at most 30. With no events it says so (R7.8).
   Tests: lines match the fixture; a secret in a label is redacted; no events gives the fallback sentence. (R7.4, R7.8)
   Done when: tests pass.
 - [ ] **T2.3 `Camera` and presets.** `remotion/src/kit/camera/`: `Camera`, moves `pushIn`, `pan`, `spotlight`, `follow`, `ease.ts` shared with `Zoom` (scale 1.1 to 1.4 clamp, 0.6 s ease, 0.6 s hold). The `EventRef` type and runtime fallback with a logged `bad-event-ref`.

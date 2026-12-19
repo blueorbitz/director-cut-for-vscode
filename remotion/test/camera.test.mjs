@@ -147,3 +147,26 @@ test("the record example in the skill type-checks and renders", { timeout: 30000
   const res = await run(dir, { still: false });
   assert.equal(res.ok, true, JSON.stringify(res));
 });
+
+test("an existing record scene made only with Zoom, Callout and StepBadge at pixels still builds (R7.9)", { timeout: 300000 }, async () => {
+  const old = `import React from "react";
+import { SceneFrame, RecordedClip, Zoom, Callout, Highlight, StepBadge, type SceneProps } from "@dc/kit";
+export default function Scene(props: SceneProps) {
+  return (
+    <SceneFrame scene={props}>
+      <Zoom focus={[960, 540]} scale={1.3} from={1} to={3}>
+        <RecordedClip src={props.clip!} maskRegions={props.maskRegions}>
+          <Highlight box={[100, 100, 200, 80]} from={1} to={3} />
+          <StepBadge n={1} x={80} y={80} from={1} to={3} />
+          <Callout text="Old style" x={400} y={200} from={1} to={3} />
+        </RecordedClip>
+      </Zoom>
+    </SceneFrame>
+  );
+}`;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dc-old-"));
+  fs.writeFileSync(path.join(dir, "Scene.tsx"), old);
+  fs.writeFileSync(path.join(dir, "props.json"), JSON.stringify({ ...PROPS, clip: "" }));
+  const res = await run(dir, { still: false });
+  assert.equal(res.ok, true, JSON.stringify(res));
+});

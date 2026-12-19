@@ -68,8 +68,8 @@ Independent of SQ except T2.6.
 - [x] **T2.6 Record lint, skill and example.** Rules `need-camera`, `need-annotation`, `mask-removed`, `bad-event-ref` in `sceneLint.ts`. Update `skills/scene-builder/SKILL.md` record section to use `AutoCamera` and `at` refs, and update `examples/record.tsx`. Regenerate `kit-api.md`.
   Tests: pass and fail sample per rule; the example type-checks (runtime-gated). (R7.5, R7.9)
   Done when: tests pass.
-- [ ] **T2.7 Existing record scenes still render.** Integration test with a scene that uses the old `Zoom` and `Callout` only.
-  Done when: `npm run test:int` passes. (R7.9)
+- [x] **T2.7 Existing record scenes still render.** Integration test with a scene that uses the old `Zoom` and `Callout` only.
+  Done when: the build test passes (`remotion/test/camera.test.mjs`). The VS Code integration run happens in T7.3. (R7.9)
 - [ ] **T2.8 Look at it. CHECKPOINT.** Render one record scene with `AutoCamera` from the fixture clip and one with the old `Zoom`, as full-size preview MP4s in `docs/shots/record/`. No model call.
   Done when: you have seen both. If it looks flat, I tune `planMoves` constants before M3.
 

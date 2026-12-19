@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { createAppContext } from '../../src/app/appContext';
 import { Orchestrator } from '../../src/app/orchestrator';
 import type { Scene } from '../../src/core/schemas';
-import { autoPilot } from '../helpers/fakeModel';
+import { GOOD_SCENE, autoPilot } from '../helpers/fakeModel';
 import { fauxScenes, jobBuilding, makeHarness } from '../helpers/appHarness';
 import { makeBrief } from '../helpers/fixtures';
 
@@ -58,6 +58,24 @@ describe('clip events for a record scene (scene-polish R7.2, R7.4, R7.8)', () =>
     // a faux scene gets no events section
     const faux = await fsp.readFile(path.join(t.h.store.sceneDir(id, 'f0', 1), 'props.json'), 'utf8');
     expect(JSON.parse(faux).events).toBeUndefined();
+  });
+
+  it('tells the builder about an event ref the clip does not have', async () => {
+    const t = make();
+    t.h.ports.captureEvents = { viewport: { width: 1920, height: 1080 }, events: [{ t: 1.6, action: 'click', selector: '#go', bbox: { x: 480, y: 270, width: 60, height: 30 } }] };
+    const code = `import React from "react";
+import { AutoCamera, Callout, RecordedClip, SceneFrame, StepBadge, type SceneProps } from "@dc/kit";
+export default function Scene(props: SceneProps) {
+  return (<SceneFrame scene={props}><AutoCamera events={props.events}><RecordedClip src={props.clip!} maskRegions={props.maskRegions}>
+    <StepBadge n={1} at="click:3" events={props.events} /><Callout text="x" x={1} y={1} from={0} to={1} />
+  </RecordedClip></AutoCamera></SceneFrame>);
+}`;
+    autoPilot(t.h.client, { sceneTsx: (sceneId) => (sceneId === 'r1' ? code : GOOD_SCENE) });
+    const id = await jobBuilding(t.h, [recordScene('r1'), ...fillers(2)], withApp());
+    t.orch.start(id);
+    await t.orch.whenIdle();
+    const texts = t.h.client.calls.flatMap((c) => c.messages.flatMap((m) => m.parts.map((p) => (p.type === 'toolResult' ? p.text : '')))).join('\n');
+    expect(texts).toContain('[bad-event-ref] line 5: "click:3" is not in the clip: it has 1 click event.');
   });
 
   it('says so when the clip has no usable events', async () => {

@@ -11,6 +11,8 @@ export interface LintHit {
 
 export interface LintOptions {
   kind: 'record' | 'faux' | 'card' | string;
+  /** record scenes: how many events of each action the clip has (click, type, scroll). Missing means unknown, so refs are not checked. */
+  events?: Record<string, number>;
 }
 
 /** The card layouts of @dc/kit. */
@@ -66,6 +68,38 @@ function lintCard(code: string): LintHit[] {
   return hits;
 }
 
+function lintRecord(code: string, opts: LintOptions): LintHit[] {
+  const hits: LintHit[] = [];
+  if (!usesTag(code, 'Camera') && !usesTag(code, 'AutoCamera')) {
+    hits.push({
+      rule: 'need-camera',
+      message: 'A recorded scene needs camera moves. Wrap the clip in <AutoCamera events={props.events}> (it plans the moves) or <Camera moves={[...]}>.'
+    });
+  }
+  if (!['Callout', 'StepBadge', 'Highlight'].some((n) => usesTag(code, n))) {
+    hits.push({ rule: 'need-annotation', message: 'Add one to three short overlays inside the clip: <Callout>, <StepBadge n={1} at="click:1" events={props.events} /> or <Highlight>.' });
+  }
+  if (usesTag(code, 'RecordedClip') && !/<RecordedClip[^>]*\bmaskRegions\s*=/.test(code)) {
+    hits.push({ rule: 'mask-removed', message: 'Pass maskRegions={props.maskRegions} to <RecordedClip>. It hides password and token fields and must not be removed.' });
+  }
+  if (opts.events) {
+    const known = opts.events;
+    for (const m of code.matchAll(/["'`](click|type|scroll):(\d+)["'`]/g)) {
+      const action = m[1] as string;
+      const n = Number(m[2]);
+      const have = known[action] ?? 0;
+      if (n < 1 || n > have) {
+        hits.push({
+          rule: 'bad-event-ref',
+          line: lineOf(code, m.index ?? 0),
+          message: `"${action}:${n}" is not in the clip: it has ${have} ${action} event${have === 1 ? '' : 's'}. Use a number from 1 to ${Math.max(have, 1)}${have === 0 ? ', or aim at a point [x, y] instead' : ''}.`
+        });
+      }
+    }
+  }
+  return hits;
+}
+
 /**
  * Lint one scene. `code` is the whole Scene.tsx. Comments are blanked first, so a rule never fires on text inside a
  * comment. Returns the hits in order of position; an empty list means the scene passes.
@@ -73,6 +107,7 @@ function lintCard(code: string): LintHit[] {
 export function lintScene(code: string, opts: LintOptions): LintHit[] {
   const clean = stripComments(code, false);
   if (opts.kind === 'card') return lintCard(clean);
+  if (opts.kind === 'record') return lintRecord(clean, opts);
   return [];
 }
 

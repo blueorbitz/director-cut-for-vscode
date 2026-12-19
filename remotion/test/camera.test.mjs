@@ -136,3 +136,14 @@ test("AutoCamera pushes in on a click with no moves written by hand", { timeout:
   const rest = await still(src, 0);
   assert.ok(Math.abs(countRed(rest) - 40000) < 200);
 });
+
+test("the record example in the skill type-checks and renders", { timeout: 300000 }, async (t) => {
+  const code = fs.readFileSync(new URL("../../skills/scene-builder/examples/record.tsx", import.meta.url), "utf8");
+  assert.ok(code.split("\n").length < 120, "example is over 119 lines");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dc-rec-"));
+  fs.writeFileSync(path.join(dir, "Scene.tsx"), code);
+  // No clip file: the type check and the bundle are what this proves. A clip needs a real recording.
+  fs.writeFileSync(path.join(dir, "props.json"), JSON.stringify({ ...PROPS, clip: "" }));
+  const res = await run(dir, { still: false });
+  assert.equal(res.ok, true, JSON.stringify(res));
+});

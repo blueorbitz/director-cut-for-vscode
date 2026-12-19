@@ -7,17 +7,26 @@ Use these props and no others. A prop that is not listed is a type error. Option
 
 - activeCue(cues: Cue[], t: number)
 - const ALWAYS_MASK_SELECTORS: string[]
+- <AutoCamera> props: { events?: ClipEvent[]; style?: 'calm' | 'dynamic'; moves?: Move[]; children: ReactNode }
+- type AutoCameraProps = { events?: ClipEvent[]; style?: 'calm' | 'dynamic'; moves?: Move[]; children: ReactNode }
 - type Brand = { name: string; color: string; logo?: string }
 - <Callout> props: { text: string; x: number; y: number; from: number; to: number; color?: string }
+- <Camera> props: { moves: Move[]; events?: ClipEvent[]; children: ReactNode }
+- type CameraProps = { moves: Move[]; events?: ClipEvent[]; children: ReactNode }
+- type CameraStyle = 'calm' | 'dynamic'
 - <Captions> props: { cues: Cue[] }
 - <Card> props: { title: string; subtitle?: string; brand: Brand }
 - <CardStage> props: { brand: Brand; look?: 'light' | 'dark'; children: ReactNode }
 - type CardStageProps = { brand: Brand; look?: 'light' | 'dark'; children: ReactNode }
+- <ClickRipple> props: { events?: ClipEvent[]; color?: string }
+- type ClipEvent = { t: number; action: 'click' | 'type' | 'scroll' | 'goto'; box?: [number, number, number, number]; center?: [number, number]; selector?: string; chars?: number }
 - type Cue = { start: number; end: number; text: string }
 - type CursorKey = { t: number; x: number; y: number; click?: boolean }
+- <CursorTrail> props: { events?: ClipEvent[]; color?: string }
 - const DEFAULT_PADDING: 0.6
 - const DEFAULT_SILENT_SECONDS: 4
 - durationFromAudio(audioSeconds: number, fps: number, padding: number, plannedSeconds: number)
+- type EventRef = { toString: () => string; charAt: (pos: number) => string; charCodeAt: (index: number) => number; concat: (...strings: string[]) => string; indexOf: (searchString: string, position?: number | undefined) => number; lastIndexOf: (searchString: string, position?: number | undefined) => number; localeCompare: { (that: string): number; (that: string, locales?: string | string[] | undefined, options?: CollatorOptions | undefined): number; (that: string, locales?: LocalesArgument, options?: CollatorOptions | undefined): number; }; match: { (regexp: string | RegExp): RegExpMatchArray | null; (matcher: { [Symbol.match](string: string): RegExpMatchArray | null; }): RegExpMatchArray | null; }; replace: { (searchValue: string | RegExp, replaceValue: string): string; (searchValue: string | RegExp, replacer: (substring: string, ...args: any[]) => string): string; (searchValue: { [Symbol.replace](string: string, replaceValue: string): string; }, replaceValue: string): string; (searchValue: { [Symbol.replace](string: string, replacer: (substring: string, ...args: any[]) => string): string; }, replacer: (substring: string, ...args: any[]) => string): string; }; search: { (regexp: string | RegExp):  ...
 - <FauxCursor> props: { path: CursorKey[]; color?: string }
 - const FONT: 'Inter, "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif'
 - <Highlight> props: { box: [number, number, number, number]; from: number; to: number; color?: string }
@@ -30,6 +39,7 @@ Use these props and no others. A prop that is not listed is a type error. Option
 - <MaskBox> props: { region: MaskRegion }
 - type MaskRegion = { box: [number, number, number, number]; style: 'blur' | 'box'; start?: number; end?: number }
 - maskVisible(m: MaskRegion, t: number)
+- type Move = { kind: 'pushIn' | 'pan' | 'spotlight' | 'follow'; at: EventRef | Pt | Box; panTo?: EventRef | Pt | Box; from: number; to: number; scale?: number }
 - const MUTED: '#64748b'
 - onColor(hex: string)
 - const PAPER: '#ffffff'
@@ -40,12 +50,13 @@ Use these props and no others. A prop that is not listed is a type error. Option
 - const SAMPLE_URL: 'app.example.com'
 - const SAMPLE_USERS: { name: string; email: string; role: string; }[]
 - <SceneFrame> props: { scene: SceneProps; children: ReactNode; captions?: boolean }
-- type SceneProps = { id: string; title: string; brand: Brand; fps: number; width: number; height: number; audioSeconds: number; padding: number; durationInFrames: number; audio: string; cues: Cue[]; clip?: string; maskRegions?: MaskRegion[]; data?: { [x: string]: unknown; } }
+- type SceneProps = { id: string; title: string; brand: Brand; fps: number; width: number; height: number; audioSeconds: number; padding: number; durationInFrames: number; audio: string; cues: Cue[]; clip?: string; maskRegions?: MaskRegion[]; events?: ClipEvent[]; data?: { [x: string]: unknown; } }
 - <StageSurface> props: { accent?: string; theme?: 'light' | 'dark' | 'blueprint' | 'glass'; palette?: 'accent' | 'mono'; fidelity?: 'minimal' | 'standard' | 'realistic'; width: string | number; height: string | number; style?: CSSProperties; children: ReactNode }
 - type StageSurfaceProps = { accent?: string; theme?: 'light' | 'dark' | 'blueprint' | 'glass'; palette?: 'accent' | 'mono'; fidelity?: 'minimal' | 'standard' | 'realistic'; width: string | number; height: string | number; style?: CSSProperties; children: ReactNode }
 - <StatCard> props: { value: string; label: string; delta?: string; note?: string }
 - type StatCardProps = { value: string; label: string; delta?: string; note?: string }
-- <StepBadge> props: { n: number; x: number; y: number; from: number; to: number; color?: string }
+- <StepBadge> props: { n: number; color?: string }
+- type Target = { toString: (() => string) | (() => string) | (() => string); concat: ((...strings: string[]) => string) | { (...items: ConcatArray<number>[]): number[]; (...items: (number | ConcatArray<number>)[]): number[]; } | { (...items: ConcatArray<number>[]): number[]; (...items: (number | ConcatArray<number>)[]): number[]; }; indexOf: ((searchString: string, position?: number | undefined) => number) | ((searchElement: number, fromIndex?: number | undefined) => number) | ((searchElement: number, fromIndex?: number | undefined) => number); lastIndexOf: ((searchString: string, position?: number | undefined) => number) | ((searchElement: number, fromIndex?: number | undefined) => number) | ((searchElement: number, fromIndex?: number | undefined) => number); slice: ((start?: number | undefined, end?: number | undefined) => string) | ((start?: number | undefined, end?: number | undefined) => number[]) | ((start?: number | undefined, end?: number | undefined) => number[]); length: number; valueOf: (() => string) | (() => Object); includes: ((searchString: string, position?: number | undefined) => boolean) | ((searchElement: number, fromIndex?: number | undefined) => boolean) | ((searchElement: nu ...
 - <TitleCard> props: { title: string; subtitle?: string; eyebrow?: string }
 - type TitleCardProps = { title: string; subtitle?: string; eyebrow?: string }
 - useCardMotion()
@@ -58,8 +69,8 @@ Use these props and no others. A prop that is not listed is a type error. Option
 - <Avatar> props: { name?: string; plain?: boolean; size?: number; tone?: 'accent' | 'ink' | 'success' | 'person' | 'ios'; src?: string; ring?: 'pending' | 'waiting' | 'confirmed' | 'declined'; className?: string; id?: string; style?: CSSProperties; title?: string; color?: string; children?: ReactNode } (plus the standard HTML attributes)
 - type AvatarProps = { name?: string; plain?: boolean; size?: number; tone?: 'accent' | 'ink' | 'success' | 'person' | 'ios'; src?: string; ring?: 'pending' | 'waiting' | 'confirmed' | 'declined'; className?: string; id?: string; style?: CSSProperties; title?: string; color?: string; children?: ReactNode } (plus the standard HTML attributes)
 - <Badge> props: { className?: string; id?: string; style?: CSSProperties; title?: string; color?: string; children?: ReactNode; tone?: 'accent' | 'success' | 'neutral' | 'danger' | 'warning'; dot?: boolean; icon?: ReactNode } (plus the standard HTML attributes)
-- <Bar> props: { w: string | number; h?: number; tone?: 4 | 3 | 5 | 2 | 1; r?: number; shrink?: boolean; className?: string; id?: string; style?: CSSProperties; title?: string; color?: string; children?: ReactNode } (plus the standard HTML attributes)
-- type BarProps = { w: string | number; h?: number; tone?: 4 | 3 | 5 | 2 | 1; r?: number; shrink?: boolean; className?: string; id?: string; style?: CSSProperties; title?: string; color?: string; children?: ReactNode } (plus the standard HTML attributes)
+- <Bar> props: { w: string | number; h?: number; tone?: 4 | 2 | 3 | 5 | 1; r?: number; shrink?: boolean; className?: string; id?: string; style?: CSSProperties; title?: string; color?: string; children?: ReactNode } (plus the standard HTML attributes)
+- type BarProps = { w: string | number; h?: number; tone?: 4 | 2 | 3 | 5 | 1; r?: number; shrink?: boolean; className?: string; id?: string; style?: CSSProperties; title?: string; color?: string; children?: ReactNode } (plus the standard HTML attributes)
 - between(a: { x: number; y: number; }, b: { x: number; y: number; })
 - bezier(e: Bezier | 'house' | 'through' | 'settle' | 'enter' | 'trip' | 'camera')
 - type Bezier = { 0: number; 1: number; 2: number; 3: number; length: 4; toString: () => string; toLocaleString: { (): string; (locales: string | string[], options?: (NumberFormatOptions & DateTimeFormatOptions) | undefined): string; }; concat: { (...items: ConcatArray<number>[]): number[]; (...items: (number | ConcatArray<number>)[]): number[]; }; join: (separator?: string | undefined) => string; slice: (start?: number | undefined, end?: number | undefined) => number[]; indexOf: (searchElement: number, fromIndex?: number | undefined) => number; lastIndexOf: (searchElement: number, fromIndex?: number | undefined) => number; every: { <S extends number>(predicate: (value: number, index: number, array: readonly number[]) => value is S, thisArg?: any): this is readonly S[]; (predicate: (value: number, index: number, array: readonly number[]) => unknown, thisArg?: any): boolean; }; some: (predicate: (value: number, index: number, array: readonly number[]) => unknown, thisArg?: any) => boolean; forEach: (callbackfn: (value: number, index: number, array: readonly number[]) => void, thisArg?: any) => void; map: <U>(callbackfn: (value: number, index: number, array: readonly number[]) => U, thisArg?: any) = ...
@@ -155,8 +166,8 @@ Use these props and no others. A prop that is not listed is a type error. Option
 - <Swap> props: { id: string | number; children: ReactNode; duration?: number; className?: string; style?: CSSProperties }
 - <Tabs> props: { items: ReactNode[]; value: number; targets?: (string | undefined)[]; className?: string; style?: CSSProperties }
 - type Target = { toString: (() => string) | (() => string); valueOf: (() => string) | (() => Object) }
-- <Text> props: { children: string; filler?: boolean; w?: number; h?: number; tone?: 4 | 3 | 5 | 2 | 1; wrap?: boolean; className?: string; id?: string; style?: CSSProperties; title?: string; color?: string } (plus the standard HTML attributes)
-- type TextProps = { children: string; filler?: boolean; w?: number; h?: number; tone?: 4 | 3 | 5 | 2 | 1; wrap?: boolean; className?: string; id?: string; style?: CSSProperties; title?: string; color?: string } (plus the standard HTML attributes)
+- <Text> props: { children: string; filler?: boolean; w?: number; h?: number; tone?: 4 | 2 | 3 | 5 | 1; wrap?: boolean; className?: string; id?: string; style?: CSSProperties; title?: string; color?: string } (plus the standard HTML attributes)
+- type TextProps = { children: string; filler?: boolean; w?: number; h?: number; tone?: 4 | 2 | 3 | 5 | 1; wrap?: boolean; className?: string; id?: string; style?: CSSProperties; title?: string; color?: string } (plus the standard HTML attributes)
 - type Theme = 'light' | 'dark' | 'blueprint' | 'glass'
 - <Thread> props: { app?: 'imessage' | 'sms' | 'chat'; className?: string; style?: CSSProperties; children?: ReactNode }
 - type ThreadProps = { app?: 'imessage' | 'sms' | 'chat'; className?: string; style?: CSSProperties; children?: ReactNode }

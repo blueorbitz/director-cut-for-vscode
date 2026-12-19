@@ -49,11 +49,27 @@ If you cannot tell what the product looks like, say so and say so in your reply 
 
 ### `record` (preferred when the product has a page)
 
-Use `<RecordedClip src={props.clip!} maskRegions={props.maskRegions}>` with overlays inside it: `Callout`, `Highlight`, `StepBadge`, `Zoom`. Positions are pixels in the 1920 by 1080 frame. `props.maskRegions` already covers password and token fields and the storyboard's mask regions; never remove them.
+Wrap the clip in the camera and put a few overlays inside it:
 
+```tsx
+<AutoCamera events={props.events} style="calm">
+  <RecordedClip src={props.clip!} maskRegions={props.maskRegions}>
+    <ClickRipple events={props.events} color={props.brand.color} />
+    <StepBadge n={1} at="click:1" events={props.events} color={props.brand.color} />
+    <Callout text="Pick the project" x={400} y={220} from={1.5} to={4} />
+  </RecordedClip>
+</AutoCamera>
+```
+
+`props.events` (also listed in your task) is what happened in the clip: clicks and typing, with the time in seconds and the box in frame pixels. `AutoCamera` plans the camera from it: it pushes in on each click or typing and pans across long quiet stretches. You write no motion.
+
+- `at="click:2"` means the second click of the clip, `"type:1"` the first typing, `"last"` the last event. Use only numbers the task lists; a number that does not exist is reported.
+- `StepBadge`, `Callout` and `Highlight` take positions in pixels of the 1920 by 1080 frame. Put them near a box from `props.events`, not on top of the thing the viewer must see.
+- For your own camera use `<Camera events={props.events} moves={[{ kind: "pushIn", at: "click:1", from: 2, to: 4.5, scale: 1.3 }]}>`. Kinds: `pushIn`, `pan` (also `panTo`), `spotlight` (dims everything but the box), `follow`. Scale stays between 1.1 and 1.4. Keep it still for at least 0.6 s on the result.
+- Always keep `maskRegions={props.maskRegions}` on `RecordedClip`. It covers password and token fields; never remove it. Put the camera outside `RecordedClip`, so the masks move with the picture.
 - The clip must show the product doing something: typing, clicking, results appearing, a filter changing. If the clip is a static page, the scene fails.
-- Direct the eye: start wide, push in on the action with `Zoom`, highlight the result, and add one short callout. Use the clip's real motion, not a title card on top of it.
-- Keep text off the video except callouts and captions. The narration explains; the product proves it.
+- Add one to three short overlays. Keep text off the video except callouts and captions. The narration explains; the product proves it.
+- Without events the task says so: use `<AutoCamera>` anyway (it makes one slow push in) and one caption. `Zoom` still works for old scenes.
 
 ### `faux` (staged product screen)
 
@@ -77,7 +93,7 @@ When the brief's `look` is `explainer`, the user chose a text-led video. Still m
 
 ## Overlay kit
 
-`Card`, `Captions` (already added by `SceneFrame`), `Callout`, `Highlight`, `StepBadge`, `Zoom`, `MaskBox`, `RecordedClip`, `FauxCursor`, `StageSurface`, `SceneFrame`, `sampleData`.
+`Captions` (already added by `SceneFrame`), `Callout`, `Highlight`, `StepBadge`, `AutoCamera`, `Camera`, `ClickRipple`, `CursorTrail`, `Zoom`, `MaskBox`, `RecordedClip`, `FauxCursor`, `StageSurface`, `SceneFrame`, `sampleData`. Cards: `CardStage` with `TitleCard`, `StatCard`, `ListCard` or `QuoteCard`.
 
 ## Workflow
 

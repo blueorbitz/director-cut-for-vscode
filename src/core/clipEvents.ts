@@ -115,6 +115,13 @@ export function normalizeEvents(raw: unknown, frame: { width: number; height: nu
   return picked;
 }
 
+/** How many events of each action there are: { click: 2, type: 1 }. Refs such as "click:2" count from 1 up to this number. */
+export function countActions(events: readonly ClipEvent[]): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const e of events) if (e.box) out[e.action] = (out[e.action] ?? 0) + 1;
+  return out;
+}
+
 /**
  * One line per event for the builder's task text: `3.2s click [x,y,w,h] "#save"`. `clean` is the redactor, applied to the
  * selector, which is the only free text an event carries.

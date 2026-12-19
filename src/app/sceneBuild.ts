@@ -8,7 +8,7 @@ import { describeLint, lintScene } from '../agent/sceneLint';
 import { describeScan, MAX_SCENE_BYTES, scanSceneCode } from '../agent/sceneScan';
 import { ToolError } from '../agent/toolRegistry';
 import type { SceneHooks } from '../agent/tools/env';
-import { describeEvents, eventList, normalizeEvents, type ClipEvent } from '../core/clipEvents';
+import { countActions, describeEvents, eventList, normalizeEvents, type ClipEvent } from '../core/clipEvents';
 import { authStatePathOf } from '../core/config';
 import { pathExists, readJsonFile, writeAtomic, writeJsonAtomic } from '../core/fsAtomic';
 import { BuildSupersededError } from '../core/jobStore';
@@ -589,7 +589,8 @@ export class SceneBuilder {
       s.written = true;
       const passed = `Scene.tsx passes the type check${s.typeChecks > 1 ? ` after ${s.typeChecks - 1} fix${s.typeChecks > 2 ? 'es' : ''}` : ''}`;
       // Style rules are advice: the scene is already kept (s.written), so a builder that stops here still has it.
-      const hits = lintScene(code, { kind: s.scene.kind });
+      const events = s.scene.kind === 'record' ? countActions(await this.clipEvents(s.tmpDir)) : undefined;
+      const hits = lintScene(code, { kind: s.scene.kind, ...(events ? { events } : {}) });
       if (hits.length > 0) {
         s.lintRounds += 1;
         const text = ctx.redactor.redact(describeLint(hits));

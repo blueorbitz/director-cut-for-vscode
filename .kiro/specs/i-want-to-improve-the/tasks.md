@@ -65,7 +65,7 @@ Independent of SQ except T2.6.
 - [x] **T2.5 `AutoCamera` and `planMoves`.** Pure `planMoves(events, style, seconds)` per D7.3 and the `AutoCamera` component.
   Tests (`planMoves.test.ts`): calm and dynamic; merge under 1.8 s (not 1.2: a push in needs a 0.6 s hold); pan over a gap of more than 3 s; no overlap; hold 0.6 s; no events gives one slow `pushIn`; 2 or more click or type events give at least 2 moves. (R7.5, R7.8)
   Done when: tests pass.
-- [ ] **T2.6 Record lint, skill and example.** Rules `need-camera`, `need-annotation`, `mask-removed`, `bad-event-ref` in `sceneLint.ts`. Update `skills/scene-builder/SKILL.md` record section to use `AutoCamera` and `at` refs, and update `examples/record.tsx`. Regenerate `kit-api.md`.
+- [x] **T2.6 Record lint, skill and example.** Rules `need-camera`, `need-annotation`, `mask-removed`, `bad-event-ref` in `sceneLint.ts`. Update `skills/scene-builder/SKILL.md` record section to use `AutoCamera` and `at` refs, and update `examples/record.tsx`. Regenerate `kit-api.md`.
   Tests: pass and fail sample per rule; the example type-checks (runtime-gated). (R7.5, R7.9)
   Done when: tests pass.
 - [ ] **T2.7 Existing record scenes still render.** Integration test with a scene that uses the old `Zoom` and `Callout` only.

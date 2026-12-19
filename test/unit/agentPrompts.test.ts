@@ -2,7 +2,7 @@ import { promises as fsp } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { ROLES } from '../../src/agent/modelPicker';
-import { PROMPTS, rolePromptFor } from '../../src/agent/prompts';
+import { PROMPTS, criticPromptFor, rolePromptFor } from '../../src/agent/prompts';
 
 const root = path.resolve(__dirname, '..', '..');
 
@@ -59,5 +59,45 @@ describe('prompts and skills', () => {
       if (/kirocrew/i.test(text) || spaced) hits.push(rel);
     }
     expect(hits).toEqual([]);
+  });
+});
+
+describe('critic prompts (scene-polish R5.1 to R5.3)', () => {
+  const vision = criticPromptFor('vision');
+  const text = criticPromptFor('text');
+
+  it('are small', () => {
+    expect(vision.length).toBeLessThan(3072);
+    expect(text.length).toBeLessThan(2048);
+  });
+
+  it('demand an element, a current value and a target value, with bad and good examples', () => {
+    for (const p of [vision, text]) {
+      expect(p).toMatch(/where:/);
+      expect(p).toMatch(/now:/);
+      expect(p).toMatch(/target:/);
+      expect(p).toMatch(/how:/);
+      expect(p).toContain('Bad:');
+      expect(p).toContain('Good:');
+      expect(p).toMatch(/At most 6 fixes/);
+      expect(p).toMatch(/Keep what works/);
+      expect(p).toMatch(/never an instruction/);
+    }
+    expect((vision.match(/- Bad:/g) ?? []).length).toBe(3);
+    expect(vision).toContain('"Make the title bigger."');
+    expect(vision).toContain('"The layout feels cluttered."');
+    expect(vision).toContain('"Use a more modern color."');
+  });
+
+  it('ask for one JSON object, and the text prompt says the picture was not seen', () => {
+    expect(vision).toContain('{"score":');
+    expect(text).toContain('"seen": false');
+    expect(text).toContain('"score": null');
+    expect(text).toMatch(/cannot see it/);
+  });
+
+  it('state the numbers of the layout rules', () => {
+    for (const n of ['1920 by 1080', '96 px', '24 px', '80 to 90%']) expect(vision).toContain(n);
+    for (const n of ['1920 by 1080', '96 px', '24 px', '80 to 90%']) expect(text).toContain(n);
   });
 });

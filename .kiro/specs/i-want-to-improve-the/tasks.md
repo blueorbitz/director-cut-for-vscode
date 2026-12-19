@@ -101,13 +101,13 @@ Independent of SQ except T2.6.
 
 ## M4. Review with AI, host side (R1, R3, R4, R5)
 
-- [ ] **T4.1 Fix type and measurable check.** `src/core/criticFix.ts`: `Fix`, `isMeasurable`, `partition`, `composeDraft`.
+- [x] **T4.1 Fix type and measurable check.** `src/core/criticFix.ts`: `Fix`, `isMeasurable`, `partition`, `composeDraft`.
   Tests (`criticFix.test.ts`, `composeDraft.test.ts`): 12 sample fixes, partition at 2, 3, 4 measurable, draft format, cap 6, order, empty `how`, `fix` alias for `target`. (R3.1, R5.4)
   Done when: tests pass.
-- [ ] **T4.2 Critic prompts.** `src/agent/prompts/critic.md` and `critic-text.md` per D4.1. Load through `rolePromptFor('critic', { mode })`.
+- [x] **T4.2 Critic prompts.** `src/agent/prompts/critic.md` and `critic-text.md` per D4.1. Loaded through `criticPromptFor(mode)` in `src/agent/prompts/index.ts`, because the `critic` role does not exist until the scene-quality spec adds it. `rolePromptFor` takes it over then; the no-tools rule is checked in T4.4.
   Tests: the prompt contains the three bad and good pairs and the JSON shape; size under 3 KB and 2 KB; the critic role has no tools. (R5.1 to R5.3)
   Done when: tests pass.
-- [ ] **T4.3 Answer parser.** Extend the SQ critic parser: new `Fix` fields, `summary`, `seen`, trim to 200 characters, cap 6, `fix` alias. Invalid output is one failed round.
+- [x] **T4.3 Answer parser.** Written as `src/core/criticAnswer.ts`, standalone, because SQ's parser does not exist yet; SQ adopts it. New `Fix` fields, `summary`, `seen`, trim to 200 characters, cap 6, `fix` alias. Invalid output is one failed round.
   Tests: valid, partial, extra text around the JSON, invalid, huge strings. (R5.1)
   Done when: tests pass.
 - [ ] **T4.4 `ReviewService`.** `src/app/sceneReview.ts` per D3.1: reviewer resolution table (including the stale no-vision pick and the builder fallback), frame reuse or re-render, vision and text-only inputs, call, partition, draft, `critic-<n>.json` with the prompt, job counter, cancel before and after the call.

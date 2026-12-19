@@ -49,8 +49,21 @@ Set a fallback so nothing asks you to pick mid-build. In VS Code settings:
 
 ```json
 { "directorsCut.model.default": "copilot/gpt-4.1" }
-```n
+```
+
 Order: the model you picked, then the default, then one Quick Pick. A model that cannot call tools is refused. Per-role models: `directorsCut.model.roleOverrides`.
+
+## Scene quality
+
+What the scene builder gets so that a model with no vision can still make a polished scene. None of it calls a model.
+
+- **Cards** use Stageshow: `CardStage` with `TitleCard`, `StatCard`, `ListCard` or `QuoteCard`. The builder picks a layout by name and fills its props.
+- **Recorded scenes** get a camera planned from the clip's events (`AutoCamera`: push in on each click or typing, pan over long quiet stretches) and overlays that aim at events (`ClickRipple`, `CursorTrail`, `StepBadge at="click:2"`). The mask boxes move with the picture.
+- **Staged scenes** get live details (`useTyped` with `TextCaret`, `Skeleton`, `Stagger`, `usePress`, `useHover`, `ToastIn`), eight sample data sets (`sampleRows(kind, n)`) and three finished examples the builder can read with `get_example`: `table`, `form`, `dashboard`.
+- **Style rules** run when the builder saves a scene. A rule that fails is sent back as text for two rounds, and the scene is kept either way. See `src/agent/sceneLint.ts`.
+- **No folder until you use it.** A project that has no `.director-cut` folder does not get one by opening it. The folder is made by the first job or the runtime install. See `docs/DIRECTOR-CUT-FOLDER.md`.
+
+These parts were checked with unit tests, fake models and local renders. They have not been tried with a real Bedrock or vision model. The next step of the plan, "Review with AI" (a critic model that writes feedback into the feedback box for you to edit), is designed in `.kiro/specs/i-want-to-improve-the/` and is not built yet.
 
 ## Develop
 

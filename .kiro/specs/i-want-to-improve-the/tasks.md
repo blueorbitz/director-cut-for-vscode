@@ -153,7 +153,7 @@ Independent of SQ except T2.6.
 
 - [ ] **T7.1 Kit API and prompt sizes.** Regenerate `kit-api.md`; run the SQ size tests.
   Done when: `node scripts/kit-api.mjs --check` exits 0 and the TSX prompt is at most 20 KB.
-- [ ] **T7.2 Docs and honesty note.** README and `docs/`: Review with AI, autoLoop, presets, cards, helpers, and the sentence that none of it was tried with a real Bedrock or vision model (R9.4).
+- [ ] **T7.2 Docs and honesty note.** (Part done: README section `Scene quality` with the honesty sentence, for cards, record, staged and the folder. Review with AI and autoLoop are added when they are built.) README and `docs/`: Review with AI, autoLoop, presets, cards, helpers, and the sentence that none of it was tried with a real Bedrock or vision model (R9.4).
   Done when: the sentence is in the README and the docs link works.
 - [ ] **T7.3 Full run.** `npm run check`, `npm run test:int`, webview tests, runtime-gated tests with the runtime installed, VSIX build and `scripts/vsix-contents.mjs`.
   Done when: all pass, the VSIX has no `pngjs`-sized surprises and no new runtime files outside `remotion/`. (R9.5)

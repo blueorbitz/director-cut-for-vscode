@@ -237,7 +237,9 @@ export class SceneBuilder {
       if (!session.written) {
         throw new SceneFailure(
           session.typeChecks === 0
-            ? `The scene builder stopped without writing Scene.tsx.${session.lastWords ? ` It said: "${session.lastWords}"` : ''} Rebuild, or try another model.`
+            ? /^\{\s*"name"\s*:/.test(session.lastWords ?? '')
+              ? 'The scene builder wrote its write_scene call as plain text, and the text was cut off before the file ended. Nothing was saved. Rebuild, or pick a model with tool calling for the scene builder.'
+              : `The scene builder stopped without writing Scene.tsx.${session.lastWords ? ` It said: "${session.lastWords}"` : ''} Rebuild, or try another model.`
             : 'The scene builder did not write a Scene.tsx that passes the type check.'
         );
       }

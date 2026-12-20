@@ -5,6 +5,7 @@ import type { ChatModel, ModelClient, Msg, MsgPart } from './modelClient';
 import type { Role } from './modelPicker';
 import type { ContextBuilder, ContextInput } from './contextBuilder';
 import type { ToolRegistry } from './toolRegistry';
+import { cutOffNote, scanTextCalls } from './textCalls';
 import type { JobStore } from '../core/jobStore';
 import type { Logger } from '../core/ports';
 import type { Clock } from '../core/clock';
@@ -252,9 +253,27 @@ export class AgentRunner {
         fitToWindow(messages, req.model.maxInputTokens);
         repairToolPairs(messages);
         const { text: stepText, calls: rawCalls } = await this.sendWithRetry(req, messages, tools);
-        const calls = normalizeCalls(rawCalls, steps, usedCallIds);
+        let calls = normalizeCalls(rawCalls, steps, usedCallIds);
         text = stepText;
+        let cutOff: string | undefined;
+        if (calls.length === 0 && stepText) {
+          // The model wrote the call as text instead of calling the tool: run it, or say it was cut off.
+          const scan = scanTextCalls(stepText, tools.map((t) => t.name));
+          if (scan.calls.length > 0) {
+            deps.log.warn(`The model wrote ${scan.calls.map((c) => c.name).join(', ')} as text. Running it as a tool call.`);
+            calls = normalizeCalls(scan.calls.map((c) => ({ id: '', ...c })), steps, usedCallIds);
+          } else cutOff = scan.cutOff;
+        }
         if (calls.length === 0) {
+          if (cutOff) {
+            deps.log.warn(`The model wrote a ${cutOff} call as text and it was cut off.`);
+            if (nudgesLeft > 0 && (!req.mustFinish || !req.mustFinish.done())) {
+              nudgesLeft -= 1;
+              messages.push({ role: 'assistant', parts: [{ type: 'text', text: stepText.slice(0, 400) }] });
+              messages.push({ role: 'user', parts: [{ type: 'text', text: cutOffNote(cutOff) }] });
+              continue;
+            }
+          }
           // Stopped talking before the job is done: say so and go on.
           if (req.mustFinish && !req.mustFinish.done() && nudgesLeft > 0) {
             nudgesLeft -= 1;
@@ -266,7 +285,8 @@ export class AgentRunner {
         }
 
         const assistantParts: MsgPart[] = [];
-        if (stepText) assistantParts.push({ type: 'text', text: stepText });
+        // A call recovered from text replaces that text: sending both would repeat the whole file.
+        if (stepText && rawCalls.length > 0) assistantParts.push({ type: 'text', text: stepText });
         for (const c of calls) assistantParts.push({ type: 'toolCall', id: c.id, name: c.name, input: c.input });
         messages.push({ role: 'assistant', parts: assistantParts });
 

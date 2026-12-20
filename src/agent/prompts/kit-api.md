@@ -55,7 +55,7 @@ Use these props and no others. A prop that is not listed is a type error. Option
 - sampleRows(kind: 'packages' | 'repos' | 'projects' | 'tickets' | 'invoices' | 'deployments' | 'users' | 'events', count: number, offset: number)
 - type SampleSet = { columns: string[]; rows: string[][] }
 - <SceneFrame> props: { scene: SceneProps; children: ReactNode; captions?: boolean }
-- type SceneProps = { id: string; title: string; brand: Brand; fps: number; width: number; height: number; audioSeconds: number; padding: number; durationInFrames: number; audio: string; cues: Cue[]; clip?: string; maskRegions?: MaskRegion[]; events?: ClipEvent[]; data?: { [x: string]: unknown; } }
+- type SceneProps = { id: string; title: string; brand: Brand; fps: number; width: number; height: number; audioSeconds: number; padding: number; durationInFrames: number; audio: string; cues: Cue[]; clip?: string; maskRegions?: MaskRegion[]; events?: ClipEvent[]; probe?: boolean; data?: { [x: string]: unknown; } }
 - <Skeleton> props: { rows?: number; rowHeight?: number; gap?: number; width?: string | number; color?: string }
 - <StageSurface> props: { accent?: string; theme?: 'light' | 'dark' | 'blueprint' | 'glass'; palette?: 'accent' | 'mono'; fidelity?: 'minimal' | 'standard' | 'realistic'; width: string | number; height: string | number; style?: CSSProperties; children: ReactNode }
 - type StageSurfaceProps = { accent?: string; theme?: 'light' | 'dark' | 'blueprint' | 'glass'; palette?: 'accent' | 'mono'; fidelity?: 'minimal' | 'standard' | 'realistic'; width: string | number; height: string | number; style?: CSSProperties; children: ReactNode }

@@ -51,7 +51,7 @@ export function getExampleTool(_env: ToolEnv): ToolDef {
       'Returns the source of one finished example scene to copy and adapt: table (a list that loads, is searched and filtered), form (typing, a plan, a button, a toast), dashboard (numbers, a list, a confirm dialog) or record (a recorded clip with the planned camera). Call it before you write a staged or recorded scene.',
     inputSchema: {
       type: 'object',
-      properties: { name: { enum: EXAMPLE_NAMES } },
+      properties: { name: { type: 'string', enum: EXAMPLE_NAMES } },
       required: ['name'],
       additionalProperties: false
     },

@@ -22,7 +22,7 @@ const SCENE_SCHEMA = {
   properties: {
     id: { type: 'string', minLength: 1, maxLength: 40 },
     title: { type: 'string', minLength: 1, maxLength: 200 },
-    kind: { enum: ['record', 'faux', 'card'] },
+    kind: { type: 'string', enum: ['record', 'faux', 'card'] },
     seconds: { type: 'number', minimum: 1, maximum: 600 },
     narration: { type: 'string', maxLength: 5000 },
     notes: { type: 'string' },
@@ -33,7 +33,7 @@ const SCENE_SCHEMA = {
       items: {
         type: 'object',
         properties: {
-          action: { enum: ['goto', 'click', 'type', 'scroll', 'wait'] },
+          action: { type: 'string', enum: ['goto', 'click', 'type', 'scroll', 'wait'] },
           selector: { type: 'string' },
           text: { type: 'string' },
           url: { type: 'string' },
@@ -180,7 +180,7 @@ export function saveStoryboardTool(env: ToolEnv): ToolDef {
 const OP_SCHEMA = {
   type: 'object',
   properties: {
-    op: { enum: ['update', 'add', 'remove', 'move'] },
+    op: { type: 'string', enum: ['update', 'add', 'remove', 'move'] },
     sceneId: { type: 'string' },
     fields: { type: 'object' },
     scene: { type: 'object' },
@@ -287,7 +287,7 @@ export function queueEditTool(env: ToolEnv): ToolDef {
     inputSchema: {
       type: 'object',
       properties: {
-        type: { enum: ['ai', 'feedback', 'rebuild', 'narration'] },
+        type: { type: 'string', enum: ['ai', 'feedback', 'rebuild', 'narration'] },
         sceneId: { type: 'string', maxLength: 40 },
         text: { type: 'string', maxLength: 4000 }
       },

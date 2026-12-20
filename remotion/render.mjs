@@ -103,7 +103,8 @@ export async function render(manifest, { cancelSignal } = {}) {
       serveUrl,
       ...(cancelSignal ? { cancelSignal } : {}),
       codec: "h264",
-      audioCodec: "aac",
+      // MP3, not AAC: the Final cut tab plays this file in a VS Code webview, which cannot play AAC.
+      audioCodec: "mp3",
       outputLocation: path.resolve(manifest.output),
       onProgress: ({ progress }) => {
         const pct = Math.min(99, Math.floor(progress * 100));

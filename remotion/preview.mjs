@@ -81,7 +81,8 @@ export async function preview(file, { cancelSignal } = {}) {
       serveUrl,
       ...(cancelSignal ? { cancelSignal } : {}),
       codec: "h264",
-      audioCodec: "aac",
+      // MP3, not AAC: VS Code webviews cannot play AAC, so an AAC preview is silent in the panel.
+      audioCodec: "mp3",
       crf,
       scale,
       outputLocation: output,

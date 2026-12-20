@@ -146,6 +146,12 @@ function short(text: string, n = 500): string {
   return t.length <= n ? t : `${t.slice(0, n - 1)}\u2026`;
 }
 
+/** The builder's last reply for the error line, without its thinking (<think>...</think>), which is not an answer. */
+export function lastWordsOf(text: string): string {
+  const noThink = text.replace(/<think>[\s\S]*?(<\/think>|$)/gi, ' ');
+  return noThink.trim().replace(/\s+/g, ' ').slice(0, 200);
+}
+
 function formatIssues(issues: TypeIssue[]): string {
   return issues
     .slice(0, 20)
@@ -566,11 +572,11 @@ export class SceneBuilder {
       mustFinish: {
         done: () => s.written || !!s.failure,
         nudge:
-          'You have not saved the scene yet. Call write_scene now with the whole Scene.tsx. Do not read more files. Keep the file under 200 lines: a long file can be cut off and lost.',
+          'You have not saved the scene yet. Call the write_scene tool now with the whole Scene.tsx. Do not read more files and do not plan out loud first. A long file is fine.',
         nudges: 2
       }
     });
-    s.lastWords = result.text.trim().replace(/\s+/g, ' ').slice(0, 200);
+    s.lastWords = lastWordsOf(result.text) || (/<think>/i.test(result.text) ? '(it only thought out loud and never called write_scene)' : '');
   }
 
   private async writeSceneHook(

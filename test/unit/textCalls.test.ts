@@ -3,6 +3,7 @@ import { ContextBuilder } from '../../src/agent/contextBuilder';
 import { AgentRunner } from '../../src/agent/runner';
 import { cutOffNote, scanTextCalls } from '../../src/agent/textCalls';
 import { ToolRegistry } from '../../src/agent/toolRegistry';
+import { lastWordsOf } from '../../src/app/sceneBuild';
 import type { ToolDef } from '../../src/agent/toolRegistry';
 import { JobStore } from '../../src/core/jobStore';
 import { FakeModelClient, makeModel, say } from '../helpers/fakeModel';
@@ -29,6 +30,14 @@ describe('scanTextCalls', () => {
     expect(scanTextCalls(cut, names)).toEqual({ calls: [], cutOff: 'write_scene' });
     expect(scanTextCalls('{"name":"rm_rf","arguments":{}}', names)).toEqual({ calls: [] });
     expect(scanTextCalls('Done. The scene is ready.', names)).toEqual({ calls: [] });
+  });
+});
+
+describe('lastWordsOf', () => {
+  it('drops thinking, closed or not', () => {
+    expect(lastWordsOf('<think>long plan</think> I will write it now.')).toBe('I will write it now.');
+    expect(lastWordsOf('<think> The user wants me to write the scene')).toBe('');
+    expect(lastWordsOf('plain  words\nhere')).toBe('plain words here');
   });
 });
 

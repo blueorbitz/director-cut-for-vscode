@@ -106,7 +106,8 @@ export function mapModelError(err: unknown, aborted: boolean): ModelError {
  * whole Scene.tsx inside a tool call; the cut call is then dropped and the model seems to stop without writing.
  * The provider caps the value at the model's own limit. 0 sends nothing.
  */
-export const DEFAULT_MAX_OUTPUT_TOKENS = 16384;
+// Room for a long Scene.tsx (2000 lines is about 25k tokens) plus a thinking model's reasoning.
+export const DEFAULT_MAX_OUTPUT_TOKENS = 32768;
 
 export class VsCodeModelClient implements ModelClient {
   constructor(private readonly maxOutputTokens: () => number = () => DEFAULT_MAX_OUTPUT_TOKENS) {}

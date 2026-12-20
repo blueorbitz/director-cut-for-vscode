@@ -70,6 +70,6 @@ export function cutOffNote(name: string): string {
   return (
     `Your ${name} call arrived as plain text and was cut off before it ended, so nothing was saved. ` +
     `Do not write the call as text. Use the ${name} tool itself. ` +
-    'Make the file shorter: under 150 lines, no comments, reuse kit parts instead of copying long examples.'
+    'Send the whole file again. Leave out comments so it fits in one answer.'
   );
 }

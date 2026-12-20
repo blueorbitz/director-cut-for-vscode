@@ -2,6 +2,7 @@
 //   one Run per job, owner lock, requests between scenes, pause after the current scene,
 //   cancel through an AbortController, resume from the first unfinished scene,
 //   one render and one recording at a time across jobs.
+import path from 'node:path';
 import { ModelError } from '../agent/modelClient';
 import { OWNER_HEARTBEAT_MS, OwnerBusyError } from '../core/jobStore';
 import { PortError } from '../core/ports';
@@ -77,7 +78,8 @@ export class Orchestrator {
       recordSem: this.recordSem,
       renderSem: this.renderSem,
       ensureApp: (jobId, signal) => this.ensureApp(jobId, signal),
-      onPhase: (jobId, sceneId, label, progress) => this.phase(jobId, sceneId, label, progress)
+      onPhase: (jobId, sceneId, label, progress) => this.phase(jobId, sceneId, label, progress),
+      describeReference: (jobId, images, signal) => this.review.describeReference(jobId, images, signal)
     });
     ctx.toolEnv.scene = this.builder.hooks;
   }
@@ -433,7 +435,12 @@ export class Orchestrator {
     if (status && status !== 'pending' && status !== 'building') await ctx.store.setSceneStatus(jobId, scene.id, 'pending', 'orchestrator');
     const opts: BuildOptions =
       req.type === 'feedback'
-        ? { reuseClip: true, reuseVoice: true, feedback: req.text }
+        ? {
+            reuseClip: true,
+            reuseVoice: true,
+            feedback: req.text,
+            ...(req.images?.length ? { feedbackImages: req.images.map((f) => path.join(ctx.store.sceneRoot(jobId, scene.id), f)) } : {})
+          }
         : req.type === 'narration'
           ? { reuseClip: true, reuseVoice: false, narrationText: req.text }
           : { reuseClip: true, reuseVoice: true };

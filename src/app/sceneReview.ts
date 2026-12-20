@@ -4,7 +4,7 @@
 import { promises as fsp } from 'node:fs';
 import path from 'node:path';
 import { ModelError, type ChatModel, type Msg, type MsgPart } from '../agent/modelClient';
-import { criticPromptFor } from '../agent/prompts';
+import { criticPromptFor, REFERENCE_NOTES_PROMPT } from '../agent/prompts';
 import { visionOf, type Vision } from '../core/vision';
 import { parseCriticAnswer } from '../core/criticAnswer';
 import { composeDraft, partition, type Fix } from '../core/criticFix';
@@ -201,6 +201,23 @@ export class ReviewService {
     const builder = await this.builderModel(models);
     if (builder && visionOf(builder, overrides) === 'vision') return { model: builder, vision: 'vision', mode: 'vision' };
     throw new ReviewError('noCritic', 'Pick a critic model with the critic chip. A model that can see images works best.');
+  }
+
+  /**
+   * Notes on the user's screenshots for a builder that cannot see them: the critic model, when it is not marked "no vision",
+   * describes each picture in numbers and hex colors. Undefined when no such model is set. Counts as one critic call.
+   */
+  async describeReference(jobId: string, images: ReadonlyArray<{ mime: 'image/jpeg' | 'image/png'; base64: string }>, signal: AbortSignal): Promise<{ text: string; model: string } | undefined> {
+    const models = await this.ctx.deps.modelClient.list();
+    const critic = await this.criticModel(jobId, models);
+    if (!critic || visionOf(critic, this.ctx.settings().visionOverride) === 'none') return undefined;
+    const parts: MsgPart[] = [{ type: 'text', text: `${REFERENCE_NOTES_PROMPT}\n\n${images.length} screenshot(s) follow.` }];
+    for (const i of images) parts.push({ type: 'image', mime: i.mime, base64: i.base64 });
+    await this.countCall(jobId);
+    let raw = '';
+    for await (const ev of this.ctx.deps.modelClient.send(critic, [{ role: 'user', parts }], [], signal)) if (ev.type === 'text') raw += ev.value;
+    const text = this.ctx.redactor.redact(raw.replace(/<think>[\s\S]*?(<\/think>|$)/gi, '').trim()).slice(0, 12000);
+    return text ? { text, model: critic.name } : undefined;
   }
 
   // ------------------------------------------------------------------ one round

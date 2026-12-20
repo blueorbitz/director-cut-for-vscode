@@ -189,7 +189,7 @@ export type ViewToHost =
   | { t: 'stopAi' }
   | { t: 'accept'; sceneId: string }
   | { t: 'unaccept'; sceneId: string }
-  | { t: 'feedback'; sceneId: string; text: string }
+  | { t: 'feedback'; sceneId: string; text: string; images?: FeedbackImage[] }
   | { t: 'rebuild'; sceneId: string }
   | { t: 'editNarration'; sceneId: string; text: string }
   | { t: 'selectVersion'; sceneId: string; version: number }
@@ -243,6 +243,30 @@ function needInt(m: Record<string, unknown>, k: string): number {
   return v;
 }
 
+/** A screenshot the user pasted or picked for scene feedback. base64 without the `data:` prefix. */
+export interface FeedbackImage {
+  mime: 'image/png' | 'image/jpeg';
+  base64: string;
+  name?: string;
+}
+export const MAX_FEEDBACK_IMAGES = 3;
+/** About 6 MB of picture: base64 is 4/3 of the bytes. */
+export const MAX_FEEDBACK_IMAGE_B64 = 8_000_000;
+
+function parseFeedbackImages(v: unknown): FeedbackImage[] {
+  if (!Array.isArray(v) || v.length > MAX_FEEDBACK_IMAGES) throw new ProtocolError(`feedback.images must be a list of at most ${MAX_FEEDBACK_IMAGES}`);
+  return v.map((x, i) => {
+    if (!isRec(x)) throw new ProtocolError(`feedback.images[${i}] must be an object`);
+    if (x.mime !== 'image/png' && x.mime !== 'image/jpeg') throw new ProtocolError(`feedback.images[${i}].mime must be image/png or image/jpeg`);
+    if (typeof x.base64 !== 'string' || x.base64.length === 0 || x.base64.length > MAX_FEEDBACK_IMAGE_B64 || !/^[A-Za-z0-9+/]+=*$/.test(x.base64)) {
+      throw new ProtocolError(`feedback.images[${i}] is not a picture of at most 6 MB`);
+    }
+    const img: FeedbackImage = { mime: x.mime, base64: x.base64 };
+    if (typeof x.name === 'string' && x.name) img.name = x.name.slice(0, 120);
+    return img;
+  });
+}
+
 const SIMPLE: readonly string[] = [
   'ready', 'keepAiChange', 'undoAiChange', 'confirm', 'startBuilding', 'buildAll', 'runQueue', 'stopAi', 'pause', 'resume', 'cancel', 'finalCut', 'revealOutput',
   'copyOutput', 'chatStop', 'pickModel', 'pickCriticModel', 'stopCriticLoop', 'signIn', 'allowUrl', 'denyUrl', 'refresh', 'openStoryboardJson'
@@ -293,7 +317,12 @@ export function parseViewMessage(raw: unknown): ViewToHost {
     case 'openCriticLog':
     case 'copyCriticPrompt':
       return { t, sceneId: needStr(raw, 'sceneId', 40), n: needInt(raw, 'n') } as ViewToHost;
-    case 'feedback':
+    case 'feedback': {
+      const sceneId = needStr(raw, 'sceneId', 40);
+      const text = needStr(raw, 'text', 5000);
+      if (raw.images === undefined) return { t, sceneId, text };
+      return { t, sceneId, text, images: parseFeedbackImages(raw.images) };
+    }
     case 'editNarration':
       return { t, sceneId: needStr(raw, 'sceneId', 40), text: needStr(raw, 'text', 5000) } as ViewToHost;
     case 'selectVersion':

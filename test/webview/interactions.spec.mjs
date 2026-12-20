@@ -216,6 +216,34 @@ describe('interactions in Chromium', () => {
     });
   });
 
+  it('scenes: paste a screenshot into the feedback, remove one, send it with the text', async () => {
+    const PNG = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+    await withFixture('scene-ready', {}, async (p, page) => {
+      const box = page.getByLabel('Feedback for this scene');
+      await box.fill('Match my app');
+      const paste = (name) =>
+        box.evaluate(
+          (el, [b64, n]) => {
+            const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+            const dt = new DataTransfer();
+            dt.items.add(new File([bytes], n, { type: 'image/png' }));
+            el.dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+          },
+          [PNG, name]
+        );
+      await paste('one.png');
+      await paste('two.png');
+      await page.getByRole('img', { name: /Screenshot 2/ }).waitFor();
+      assert.equal(await page.locator('.ref-image').count(), 2);
+      assert.equal(await box.inputValue(), 'Match my app', 'a pasted picture adds no text');
+      await page.getByRole('button', { name: 'Remove screenshot 1' }).click();
+      assert.equal(await page.locator('.ref-image').count(), 1);
+      await page.getByRole('button', { name: 'Send feedback' }).click();
+      assert.deepEqual(await p.posted(), [{ t: 'feedback', sceneId: 's3', text: 'Match my app', images: [{ mime: 'image/png', base64: PNG, name: 'two.png' }] }]);
+      assert.equal(await page.locator('.ref-image').count(), 0, 'the pictures clear after sending');
+    });
+  });
+
   it('scenes: pick another scene from the list', async () => {
     await withFixture('scene-ready', {}, async (p, page) => {
       await page.getByRole('button', { name: /1\s*The problem/ }).click();

@@ -1,7 +1,7 @@
 // Review with AI on the scene view (scene-polish R1, R3, R11): the feedback box with the Review button, the result of the
 // last review, and the two model chips. It uses the buttons, chips, text area and hint line the scene view already has.
 import { useEffect, useRef, useState } from 'react';
-import type { JobView, ReviewView, SceneView, ViewToHost, VisionView } from '../../../src/shared/protocol';
+import { MAX_FEEDBACK_IMAGES, type FeedbackImage, type JobView, type ReviewView, type SceneView, type ViewToHost, type VisionView } from '../../../src/shared/protocol';
 import { Btn, Chip, Icon } from './common';
 
 type Post = (m: ViewToHost) => void;
@@ -85,8 +85,55 @@ function LoopLine({ critic, scene, job, post, running }: { critic: NonNullable<J
   );
 }
 
+type RefPick = FeedbackImage & { url: string; key: string };
+const MAX_IMAGE_BYTES = 6 * 1024 * 1024;
+
+/** Reads pasted or picked files into pictures for the feedback. Returns why some were left out, or ''. */
+async function readImages(files: File[], room: number): Promise<{ picks: RefPick[]; skipped: string }> {
+  const picks: RefPick[] = [];
+  const why: string[] = [];
+  for (const f of files) {
+    if (f.type !== 'image/png' && f.type !== 'image/jpeg') {
+      why.push(`${f.name || 'a file'} is not PNG or JPEG`);
+      continue;
+    }
+    if (f.size > MAX_IMAGE_BYTES) {
+      why.push(`${f.name || 'an image'} is over 6 MB`);
+      continue;
+    }
+    if (picks.length >= room) {
+      why.push(`only ${MAX_FEEDBACK_IMAGES} images fit`);
+      break;
+    }
+    const url = await new Promise<string>((ok, fail) => {
+      const r = new FileReader();
+      r.onload = () => ok(String(r.result));
+      r.onerror = () => fail(r.error);
+      r.readAsDataURL(f);
+    });
+    picks.push({ mime: f.type, base64: url.slice(url.indexOf(',') + 1), name: f.name || 'pasted image', url, key: `${Date.now()}-${Math.random()}` });
+  }
+  return { picks, skipped: why.join('; ') };
+}
+
+/** What happens to attached screenshots, from the two model chips. */
+function imagesNote(c: JobView['critic']): string {
+  if (!c || c.modelsLoading) return '';
+  if (c.builder && c.builder.vision !== 'none') return `The builder (${c.builder.name}) sees the images.`;
+  if (c.critic && c.critic.vision !== 'none') return `The builder can't see images. The critic (${c.critic.name}) will describe them for it. That uses one review.`;
+  return "No model here can see images. Pick a critic with vision, or they won't be read.";
+}
+
 export function FeedbackField({ scene, job, post, locked }: { scene: SceneView; job: JobView; post: Post; locked: boolean }) {
   const [feedback, setFeedback] = useState('');
+  const [images, setImages] = useState<RefPick[]>([]);
+  const [imageError, setImageError] = useState('');
+  const fileInput = useRef<HTMLInputElement>(null);
+  const addImages = async (files: File[]): Promise<void> => {
+    const { picks, skipped } = await readImages(files, MAX_FEEDBACK_IMAGES - images.length);
+    setImageError(skipped ? `Left out: ${skipped}.` : '');
+    if (picks.length) setImages((now) => [...now, ...picks].slice(0, MAX_FEEDBACK_IMAGES));
+  };
   // The review number waiting for the user to choose Replace, Add to end or Discard (R1.3).
   const [choice, setChoice] = useState<number | undefined>();
   // The last finished review, kept while the host forgets it, so its score and links stay beside the box.
@@ -183,10 +230,38 @@ export function FeedbackField({ scene, job, post, locked }: { scene: SceneView; 
         id={`fb-${scene.id}`}
         ref={box}
         rows={4}
-        placeholder="For example: slow the cursor down and zoom into the card form"
+        placeholder="For example: slow the cursor down and zoom into the card form. Paste a screenshot here (Ctrl+V) to show how the real app looks."
         value={feedback}
         onChange={(e) => setFeedback(e.target.value)}
+        onPaste={(e) => {
+          const files = [...e.clipboardData.files].filter((f) => f.type.startsWith('image/'));
+          if (files.length === 0) return; // plain text pastes as usual
+          e.preventDefault();
+          void addImages(files);
+        }}
       />
+      {images.length ? (
+        <div className="ref-images" aria-label="Attached screenshots">
+          {images.map((img, i) => (
+            <div key={img.key} className="ref-image">
+              <img src={img.url} alt={`Screenshot ${i + 1}: ${img.name ?? ''}`} />
+              <button type="button" title="Remove this image" aria-label={`Remove screenshot ${i + 1}`} onClick={() => setImages((now) => now.filter((x) => x.key !== img.key))}>
+                <Icon name="close" />
+              </button>
+            </div>
+          ))}
+        </div>
+      ) : null}
+      {images.length ? (
+        <div className="hint">
+          <Icon name="info" /> {imagesNote(critic)}
+        </div>
+      ) : null}
+      {imageError ? (
+        <div className="hint" role="alert">
+          <Icon name="warning" /> {imageError}
+        </div>
+      ) : null}
       {choice !== undefined ? (
         <div className="review-choice" role="group" aria-label="The critic wrote feedback">
           <span>The critic wrote feedback. Your text stays until you choose.</span>
@@ -208,12 +283,38 @@ export function FeedbackField({ scene, job, post, locked }: { scene: SceneView; 
           disabled={!feedback.trim() || locked}
           title={!feedback.trim() ? 'Write some feedback first' : undefined}
           onClick={() => {
-            post({ t: 'feedback', sceneId: scene.id, text: feedback.trim() });
+            const sent = images.map(({ mime, base64, name }) => ({ mime, base64, ...(name ? { name } : {}) }));
+            post({ t: 'feedback', sceneId: scene.id, text: feedback.trim(), ...(sent.length ? { images: sent } : {}) });
             setFeedback('');
+            setImages([]);
+            setImageError('');
           }}
         >
           Send feedback
         </Btn>
+        <Btn
+          variant="secondary"
+          icon="file-media"
+          disabled={locked || images.length >= MAX_FEEDBACK_IMAGES}
+          title={images.length >= MAX_FEEDBACK_IMAGES ? `At most ${MAX_FEEDBACK_IMAGES} images` : 'Attach a screenshot of the real app. You can also paste one into the box (Ctrl+V).'}
+          onClick={() => fileInput.current?.click()}
+        >
+          Add image
+        </Btn>
+        <input
+          ref={fileInput}
+          type="file"
+          accept="image/png,image/jpeg"
+          multiple
+          hidden
+          aria-hidden="true"
+          tabIndex={-1}
+          onChange={(e) => {
+            const files = [...(e.target.files ?? [])];
+            e.target.value = '';
+            if (files.length) void addImages(files);
+          }}
+        />
         {running ? (
           <>
             <Btn variant="secondary" icon="loading" disabled>

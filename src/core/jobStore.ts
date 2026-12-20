@@ -17,6 +17,7 @@ import {
   parseJobState,
   parseScenes,
   parseStoryboard,
+  REF_IMAGE_RE,
   type Actor,
   type Brief,
   type JobState,
@@ -563,7 +564,7 @@ export class JobStore {
 
   // ------------------------------------------------------------ request queue
 
-  async enqueue(id: string, req: { type: RequestType; text: string; sceneId?: string; source?: 'critic'; criticLog?: number }): Promise<Request> {
+  async enqueue(id: string, req: { type: RequestType; text: string; sceneId?: string; source?: 'critic'; criticLog?: number; images?: string[] }): Promise<Request> {
     let created!: Request;
     await this.update(id, (s) => {
       s.counters.request += 1;
@@ -577,6 +578,8 @@ export class JobStore {
       if (req.sceneId) created.sceneId = assertSceneId(req.sceneId);
       if (req.source === 'critic') created.source = 'critic';
       if (req.criticLog !== undefined) created.criticLog = req.criticLog;
+      const images = (req.images ?? []).filter((x) => REF_IMAGE_RE.test(x));
+      if (images.length) created.images = images;
       s.requests.push(created);
     });
     return created;

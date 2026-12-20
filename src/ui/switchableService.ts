@@ -48,7 +48,7 @@ export class SwitchableService implements JobServiceApi {
   keepAiChange: JobServiceApi['keepAiChange'] = (id) => this.target.keepAiChange(id);
   undoAiChange: JobServiceApi['undoAiChange'] = (id) => this.target.undoAiChange(id);
   restoreStoryboard: JobServiceApi['restoreStoryboard'] = (id, v) => this.target.restoreStoryboard(id, v);
-  feedback: JobServiceApi['feedback'] = (id, s, t) => this.target.feedback(id, s, t);
+  feedback: JobServiceApi['feedback'] = (id, s, t, i) => (i ? this.target.feedback(id, s, t, i) : this.target.feedback(id, s, t));
   rebuild: JobServiceApi['rebuild'] = (id, s) => this.target.rebuild(id, s);
   editNarration: JobServiceApi['editNarration'] = (id, s, t) => this.target.editNarration(id, s, t);
   reviewScene: JobServiceApi['reviewScene'] = (id, s) => this.target.reviewScene(id, s);

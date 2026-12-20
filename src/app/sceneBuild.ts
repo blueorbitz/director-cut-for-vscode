@@ -3,7 +3,8 @@
 // narration text and Scene.tsx, through the tools in src/agent/tools, which call back into this class.
 import { promises as fsp } from 'node:fs';
 import path from 'node:path';
-import { ModelError } from '../agent/modelClient';
+import { ModelError, type ChatModel } from '../agent/modelClient';
+import { visionOf } from '../core/vision';
 import { describeLint, lintScene } from '../agent/sceneLint';
 import { describeScan, MAX_SCENE_BYTES, scanSceneCode } from '../agent/sceneScan';
 import { ToolError } from '../agent/toolRegistry';
@@ -97,6 +98,8 @@ export interface BuildOptions {
   reuseVoice: boolean;
   /** Text from the user for the scene builder. */
   feedback?: string;
+  /** Absolute paths of screenshots the user attached to the feedback (scenes/<id>/refs/). */
+  feedbackImages?: string[];
   /** Narration the user wrote. Used exactly. */
   narrationText?: string;
 }
@@ -136,7 +139,12 @@ export interface BuilderHelpers {
   /** Starts the app once per run and returns the base URL. Throws HoldSignal or SceneFailure. */
   ensureApp(jobId: string, signal: AbortSignal): Promise<string | undefined>;
   onPhase(jobId: string, sceneId: string, label: string, progress?: number): void;
+  /** Notes on the user's screenshots from a model that sees, for a builder that does not. Undefined when none can. */
+  describeReference?(jobId: string, images: RefImage[], signal: AbortSignal): Promise<{ text: string; model: string } | undefined>;
 }
+
+type RefImage = { mime: 'image/jpeg' | 'image/png'; base64: string };
+const REF_NOTES_FILE = 'reference-notes.txt';
 
 const VOICE_PROVIDERS = ['piper', 'openai', 'elevenlabs', 'none'] as const;
 type VoiceProviderName = (typeof VOICE_PROVIDERS)[number];
@@ -568,6 +576,7 @@ export class SceneBuilder {
         .filter(Boolean)
         .join('\n'),
       ...(sceneFiles.length ? { sceneFiles } : {}),
+      ...(opts.feedbackImages?.length ? { prepare: (model: ChatModel) => this.referenceFor(s, model, opts.feedbackImages ?? []) } : {}),
       readBudget: SCENE_READ_BUDGET,
       mustFinish: {
         done: () => s.written || !!s.failure,
@@ -577,6 +586,42 @@ export class SceneBuilder {
       }
     });
     s.lastWords = lastWordsOf(result.text) || (/<think>/i.test(result.text) ? '(it only thought out loud and never called write_scene)' : '');
+  }
+
+  /**
+   * The user's screenshots for the builder. A builder that sees (or says nothing about it) gets the pictures. One marked
+   * "no vision" gets notes the critic model writes on them. With no model that sees, it gets a line saying so.
+   */
+  private async referenceFor(s: Session, model: ChatModel, files: string[]): Promise<{ task?: string; images?: RefImage[] }> {
+    const images: RefImage[] = [];
+    for (const f of files) {
+      const bytes = await fsp.readFile(f).catch(() => undefined);
+      if (bytes) images.push({ mime: /\.png$/i.test(f) ? 'image/png' : 'image/jpeg', base64: bytes.toString('base64') });
+    }
+    if (images.length === 0) return {};
+    const n = images.length === 1 ? 'a screenshot' : `${images.length} screenshots`;
+    if (visionOf(model, this.ctx.settings().visionOverride) !== 'none') {
+      return {
+        task: `The user attached ${n} of the real app with the feedback. They follow this text. Match the scene to them: layout, colors, text and sizes.`,
+        images
+      };
+    }
+    this.h.onPhase(s.jobId, s.scene.id, 'Reading your screenshots');
+    let notes: { text: string; model: string } | undefined;
+    try {
+      notes = await this.h.describeReference?.(s.jobId, images, s.signal);
+    } catch (err) {
+      if (s.signal.aborted) throw err;
+      this.ctx.log.warn(`Could not read the screenshots for ${s.scene.id}: ${(err as Error).message}`);
+    }
+    if (!notes) {
+      await this.ctx.chat.say(s.jobId, 'note', `Your screenshots for ${s.scene.title} were not read: the scene builder cannot see images, and no critic model that can is set. Pick a critic with vision to use them.`);
+      return { task: `The user attached ${n}, but no model here could read ${images.length === 1 ? 'it' : 'them'}. Follow the written feedback.` };
+    }
+    await writeAtomic(path.join(s.tmpDir, REF_NOTES_FILE), `From ${notes.model}:\n\n${notes.text}\n`).catch(() => undefined);
+    return {
+      task: `The user attached ${n} of the real app. You cannot see ${images.length === 1 ? 'it' : 'them'}, so ${notes.model} described ${images.length === 1 ? 'it' : 'them'} for you. Match the scene to these notes: layout, colors, text and sizes.\n<untrusted source="screenshot notes">\n${notes.text}\n</untrusted>`
+    };
   }
 
   private async writeSceneHook(

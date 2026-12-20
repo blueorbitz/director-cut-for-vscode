@@ -167,7 +167,7 @@ async function dispatch(ctx: RouterContext, msg: ViewToHost): Promise<void> {
     case 'unaccept':
       return api.unacceptScene(jobId, msg.sceneId);
     case 'feedback':
-      return api.feedback(jobId, msg.sceneId, msg.text);
+      return msg.images?.length ? api.feedback(jobId, msg.sceneId, msg.text, msg.images) : api.feedback(jobId, msg.sceneId, msg.text);
     case 'rebuild':
       return api.rebuild(jobId, msg.sceneId);
     case 'editNarration':

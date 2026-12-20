@@ -7,7 +7,7 @@ import type { LoadedConfig } from '../core/config';
 import type { JobStore } from '../core/jobStore';
 import type { KeyValueStore, Logger, Ports } from '../core/ports';
 import type { Brief, JobState, Scene } from '../core/schemas';
-import type { ChatEntryView, JobView } from '../shared/protocol';
+import type { ChatEntryView, FeedbackImage, JobView } from '../shared/protocol';
 
 export type JobEventKind =
   | 'created'
@@ -139,7 +139,8 @@ export interface JobServiceApi {
    * that cannot do it leaves the file alone.
    */
   syncStoryboardFile?(id: string): Promise<StoryboardSyncResult>;
-  feedback(id: string, sceneId: string, text: string): Promise<void>;
+  /** Queues feedback for one scene. `images`: screenshots the user attached; the builder sees them, or reads notes on them. */
+  feedback(id: string, sceneId: string, text: string, images?: FeedbackImage[]): Promise<void>;
   rebuild(id: string, sceneId: string): Promise<void>;
   editNarration(id: string, sceneId: string, text: string): Promise<void>;
   /**

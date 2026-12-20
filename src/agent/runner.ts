@@ -70,6 +70,8 @@ export interface RunRequest {
    * note instead, so the model stops exploring and does the task.
    */
   readBudget?: number;
+  /** Pictures sent after the first message's text, for example screenshots the user attached to feedback. */
+  images?: Array<{ mime: 'image/jpeg' | 'image/png'; base64: string }>;
 }
 
 export interface RunResult {
@@ -237,7 +239,7 @@ export class AgentRunner {
     try {
       const built = await deps.context.build(req.model, { ...(req.context ?? {}), rolePrompt: req.rolePrompt, task: req.task });
       ctxFiles = built.files;
-      const messages: Msg[] = [{ role: 'user', parts: [{ type: 'text', text: built.text }] }];
+      const messages: Msg[] = [{ role: 'user', parts: [{ type: 'text', text: built.text }, ...(req.images ?? []).map((i) => ({ type: 'image' as const, ...i }))] }];
       const tools = deps.registry.specsFor(req.role);
       const usedCallIds = new Set<string>();
       let nudgesLeft = req.mustFinish ? (req.mustFinish.nudges ?? 2) : 0;

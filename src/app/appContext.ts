@@ -217,14 +217,21 @@ export interface RoleRun {
   onText?: (t: string) => void;
   mustFinish?: { done: () => boolean; nudge: string; nudges?: number };
   readBudget?: number;
+  /**
+   * Runs once the model is picked, before the first call: adds text to the task and pictures to the first message. The
+   * scene builder uses it to send the user's screenshots to a model that sees, or notes on them to one that does not.
+   */
+  prepare?: (model: ChatModel) => Promise<{ task?: string; images?: Array<{ mime: 'image/jpeg' | 'image/png'; base64: string }> }>;
 }
 
 /** Picks the model for the role and runs it. */
 export async function runRole(ctx: AppContext, r: RoleRun): Promise<RunResult> {
   const model = await ctx.picker.pick({ ...(r.model ? { requestModel: r.model } : {}), role: r.role });
+  const extra = r.prepare ? await r.prepare(model) : {};
   return ctx.runner.run({
     role: r.role,
-    task: r.task,
+    task: extra.task ? `${r.task}\n${extra.task}` : r.task,
+    ...(extra.images?.length ? { images: extra.images } : {}),
     jobId: r.jobId,
     ...(r.sceneId ? { sceneId: r.sceneId } : {}),
     model,

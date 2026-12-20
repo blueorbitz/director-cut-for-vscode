@@ -12,7 +12,7 @@ import type { TypeIssue } from '../core/ports';
 import { FAILED_DIR, TYPECHECK_FILE, type LastTypecheck, type TypecheckRecord } from './sceneBuild';
 import { DRAFT_TITLE, parseBrief, parseScenes, type Brief, type Scene } from '../core/schemas';
 import type { SignInHandle } from '../core/ports';
-import type { ChatEntryView, CriticView, JobView, ReviewView } from '../shared/protocol';
+import { MAX_FEEDBACK_IMAGES, type ChatEntryView, type CriticView, type FeedbackImage, type JobView, type ReviewView } from '../shared/protocol';
 import { criticPickKey, ReviewError, type ReviewService } from './sceneReview';
 import { MAX_ROUNDS_PER_SCENE, STOP_WORDS, type LoopStop } from './autoLoop';
 import { createAppContext, describeModelError, runRole, trustedRunUrls, type AppContext, type ServiceOptions } from './appContext';
@@ -524,8 +524,26 @@ class JobServiceImpl implements JobService {
     await this.afterUserStoryboardSave(id, await this.store.restoreStoryboard(id, marker.fromVersion, 'user'));
   }
 
-  async feedback(id: string, sceneId: string, text: string): Promise<void> {
-    await this.queueScene(id, 'feedback', sceneId, text);
+  async feedback(id: string, sceneId: string, text: string, images?: FeedbackImage[]): Promise<void> {
+    await this.queueScene(id, 'feedback', sceneId, text, images);
+  }
+
+  /** Saves attached screenshots in scenes/<id>/refs/ and returns their paths relative to the scene folder. */
+  private async saveRefImages(id: string, sceneId: string, images: FeedbackImage[]): Promise<string[]> {
+    const dir = path.join(this.store.sceneRoot(id, sceneId), 'refs');
+    await fsp.mkdir(dir, { recursive: true });
+    const stamp = this.ctx.clock.iso().replace(/[^0-9]/g, '').slice(0, 14);
+    const out: string[] = [];
+    for (const [i, img] of images.slice(0, MAX_FEEDBACK_IMAGES).entries()) {
+      const bytes = Buffer.from(img.base64, 'base64');
+      const png = bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+      const jpg = bytes[0] === 0xff && bytes[1] === 0xd8;
+      if (!png && !jpg) throw new JobUserError(`Image ${i + 1} is not a PNG or JPEG picture.`);
+      const name = `ref-${stamp}-${i + 1}.${png ? 'png' : 'jpg'}`;
+      await fsp.writeFile(path.join(dir, name), bytes);
+      out.push(`refs/${name}`);
+    }
+    return out;
   }
 
   async rebuild(id: string, sceneId: string): Promise<void> {
@@ -630,7 +648,7 @@ class JobServiceImpl implements JobService {
     await this.queueScene(id, 'narration', sceneId, text);
   }
 
-  private async queueScene(id: string, type: 'feedback' | 'rebuild' | 'narration', sceneId: string, text: string): Promise<void> {
+  private async queueScene(id: string, type: 'feedback' | 'rebuild' | 'narration', sceneId: string, text: string, images?: FeedbackImage[]): Promise<void> {
     let s = await this.store.get(id);
     this.assertEditable(s.status);
     // The storyboard was opened again after it was built. A scene click means: build again, so confirm it first.
@@ -643,7 +661,8 @@ class JobServiceImpl implements JobService {
     if (type !== 'rebuild' && !text.trim()) throw new JobUserError('Write what to change.');
     const sb = await this.store.getStoryboard(id);
     if (!sb?.scenes.some((x) => x.id === sceneId)) throw new JobUserError(`There is no scene ${sceneId}.`);
-    await this.store.enqueue(id, { type, sceneId, text: this.ctx.redactor.redact(text.trim()) });
+    const refs = type === 'feedback' && images?.length ? await this.saveRefImages(id, sceneId, images) : [];
+    await this.store.enqueue(id, { type, sceneId, text: this.ctx.redactor.redact(text.trim()), ...(refs.length ? { images: refs } : {}) });
     // The new version will be the one to look at.
     this.dropSelection(id, sceneId);
     const title = sb.scenes.find((x) => x.id === sceneId)?.title ?? sceneId;

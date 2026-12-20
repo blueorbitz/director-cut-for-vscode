@@ -151,7 +151,12 @@ export interface Request {
   source?: 'critic';
   /** The critic-<n>.json the feedback came from, in the version that was reviewed. */
   criticLog?: number;
+  /** Screenshots attached to feedback, relative to the scene folder (`refs/<file>.png`). */
+  images?: string[];
 }
+
+/** A screenshot path of a feedback request: inside the scene's refs/ folder, never anywhere else. */
+export const REF_IMAGE_RE = /^refs\/[A-Za-z0-9_-]{1,80}\.(png|jpg)$/;
 
 export interface JobState {
   schema: number;
@@ -534,6 +539,10 @@ export function parseRequest(v: unknown, path = 'request'): Request {
   if (o.source === 'critic') req.source = 'critic';
   const log = optNum(o, 'criticLog', path, 1);
   if (log !== undefined) req.criticLog = Math.floor(log);
+  if (Array.isArray(o.images)) {
+    const images = o.images.filter((x): x is string => typeof x === 'string' && REF_IMAGE_RE.test(x)).slice(0, 3);
+    if (images.length) req.images = images;
+  }
   return req;
 }
 

@@ -88,6 +88,7 @@ function ChatRow({ entry, streaming }: { entry: ChatEntryView; streaming: boolea
           <span className="run-role">{r.role}</span>
           <span className="run-label">{r.label}</span>
           {r.model ? <span className="run-model hint"> ({r.model})</span> : null}
+          {r.status === 'failed' && r.detail ? <span className="run-why hint"> {r.detail.split('\n')[0]} Open for details.</span> : null}
           <span className="sr-only">{r.status === 'running' ? 'Running' : r.status === 'done' ? 'Finished' : 'Failed'}</span>
         </summary>
         <pre className="run-detail">{r.detail ?? 'No details.'}</pre>

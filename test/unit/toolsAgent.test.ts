@@ -1,4 +1,4 @@
-import { promises as fsp } from 'node:fs';
+import { existsSync, promises as fsp } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { JobStore } from '../../src/core/jobStore';
@@ -9,7 +9,7 @@ import { ToolRegistry } from '../../src/agent/toolRegistry';
 import type { ToolContext } from '../../src/agent/toolRegistry';
 import { analyzeProject } from '../../src/agent/tools/analyzeProject';
 import type { AgentEvent, FetchResult, Fetcher, ToolEnv } from '../../src/agent/tools/env';
-import { applyOps } from '../../src/agent/tools/storyboardTools';
+import { applyOps, DRAFT_FILE } from '../../src/agent/tools/storyboardTools';
 import { registerAllTools } from '../../src/agent/tools';
 import { AgentRunner } from '../../src/agent/runner';
 import { ContextBuilder } from '../../src/agent/contextBuilder';
@@ -70,7 +70,7 @@ describe('tool surface', () => {
     const t = await setup();
     const names = (r: Role) => t.registry.specsFor(r).map((s) => s.name).sort();
     expect(names('director')).toEqual(
-      ['analyze_project', 'edit_storyboard', 'explore_url', 'get_job', 'list_artifacts', 'list_files', 'read_file', 'request_confirmation', 'save_storyboard'].sort()
+      ['add_scene', 'analyze_project', 'edit_storyboard', 'explore_url', 'get_job', 'list_artifacts', 'list_files', 'read_file', 'request_confirmation', 'save_storyboard'].sort()
     );
     expect(names('chat')).toEqual(['get_job', 'list_artifacts', 'queue_edit']);
     expect(names('capture')).toEqual(['capture_scene', 'get_job', 'list_artifacts', 'read_file', 'request_confirmation']);
@@ -293,6 +293,27 @@ describe('storyboard tools', () => {
     expect((await t.store.getStoryboard(t.jobId))?.by).toBe('crew');
   });
 
+  it('add_scene builds a draft one scene at a time; save_storyboard with no scenes saves it and clears it', async () => {
+    const t = await setup();
+    await t.store.transition(t.jobId, 'understanding', 'ui');
+    const [a, b, c] = makeScenes(3);
+    expect((await t.call('director', 'add_scene', a!)).text).toContain('Draft has 1 scene: ');
+    const early = await t.call('director', 'save_storyboard', {});
+    expect(early.ok).toBe(false);
+    expect(early.text).toContain('the add_scene draft has 1');
+    await t.call('director', 'add_scene', b!);
+    // The same id replaces, it does not add.
+    expect((await t.call('director', 'add_scene', { ...b!, title: 'Better' })).text).toContain('Draft has 2 scenes');
+    expect((await t.call('director', 'add_scene', { ...a!, kind: 'slide' })).ok).toBe(false);
+    await t.call('director', 'add_scene', c!);
+    const r = await t.call('director', 'save_storyboard', { summary: 'from draft' });
+    expect(r.ok).toBe(true);
+    const sb = await t.store.getStoryboard(t.jobId);
+    expect(sb?.scenes.map((s) => s.title)[1]).toBe('Better');
+    expect((await t.store.get(t.jobId)).status).toBe('storyboard_review');
+    expect(existsSync(path.join(t.store.jobDir(t.jobId), DRAFT_FILE))).toBe(false);
+  });
+
   it('save_storyboard returns readable errors with field paths and saves nothing', async () => {
     const t = await setup();
     await t.store.transition(t.jobId, 'understanding', 'ui');
@@ -302,7 +323,11 @@ describe('storyboard tools', () => {
     expect(r.text).toContain('scenes[1].kind: must be one of record, faux, card');
     const few = await t.call('director', 'save_storyboard', { scenes: makeScenes(2) });
     expect(few.text).toContain('scenes: needs at least 3 items (got 2)');
-    expect(few.text).toContain('You sent 2 scenes. save_storyboard replaces the whole storyboard');
+    expect(few.text).toContain('save_storyboard replaces the whole storyboard');
+    const none = await t.call('director', 'save_storyboard', { scenes: [] });
+    expect(none.ok).toBe(false);
+    expect(none.text).toContain('got 0');
+    expect(none.text).toContain('call add_scene once per scene');
     const typed = await t.call('director', 'save_storyboard', { scenes: [...makeScenes(2), { id: 'x', title: 't', kind: 'record', seconds: 5, steps: [{ action: 'click' }] }] });
     expect(typed.text).toContain('scenes[2].steps[0].selector: is required for click');
     expect((await t.store.get(t.jobId)).storyboardVersion).toBe(0);

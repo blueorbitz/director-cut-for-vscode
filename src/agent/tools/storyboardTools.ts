@@ -5,7 +5,7 @@ import path from 'node:path';
 import type { ToolEnv } from './env';
 import { writeJsonAtomic } from '../../core/fsAtomic';
 import { StoryboardConflictError, type SaveStoryboardResult } from '../../core/jobStore';
-import { JOB_STATUSES, SchemaError, parseScenes, type Scene } from '../../core/schemas';
+import { JOB_STATUSES, SchemaError, parseScene, parseScenes, type Scene } from '../../core/schemas';
 import { addScene, moveScene, removeScene, updateScene } from '../../core/storyboardOps';
 import { ToolError, type ToolDef } from '../toolRegistry';
 
@@ -79,32 +79,84 @@ async function markAiChange(env: ToolEnv, jobId: string, from: number, to: numbe
   await writeJsonAtomic(file, marker);
 }
 
+/** Scenes the director added one by one with add_scene, before save_storyboard saves them. */
+export const DRAFT_FILE = 'storyboard-draft.json';
+
+async function readDraft(env: ToolEnv, jobId: string): Promise<Scene[]> {
+  try {
+    const raw = JSON.parse(await fsp.readFile(path.join(env.store.jobDir(jobId), DRAFT_FILE), 'utf8')) as unknown;
+    return Array.isArray(raw) ? raw.map((s, i) => parseScene(s, `draft[${i}]`)) : [];
+  } catch {
+    return [];
+  }
+}
+
+async function clearDraft(env: ToolEnv, jobId: string): Promise<void> {
+  await fsp.rm(path.join(env.store.jobDir(jobId), DRAFT_FILE), { force: true });
+}
+
+/**
+ * Adds one scene to a draft (or replaces the draft scene with the same id). Some models cannot fill the whole scene list
+ * in one save_storyboard call and send an empty list again and again; one scene per call is small enough for them.
+ */
+export function addSceneTool(env: ToolEnv): ToolDef {
+  return {
+    name: 'add_scene',
+    description:
+      'Adds one scene to the storyboard draft, or replaces the draft scene with the same id. Use it when the storyboard is long: call it once per scene in order, then call save_storyboard with no scenes to save the draft.',
+    inputSchema: { ...SCENE_SCHEMA, additionalProperties: false },
+    roles: ['director'],
+    statuses: ['understanding', 'storyboard_review'],
+    async handler(input, ctx) {
+      let scene: Scene;
+      try {
+        scene = parseScene(env.redactor.redactDeep(input), 'scene');
+      } catch (err) {
+        throw asToolError(err);
+      }
+      const draft = await readDraft(env, ctx.jobId);
+      const at = draft.findIndex((s) => s.id === scene.id);
+      if (at >= 0) draft[at] = scene;
+      else if (draft.length >= 12) throw new ToolError('The draft has 12 scenes, the most a storyboard allows. Call save_storyboard now.');
+      else draft.push(scene);
+      await writeJsonAtomic(path.join(env.store.jobDir(ctx.jobId), DRAFT_FILE), draft);
+      const next = draft.length < 3 ? `Add ${3 - draft.length} more at least, then call save_storyboard with no scenes.` : 'Add more, or call save_storyboard with no scenes to save the draft.';
+      return `Draft has ${draft.length} scene${draft.length === 1 ? '' : 's'}: ${draft.map((s) => s.id).join(', ')}. ${next}`;
+    }
+  };
+}
+
 export function saveStoryboardTool(env: ToolEnv): ToolDef {
   return {
     name: 'save_storyboard',
     description:
-      'Saves the storyboard (3 to 12 scenes) as a new version. While the job is understanding, it moves to storyboard_review and the user decides. Returns the version and the scene ids, or the validation errors with field paths.',
+      'Saves the storyboard (3 to 12 scenes) as a new version. Pass every scene in `scenes`, or leave `scenes` out to save the scenes added with add_scene. While the job is understanding, it moves to storyboard_review and the user decides. Returns the version and the scene ids, or the validation errors with field paths.',
     inputSchema: {
       type: 'object',
-      properties: { scenes: { type: 'array', items: SCENE_SCHEMA, minItems: 3, maxItems: 12 }, summary: { type: 'string', maxLength: 300 } },
-      required: ['scenes'],
+      properties: { scenes: { type: 'array', items: SCENE_SCHEMA, maxItems: 12 }, summary: { type: 'string', maxLength: 300 } },
       additionalProperties: false
     },
     roles: ['director'],
     statuses: ['understanding', 'storyboard_review'],
-    invalidHint(input) {
-      const n = Array.isArray(input.scenes) ? input.scenes.length : 0;
-      if (n >= 3) return undefined;
-      // Seen with a model that sent one or two scenes per call, eight times: it saved in parts or its answer was cut off.
-      return (
-        `You sent ${n} scene${n === 1 ? '' : 's'}. save_storyboard replaces the whole storyboard, so send every scene (3 to 12) in this one call. ` +
-        'It does not add to an earlier call. If your answer gets cut off, make each scene shorter: notes under 200 characters, narration one sentence.'
-      );
-    },
     async handler(input, ctx) {
+      const sent = Array.isArray(input.scenes) ? input.scenes : [];
+      const draft = sent.length === 0 ? await readDraft(env, ctx.jobId) : [];
+      // Seen with Kimi K3.1 on Bedrock: an empty list, 19 times in a row. Say what to do instead of only "at least 3".
+      if (sent.length === 0 && draft.length < 3) {
+        throw new ToolError(
+          `scenes: needs at least 3 items (got 0${draft.length ? `, and the add_scene draft has ${draft.length}` : ''}). ` +
+            'Either put every scene (3 to 12) in `scenes` in this one call, or call add_scene once per scene and then save_storyboard with no scenes.'
+        );
+      }
+      if (sent.length > 0 && sent.length < 3) {
+        throw new ToolError(
+          `scenes: needs at least 3 items (got ${sent.length}). save_storyboard replaces the whole storyboard; it does not add to an earlier call. ` +
+            'Send every scene in one call, or use add_scene once per scene and then save_storyboard with no scenes.'
+        );
+      }
       let scenes: Scene[];
       try {
-        scenes = parseScenes(env.redactor.redactDeep(input.scenes));
+        scenes = sent.length ? parseScenes(env.redactor.redactDeep(sent)) : parseScenes(draft);
       } catch (err) {
         throw asToolError(err);
       }
@@ -118,6 +170,7 @@ export function saveStoryboardTool(env: ToolEnv): ToolDef {
         await markAiChange(env, ctx.jobId, before.storyboardVersion, version);
         env.emit({ jobId: ctx.jobId, kind: 'aiChange', message: saved.storyboard.summary });
       }
+      await clearDraft(env, ctx.jobId);
       env.emit({ jobId: ctx.jobId, kind: 'storyboard', message: `Storyboard version ${version} saved` });
       return `Saved storyboard version ${version} with scenes: ${scenes.map((s) => s.id).join(', ')}. The user decides next. Stop.`;
     }

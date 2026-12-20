@@ -37,7 +37,7 @@ describe('gates are not tools', () => {
     // the tool list is closed: this is every tool a model can ever see
     expect([...names].sort()).toEqual(
       [
-        'analyze_project', 'capture_scene', 'edit_storyboard', 'explore_url', 'get_example', 'get_job', 'list_artifacts', 'list_files', 'queue_edit',
+        'add_scene', 'analyze_project', 'capture_scene', 'edit_storyboard', 'explore_url', 'get_example', 'get_job', 'list_artifacts', 'list_files', 'queue_edit',
         'read_file', 'request_confirmation', 'save_storyboard', 'synthesize_scene', 'write_scene'
       ].sort()
     );

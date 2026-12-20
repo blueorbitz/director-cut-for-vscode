@@ -4,7 +4,7 @@ import type { ToolEnv } from './env';
 import { exploreUrlTool, requestConfirmationTool } from './exploreUrl';
 import { getJobTool, listArtifactsTool, listFilesTool, readFileTool } from './readTools';
 import { captureSceneTool, getExampleTool, synthesizeSceneTool, writeSceneTool } from './sceneTools';
-import { editStoryboardTool, queueEditTool, saveStoryboardTool } from './storyboardTools';
+import { addSceneTool, editStoryboardTool, queueEditTool, saveStoryboardTool } from './storyboardTools';
 import type { ToolRegistry } from '../toolRegistry';
 
 export function registerAllTools(registry: ToolRegistry, env: ToolEnv): void {
@@ -17,6 +17,7 @@ export function registerAllTools(registry: ToolRegistry, env: ToolEnv): void {
     exploreUrlTool,
     requestConfirmationTool,
     saveStoryboardTool,
+    addSceneTool,
     editStoryboardTool,
     queueEditTool,
     captureSceneTool,

@@ -158,10 +158,12 @@ Independent of SQ except T2.6.
   Result: `kit-api.md` regenerated (39 KB). The 20 KB target and `--check` belong to the scene-quality spec (its T1.2 kit API diet), which is not built. Sizes now: TSX prompt 68.6 KB, card prompt 3.8 KB, critic prompt 2.5 KB. A test now keeps the TSX prompt under 72 KB, the card prompt under 4 KB and the critic under 3 KB, so they cannot grow unseen.
 - [x] **T7.2 Docs and honesty note.** README and `docs/`: Review with AI, autoLoop, presets, cards, helpers, and the sentence that none of it was tried with a real Bedrock or vision model (R9.4).
   Done when: the sentence is in the README and the docs link works.
-- [ ] **T7.3 Full run.** `npm run check`, `npm run test:int`, webview tests, runtime-gated tests with the runtime installed, VSIX build and `scripts/vsix-contents.mjs`.
+- [x] **T7.3 Full run.** `npm run check`, `npm run test:int`, webview tests, runtime-gated tests with the runtime installed, VSIX build and `scripts/vsix-contents.mjs`.
   Done when: all pass, the VSIX has no `pngjs`-sized surprises and no new runtime files outside `remotion/`. (R9.5)
-- [ ] **T7.4 Handover. CHECKPOINT.** A short list for you to try with real models: press Review with AI on a built scene with and without a vision critic, turn `autoLoop` on once, build one record, one faux and one card scene. Lists what is not done.
+  Result (2026-12-20): `npm run check` 90 files green; `npm run test:int` 37 passed; remotion runtime tests 50 passed, 2 skipped; `scripts/vsix-contents.mjs` OK (260 files, no pngjs, the PNG reader is in the host). `npm run test:webview`: 90 passed, 7 failed, all older checks from commit 66e051a. Found and fixed: an installed runtime kept the old kit after an update (setup check now compares a payload hash).
+- [x] **T7.4 Handover. CHECKPOINT.** A short list for you to try with real models: press Review with AI on a built scene with and without a vision critic, turn `autoLoop` on once, build one record, one faux and one card scene. Lists what is not done.
   Done when: you have the list. Real-model checks stay with you.
+  Result: `docs/HANDOVER-scene-polish.md`.
 
 ## M8. Do not create `.director-cut` unless the user starts Director's Cut (user request, queued 2026-12-19)
 

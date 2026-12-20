@@ -16,6 +16,8 @@ export interface RuntimeInfo {
   extensionVersion: string;
   lockfileHash: string;
   installedAt: string;
+  /** payloadHashOf the extension when its files were copied. Missing on runtimes installed before it existed. */
+  payloadHash?: string;
 }
 
 export interface PiperAssets {
@@ -51,11 +53,34 @@ export async function lockfileHashOf(extensionPath: string): Promise<string> {
   return createHash('sha256').update(buf).digest('hex');
 }
 
+/**
+ * Hash of the runtime files the installer copies (remotion/src and the top-level scripts), so a runtime whose kit is older
+ * than the extension is found even when the package lockfile did not change.
+ */
+export async function payloadHashOf(extensionPath: string): Promise<string> {
+  const srcRoot = path.join(extensionPath, 'remotion');
+  const h = createHash('sha256');
+  const walk = async (dir: string, rel: string): Promise<void> => {
+    const entries = (await fsp.readdir(dir, { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name));
+    for (const e of entries) {
+      if (e.name === 'node_modules' || e.name === 'test' || e.name.startsWith('.')) continue;
+      const r = rel ? `${rel}/${e.name}` : e.name;
+      if (e.isDirectory()) {
+        if (rel || e.name === 'src') await walk(path.join(dir, e.name), r);
+      } else if (e.isFile()) {
+        h.update(r).update('\0').update(await fsp.readFile(path.join(dir, e.name))).update('\0');
+      }
+    }
+  };
+  await walk(srcRoot, '');
+  return h.digest('hex');
+}
+
 export async function readRuntimeInfo(runtimeRoot: string): Promise<RuntimeInfo | undefined> {
   try {
     const v = (await readJsonFile(runtimeFile(runtimeRoot))) as Partial<RuntimeInfo> | undefined;
     if (v && typeof v.lockfileHash === 'string' && typeof v.extensionVersion === 'string' && typeof v.installedAt === 'string') {
-      return { extensionVersion: v.extensionVersion, lockfileHash: v.lockfileHash, installedAt: v.installedAt };
+      return { extensionVersion: v.extensionVersion, lockfileHash: v.lockfileHash, installedAt: v.installedAt, ...(typeof v.payloadHash === 'string' ? { payloadHash: v.payloadHash } : {}) };
     }
   } catch {
     // missing or unreadable
@@ -128,6 +153,7 @@ export class RuntimeInstaller {
   async isCurrent(): Promise<boolean> {
     const info = await readRuntimeInfo(this.o.runtimeRoot);
     if (!info) return false;
+    // Packages only: the copied kit files are refreshed on every Install, and the setup check reports them when stale.
     if (info.lockfileHash !== (await lockfileHashOf(this.o.extensionPath))) return false;
     return pathExists(path.join(this.o.runtimeRoot, 'node_modules', 'remotion', 'package.json'));
   }
@@ -151,7 +177,7 @@ export class RuntimeInstaller {
 
     if (current) {
       onProgress({ percent: 100, label: 'Runtime is up to date' });
-      await writeJsonAtomic(this.inside('runtime.json'), { ...(await readRuntimeInfo(root)), extensionVersion: version, lockfileHash: hash });
+      await writeJsonAtomic(this.inside('runtime.json'), { ...(await readRuntimeInfo(root)), extensionVersion: version, lockfileHash: hash, payloadHash: await payloadHashOf(this.o.extensionPath) });
       return;
     }
 
@@ -188,7 +214,7 @@ export class RuntimeInstaller {
     if (signal.aborted || br.aborted) throw this.aborted(signal);
     if (br.code !== 0) throw new PortError('INSTALL_FAILED', `Downloading the render browser failed (exit ${String(br.code)}): ${redact((br.stderrTail || br.stdoutTail).slice(-600))}`);
 
-    const info: RuntimeInfo = { extensionVersion: version, lockfileHash: hash, installedAt: (this.o.now?.() ?? new Date()).toISOString() };
+    const info: RuntimeInfo = { extensionVersion: version, lockfileHash: hash, installedAt: (this.o.now?.() ?? new Date()).toISOString(), payloadHash: await payloadHashOf(this.o.extensionPath) };
     await writeJsonAtomic(this.inside('runtime.json'), info);
     onProgress({ percent: 100, label: 'Runtime installed' });
   }

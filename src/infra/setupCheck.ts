@@ -4,7 +4,7 @@ import type { DirectorCutConfig } from '../core/config';
 import type { Logger, ProgressFn, SecretStore, SetupItem, SetupPort, SetupReport } from '../core/ports';
 import { pathExists } from '../core/fsAtomic';
 import type { ProcessRunner } from './processRunner';
-import { lockfileHashOf, readRuntimeInfo, type RuntimeInstaller } from './runtimeInstaller';
+import { lockfileHashOf, payloadHashOf, readRuntimeInfo, type RuntimeInstaller } from './runtimeInstaller';
 import { browsersDir, ffmpegBinary, findOnPath, piperBinary, piperModelFile, psQuote, resolveNode, shellLine, shQuote } from './runtimePaths';
 
 export const MIN_NODE_MAJOR = 18;
@@ -105,6 +105,11 @@ export class SetupService implements SetupPort {
     }
     if (wanted && wanted !== info.lockfileHash) {
       return { ...base, state: 'fail', detail: `Installed for an older version of the extension (${info.extensionVersion}). Press Install to update.` };
+    }
+    // The kit and scripts are copied into the runtime. Same packages but older files: scenes would miss new kit parts.
+    const payload = await payloadHashOf(this.o.extensionPath).catch(() => undefined);
+    if (payload && payload !== info.payloadHash) {
+      return { ...base, state: 'fail', detail: 'The runtime files are older than the extension (the scene kit changed). Press Install to update; it only copies files.' };
     }
     if (!(await anyDirMatching(path.join(root, 'node_modules', '.remotion'), /^chrome/))) {
       return { ...base, state: 'fail', detail: 'The browser Remotion renders with is not downloaded. Press Install.', fixCommand: shellLine(root, 'node ensure-browser.mjs') };

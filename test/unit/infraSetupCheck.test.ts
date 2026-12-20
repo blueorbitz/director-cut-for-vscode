@@ -1,10 +1,10 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { SetupItem } from '../../src/core/ports';
 import { defaultConfig, type DirectorCutConfig } from '../../src/core/config';
 import { ProcessRunner } from '../../src/infra/processRunner';
-import { RuntimeInstaller, lockfileHashOf } from '../../src/infra/runtimeInstaller';
+import { RuntimeInstaller, lockfileHashOf, payloadHashOf } from '../../src/infra/runtimeInstaller';
 import { SetupService, type SetupServiceOptions } from '../../src/infra/setupCheck';
 import { makeTempDir } from '../helpers/tmp';
 
@@ -41,7 +41,7 @@ async function installFakeRuntime(opts: SetupServiceOptions, withBrowser = true)
   mkdirSync(path.join(r, 'node_modules', 'remotion'), { recursive: true });
   writeFileSync(path.join(r, 'node_modules', 'remotion', 'package.json'), '{}');
   if (withBrowser) mkdirSync(path.join(r, 'node_modules', '.remotion', 'chrome-headless-shell'), { recursive: true });
-  writeFileSync(path.join(r, 'runtime.json'), JSON.stringify({ extensionVersion: '1.0.0', lockfileHash: await lockfileHashOf(opts.extensionPath), installedAt: '2026-12-17T00:00:00.000Z' }));
+  writeFileSync(path.join(r, 'runtime.json'), JSON.stringify({ extensionVersion: '1.0.0', lockfileHash: await lockfileHashOf(opts.extensionPath), installedAt: '2026-12-17T00:00:00.000Z', payloadHash: await payloadHashOf(opts.extensionPath) }));
 }
 
 const byId = (items: SetupItem[], id: string): SetupItem => items.find((i) => i.id === id)!;
@@ -90,6 +90,28 @@ describe('SetupService.check', () => {
     await installFakeRuntime(opts);
     writeFileSync(path.join(opts.extensionPath, 'remotion', 'package-lock.json'), '{"a":2}');
     expect(byId((await svc.check()).items, 'runtime').detail).toContain('older version');
+  });
+
+  it('fails the runtime when the kit files changed but the packages did not, and Install only copies the files', async () => {
+    const { svc, opts } = make();
+    await installFakeRuntime(opts);
+    expect(byId((await svc.check()).items, 'runtime').state).toBe('pass');
+    mkdirSync(path.join(opts.extensionPath, 'remotion', 'src', 'kit'), { recursive: true });
+    writeFileSync(path.join(opts.extensionPath, 'remotion', 'src', 'kit', 'New.tsx'), 'export const New = 1;');
+    const item = byId((await svc.check()).items, 'runtime');
+    expect(item.state).toBe('fail');
+    expect(item.detail).toContain('runtime files are older than the extension');
+    // a runtime from before the hash existed is stale too
+    const r = path.join(opts.runtimeRoot, 'runtime.json');
+    const info = JSON.parse(readFileSync(r, 'utf8')) as Record<string, unknown>;
+    delete info.payloadHash;
+    writeFileSync(r, JSON.stringify(info));
+    expect(byId((await svc.check()).items, 'runtime').state).toBe('fail');
+    // test files and node_modules do not count
+    await installFakeRuntime(opts);
+    mkdirSync(path.join(opts.extensionPath, 'remotion', 'test'), { recursive: true });
+    writeFileSync(path.join(opts.extensionPath, 'remotion', 'test', 'x.test.mjs'), '');
+    expect(byId((await svc.check()).items, 'runtime').state).toBe('pass');
   });
 
   it('flags an old node', async () => {

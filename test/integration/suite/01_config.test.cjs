@@ -36,7 +36,7 @@ module.exports = {
     await vscode.commands.executeCommand('directorsCut.refresh');
   },
 
-  async 'fixing the config clears diagnostics and creates the data folder with a .gitignore'() {
+  async 'fixing the config clears diagnostics and still makes no data folder until a job starts (scene-polish M8)'() {
     const { api } = await activated();
     // Edit and save in the editor, as a user would. (The file watcher also reloads on outside edits, but file
     // events are not reliable for temp folders in the test VS Code, so the test does not depend on them.)
@@ -47,11 +47,10 @@ module.exports = {
     // Live diagnostics follow the unsaved text.
     await waitFor(() => vscode.languages.getDiagnostics(yaml()).length === 0, 'diagnostics to clear while typing');
     assert.strictEqual(await doc.save(), true);
-    const ignore = path.join(ws(), '.director-cut', '.gitignore');
-    await waitFor(() => fs.existsSync(ignore), 'data folder .gitignore');
-    assert.match(fs.readFileSync(ignore, 'utf8'), /director-cut \(managed/);
     // With the infra and app stubs the stack cannot start. Either way, activation did not crash.
     await waitFor(() => api.reason() === undefined || !/director-cut\.yaml has errors/.test(api.reason()), 'a new start-up result');
+    // A project that never started a video keeps no .director-cut folder, even after activation and a config reload.
+    assert.strictEqual(fs.existsSync(path.join(ws(), '.director-cut')), false, 'the data folder was made before any job');
     await vscode.commands.executeCommand('directorsCut.showLog');
   },
 

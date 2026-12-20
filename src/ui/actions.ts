@@ -8,6 +8,7 @@ import type { Logger } from '../core/ports';
 import { resolveInside } from '../core/paths';
 import type { PanelActions } from './panelRouter';
 import { pickModelUi } from './hostServices';
+import { pickInTwoSteps } from './providerPick';
 import { readSceneSettings } from './sceneSettings';
 import { VISION_WORDS, visionOf } from '../core/vision';
 import type { ModelState } from './modelState';
@@ -247,18 +248,31 @@ export class Actions implements PanelActions {
     const overrides = readSceneSettings((k) => vscode.workspace.getConfiguration('directorsCut').get<unknown>(k)).visionOverride;
     const models = await client.list();
     const rank = { vision: 0, unknown: 1, none: 2 } as const;
-    const rows = models.map((m) => ({ m, v: visionOf(m, overrides) })).sort((a, b) => rank[a.v] - rank[b.v] || a.m.name.localeCompare(b.m.name));
     type Item = vscode.QuickPickItem & { model?: (typeof models)[number]; clear?: true };
-    const items: Item[] = [{ label: 'Use the setting, or the builder when it can see', description: 'Clears the pick for this video', clear: true }];
-    let sepDone = false;
-    for (const { m, v } of rows) {
-      if (v === 'none' && !sepDone) {
-        items.push({ label: 'Not usable as critic (marked no vision)', kind: vscode.QuickPickItemKind.Separator });
-        sepDone = true;
+    const rowsOf = (list: typeof models): Item[] => {
+      const rows = list.map((m) => ({ m, v: visionOf(m, overrides) })).sort((a, b) => rank[a.v] - rank[b.v] || a.m.name.localeCompare(b.m.name));
+      const items: Item[] = [];
+      let sepDone = false;
+      for (const { m, v } of rows) {
+        if (v === 'none' && !sepDone) {
+          items.push({ label: 'Not usable as critic (marked no vision)', kind: vscode.QuickPickItemKind.Separator });
+          sepDone = true;
+        }
+        items.push({ label: m.name, description: m.family ?? '', detail: VISION_WORDS[v], model: m });
       }
-      items.push({ label: m.name, description: m.vendor, detail: VISION_WORDS[v], model: m });
-    }
-    const pick = await vscode.window.showQuickPick(items, { title: 'Critic model for this video', placeHolder: 'Pick a model that can see images. It reviews a scene and writes the feedback for you to edit.' });
+      return items;
+    };
+    const pick = await pickInTwoSteps<Item>({
+      title: 'Critic model for this video',
+      placeHolder: 'Pick a model that can see images. It reviews a scene and writes the feedback for you to edit.',
+      models,
+      extra: [{ label: 'Use the setting, or the builder when it can see', description: 'Clears the pick for this video', clear: true }],
+      providerDetail: (list) => {
+        const seeing = list.filter((m) => visionOf(m, overrides) === 'vision').length;
+        return seeing ? `${seeing} can see images` : 'None say they can see images';
+      },
+      items: rowsOf
+    });
     if (!pick) return;
     if (pick.clear) {
       await this.d.api.setCriticModel(jobId, undefined);

@@ -99,7 +99,7 @@ module.exports = {
     const { client, model } = await listed(api, 'opts');
     const out = await collect(client.send(model, userText('hi'), [TOOL], new AbortController().signal));
     const opts = JSON.parse(out.map((e) => e.value).join('').replace(/^OPTS:/, ''));
-    assert.strictEqual(opts.max_tokens, 16384);
+    assert.strictEqual(opts.max_tokens, 32768);
   },
 
   async 'a model without tool calling is refused when tools are sent'() {

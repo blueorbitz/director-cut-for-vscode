@@ -3,6 +3,7 @@ import * as vscode from 'vscode';
 import type { ChatModel } from '../agent/modelClient';
 import type { KeyValueStore, SecretStore, TaskHandle, TaskHost } from '../core/ports';
 import { secretStoreFrom } from './apiKeys';
+import { pickInTwoSteps } from './providerPick';
 import { pickTaskByLabel } from './taskPick';
 import { isTrusted } from './trust';
 
@@ -62,15 +63,24 @@ export async function pickModelUi(models: ChatModel[]): Promise<ChatModel | unde
     void vscode.window.showWarningMessage('No language models are available. Sign in to GitHub Copilot or install a model provider, then try again.');
     return undefined;
   }
-  const items = models
-    .slice()
-    .sort((a, b) => Number(b.toolCalling) - Number(a.toolCalling) || a.name.localeCompare(b.name))
-    .map((m) => ({
-      label: m.name,
-      description: `${m.vendor}${m.family ? ` / ${m.family}` : ''}`,
-      detail: m.toolCalling ? 'Supports tool calling' : 'No tool calling: cannot run the crew',
-      model: m
-    }));
-  const pick = await vscode.window.showQuickPick(items, { title: 'Pick a model for Director\'s Cut', placeHolder: 'Choose the model the crew uses', matchOnDescription: true });
+  const pick = await pickInTwoSteps({
+    title: "Pick a model for Director's Cut",
+    placeHolder: 'Choose the model the crew uses',
+    models,
+    providerDetail: (list) => {
+      const tools = list.filter((m) => m.toolCalling).length;
+      return tools === list.length ? undefined : `${tools} of ${list.length} support tool calling`;
+    },
+    items: (list) =>
+      list
+        .slice()
+        .sort((a, b) => Number(b.toolCalling) - Number(a.toolCalling) || a.name.localeCompare(b.name))
+        .map((m) => ({
+          label: m.name,
+          description: m.family ?? '',
+          detail: m.toolCalling ? 'Supports tool calling' : 'No tool calling: cannot run the crew',
+          model: m
+        }))
+  });
   return pick?.model;
 }

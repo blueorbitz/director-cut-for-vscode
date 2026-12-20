@@ -16,7 +16,7 @@ const ALL: Record<ViewToHost['t'], true> = {
   feedback: true, rebuild: true, editNarration: true, selectVersion: true, compareVersions: true, openSceneFile: true, openPreviewLarge: true,
   pause: true, resume: true, cancel: true, finalCut: true, openOutput: true, revealOutput: true, copyOutput: true,
   chatSend: true, chatStop: true, pickModel: true, signIn: true, allowUrl: true, denyUrl: true, refresh: true,
-  openStoryboardJson: true, reviewScene: true, cancelReview: true, reviewApplied: true, openCriticLog: true, copyCriticPrompt: true, pickCriticModel: true
+  openStoryboardJson: true, reviewScene: true, cancelReview: true, reviewApplied: true, openCriticLog: true, copyCriticPrompt: true, pickCriticModel: true, stopCriticLoop: true
 };
 
 const seen = new Set<string>();
@@ -451,6 +451,23 @@ describe('Review with AI (scene-polish R1, R3, R11)', () => {
     none.api.clear();
     await none.click('Pick a critic model');
     expect(checked(none)).toEqual([{ t: 'pickCriticModel' }]);
+  });
+
+  it('the loop line shows only when the automatic loop is on, with the counts, the stop reason, Pause and Stop', async () => {
+    const off = await open(withReview(base, {}), { scene: 's3' });
+    expect(off.container.textContent).not.toContain('Automatic review');
+    const live = { ...base.run, live: true, paused: false };
+    const on = await open({ ...withReview(base, {}, { autoLoop: true, calls: 3, scenes: { s3: { rounds: 1, maxRounds: 2 } } }), run: live }, { scene: 's3' });
+    expect(on.container.textContent).toContain('Automatic review: Review 1 of 2 for this scene, Job 3 of 6.');
+    on.api.clear();
+    await on.click('Pause');
+    await on.click('Stop the loop');
+    expect(checked(on)).toEqual([{ t: 'pause' }, { t: 'stopCriticLoop' }]);
+    const stopped = await open(withReview(base, {}, { autoLoop: true, calls: 4, scenes: { s3: { rounds: 2, maxRounds: 2, stop: 'the score reached 8' } } }), { scene: 's3' });
+    expect(stopped.container.textContent).toContain('Stopped: the score reached 8.');
+    const byUser = await open(withReview(base, {}, { autoLoop: true, loopStopped: true }), { scene: 's3' });
+    expect(byUser.container.textContent).toContain('Stopped: you pressed Stop.');
+    expect(byUser.hasButton('Stop the loop')).toBe(false);
   });
 
   it('is disabled with the reason when there is no version, the critic is off, or the job limit is reached', async () => {

@@ -56,6 +56,7 @@ export class SwitchableService implements JobServiceApi {
   reviewApplied: JobServiceApi['reviewApplied'] = (id, s, n) => this.target.reviewApplied(id, s, n);
   criticLog: JobServiceApi['criticLog'] = (id, s, n) => this.target.criticLog(id, s, n);
   setCriticModel: JobServiceApi['setCriticModel'] = (id, m) => this.target.setCriticModel(id, m);
+  stopCriticLoop: JobServiceApi['stopCriticLoop'] = (id) => this.target.stopCriticLoop(id);
   setStep: JobServiceApi['setStep'] = (id, s) => this.target.setStep(id, s);
   selectSceneVersion: JobServiceApi['selectSceneVersion'] = (id, s, v) => this.target.selectSceneVersion(id, s, v);
   buildAll: JobServiceApi['buildAll'] = (id) => this.target.buildAll(id);
@@ -122,6 +123,7 @@ export function unavailableService(reason: string): JobServiceApi {
   reviewApplied: failAsync,
   criticLog: failAsync,
   setCriticModel: failAsync,
+  stopCriticLoop: failAsync,
     setStep: failAsync,
     selectSceneVersion: failAsync,
   buildAll: failAsync,

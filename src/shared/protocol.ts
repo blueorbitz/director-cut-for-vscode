@@ -34,6 +34,10 @@ export interface CriticView {
   calls: number;
   maxCalls: number;
   builder?: { name: string; vision: VisionView };
+  /** The user pressed Stop on the automatic loop for this job. */
+  loopStopped?: boolean;
+  /** Per scene: review rounds so far and, when the loop stopped for it, why (in words). */
+  scenes?: Record<string, { rounds: number; maxRounds: number; stop?: string }>;
   /** Missing when no critic is set and the builder cannot see: the scene view says so once. */
   critic?: { name: string; vision: VisionView; source: 'job' | 'settings' | 'builder' };
 }
@@ -60,6 +64,8 @@ export interface SceneView {
   active?: boolean;
   /** A feedback, rebuild or narration change waits in the queue for this scene. It runs after the current scene. */
   queued?: 'feedback' | 'rebuild' | 'narration';
+  /** The queued feedback was written by the automatic critic loop, not the user. */
+  queuedByCritic?: boolean;
   /**
    * The version the user picked to look at, when it is not the latest. previewUri, stillUri, captionsUri and
    * audioUri then point to this version. Set through selectVersion.
@@ -194,6 +200,7 @@ export type ViewToHost =
   | { t: 'openCriticLog'; sceneId: string; n: number }
   | { t: 'copyCriticPrompt'; sceneId: string; n: number }
   | { t: 'pickCriticModel' }
+  | { t: 'stopCriticLoop' }
   | { t: 'pause' }
   | { t: 'resume' }
   | { t: 'cancel' }
@@ -236,7 +243,7 @@ function needInt(m: Record<string, unknown>, k: string): number {
 
 const SIMPLE: readonly string[] = [
   'ready', 'keepAiChange', 'undoAiChange', 'confirm', 'startBuilding', 'buildAll', 'runQueue', 'stopAi', 'pause', 'resume', 'cancel', 'finalCut', 'revealOutput',
-  'copyOutput', 'chatStop', 'pickModel', 'pickCriticModel', 'signIn', 'allowUrl', 'denyUrl', 'refresh', 'openStoryboardJson'
+  'copyOutput', 'chatStop', 'pickModel', 'pickCriticModel', 'stopCriticLoop', 'signIn', 'allowUrl', 'denyUrl', 'refresh', 'openStoryboardJson'
 ];
 
 /**

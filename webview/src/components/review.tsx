@@ -35,6 +35,44 @@ export function CriticChips({ job, post }: { job: JobView; post: Post }) {
   );
 }
 
+/**
+ * Only when the automatic loop is on (directorsCut.critic.autoLoop): the review count of the scene and of the job, why the
+ * loop stopped, and Pause (the job's own pause: queued feedback waits) and Stop (no more rounds for this video).
+ */
+function LoopLine({ critic, scene, job, post, running }: { critic: NonNullable<JobView['critic']>; scene: SceneView; job: JobView; post: Post; running: boolean }) {
+  const mine = critic.scenes?.[scene.id];
+  const rounds = mine?.rounds ?? 0;
+  const max = mine?.maxRounds ?? 2;
+  const stopped = critic.loopStopped || critic.calls >= critic.maxCalls;
+  return (
+    <div className="loop-line" role="status" aria-label="Automatic critic loop">
+      <Icon name="sync" />
+      <span>
+        Automatic review: Review {rounds} of {max} for this scene, Job {critic.calls} of {critic.maxCalls}.
+      </span>
+      {critic.loopStopped ? <span className="hint">Stopped: you pressed Stop.</span> : mine?.stop ? <span className="hint">Stopped: {mine.stop}.</span> : null}
+      {!stopped && (job.run.live || running) ? (
+        <>
+          {job.run.paused ? (
+            <Btn variant="secondary" icon="debug-continue" onClick={() => post({ t: 'resume' })}>
+              Resume
+            </Btn>
+          ) : (
+            <Btn variant="secondary" icon="debug-pause" onClick={() => post({ t: 'pause' })}>
+              Pause
+            </Btn>
+          )}
+        </>
+      ) : null}
+      {!critic.loopStopped ? (
+        <Btn variant="secondary" icon="debug-stop" title="No more automatic reviews for this video. Feedback already queued still runs." onClick={() => post({ t: 'stopCriticLoop' })}>
+          Stop the loop
+        </Btn>
+      ) : null}
+    </div>
+  );
+}
+
 export function FeedbackField({ scene, job, post, locked }: { scene: SceneView; job: JobView; post: Post; locked: boolean }) {
   const [feedback, setFeedback] = useState('');
   // The review number waiting for the user to choose Replace, Add to end or Discard (R1.3).
@@ -180,6 +218,7 @@ export function FeedbackField({ scene, job, post, locked }: { scene: SceneView; 
         )}
         <span className="hint">{running ? 'The critic is looking at the scene.' : 'Only this scene is rebuilt. The old version is kept.'}</span>
       </div>
+      {critic?.autoLoop ? <LoopLine critic={critic} scene={scene} job={job} post={post} running={running} /> : null}
       {critic && !critic.critic && !running ? (
         <div className="hint">
           <Icon name="info" /> No critic is set. Pick a model with the critic button, ideally one that can see images, then press Review with AI.

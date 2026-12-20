@@ -11,6 +11,8 @@ import { failJob, runAiRequest } from './director';
 import { copyOutputs, FinalCutError, renderFinalCut } from './finalCut';
 import { HoldSignal, SceneBuilder, SceneFailure, SceneStateError, SceneSuperseded, type BuildOptions, type LastTypecheck } from './sceneBuild';
 import { Semaphore } from './semaphore';
+import { afterSceneBuilt } from './autoLoop';
+import { ReviewService } from './sceneReview';
 
 export const CANCEL_WAIT_MS = 5000;
 
@@ -64,10 +66,13 @@ export class Orchestrator {
   readonly recordSem = new Semaphore(1);
   readonly renderSem = new Semaphore(1);
   private readonly builder: SceneBuilder;
+  /** Runs the critic for the automatic loop. JobService has its own for the button; both share the job's critic-state.json. */
+  readonly review: ReviewService;
   /** Waits before each automatic retry of a model problem while Build all is on. Tests shorten it. */
   autoRetryDelaysMs: number[] = [15_000, 30_000, 60_000, 120_000, 240_000];
 
   constructor(private readonly ctx: AppContext) {
+    this.review = new ReviewService(ctx);
     this.builder = new SceneBuilder(ctx, {
       recordSem: this.recordSem,
       renderSem: this.renderSem,
@@ -355,6 +360,8 @@ export class Orchestrator {
       await this.builder.build(run.jobId, scene, opts, signal);
       run.autoRetries = 0;
       ctx.emit(run.jobId, 'scene', `${scene.title} is ready`);
+      // The automatic critic loop (off by default) may queue feedback; it runs between scenes like any other request.
+      await afterSceneBuilt(ctx, this.review, run.jobId, scene.id, signal);
       return 'ready';
     } catch (err) {
       if (err instanceof SceneStateError) throw err; // the state cannot be written: stop the run, do not build it again (C-13)

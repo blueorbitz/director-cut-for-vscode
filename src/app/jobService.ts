@@ -13,7 +13,8 @@ import { FAILED_DIR, TYPECHECK_FILE, type LastTypecheck, type TypecheckRecord } 
 import { DRAFT_TITLE, parseBrief, parseScenes, type Brief, type Scene } from '../core/schemas';
 import type { SignInHandle } from '../core/ports';
 import type { ChatEntryView, CriticView, JobView, ReviewView } from '../shared/protocol';
-import { criticPickKey, ReviewError, ReviewService } from './sceneReview';
+import { criticPickKey, ReviewError, type ReviewService } from './sceneReview';
+import { MAX_ROUNDS_PER_SCENE, STOP_WORDS, type LoopStop } from './autoLoop';
 import { createAppContext, describeModelError, runRole, trustedRunUrls, type AppContext, type ServiceOptions } from './appContext';
 import { AI_CHANGE_FILE } from '../agent/tools/storyboardTools';
 import type { SaveStoryboardResult } from '../core/jobStore';
@@ -97,7 +98,7 @@ class JobServiceImpl implements JobService {
   ) {
     this.ctx = createAppContext(deps, options);
     this.orch = new Orchestrator(this.ctx);
-    this.reviewer = new ReviewService(this.ctx);
+    this.reviewer = this.orch.review;
     this.unsubscribe = deps.store.onDidChange((e) => this.ctx.emit(e.jobId, e.kind === 'created' ? 'created' : e.kind === 'removed' ? 'removed' : e.kind === 'storyboard' ? 'storyboard' : e.kind === 'scene' ? 'scene' : 'state'));
   }
 
@@ -603,7 +604,26 @@ class JobServiceImpl implements JobService {
   private async criticView(id: string): Promise<CriticView> {
     const s = this.ctx.settings();
     const chips = await this.reviewer.chips(id).catch(() => ({}));
-    return { enabled: s.critic.enabled, autoLoop: s.critic.autoLoop, calls: (await this.reviewer.state(id)).calls, maxCalls: s.critic.maxCallsPerJob, ...chips };
+    const st = await this.reviewer.state(id);
+    const scenes: NonNullable<CriticView['scenes']> = {};
+    for (const [sid, v] of Object.entries(st.scenes)) {
+      scenes[sid] = { rounds: v.rounds, maxRounds: MAX_ROUNDS_PER_SCENE, ...(v.stop && v.stop in STOP_WORDS ? { stop: STOP_WORDS[v.stop as LoopStop] } : {}) };
+    }
+    return {
+      enabled: s.critic.enabled,
+      autoLoop: s.critic.autoLoop,
+      calls: st.calls,
+      maxCalls: s.critic.maxCallsPerJob,
+      ...(st.loopStopped ? { loopStopped: true } : {}),
+      ...(Object.keys(scenes).length ? { scenes } : {}),
+      ...chips
+    };
+  }
+
+  /** Stops the automatic critic loop for this job: no more rounds start; feedback already queued still runs. */
+  async stopCriticLoop(id: string): Promise<void> {
+    await this.reviewer.setLoopStopped(id, true);
+    this.ctx.bus.emit({ jobId: id, kind: 'review' });
   }
 
   async editNarration(id: string, sceneId: string, text: string): Promise<void> {

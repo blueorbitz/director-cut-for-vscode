@@ -154,6 +154,8 @@ export interface JobServiceApi {
   reviewApplied(id: string, sceneId: string, n: number): Promise<void>;
   /** The critic-<n>.json of the shown version of a scene: its path, and the prompt the critic was given. */
   criticLog(id: string, sceneId: string, n: number): Promise<{ file: string; prompt: string }>;
+  /** Stops the automatic critic loop for this job. Feedback it already queued still runs. */
+  stopCriticLoop(id: string): Promise<void>;
   /** Saves the critic model the user picked for this job (undefined clears it). */
   setCriticModel(id: string, model: { id: string; vendor: string } | undefined): Promise<void>;
   setStep(id: string, step: JobView['step']): Promise<void>;

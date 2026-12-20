@@ -147,6 +147,10 @@ export interface Request {
   text: string;
   storyboardVersion: number;
   at: string;
+  /** Who wrote a feedback request: the user (missing) or the critic's automatic loop. */
+  source?: 'critic';
+  /** The critic-<n>.json the feedback came from, in the version that was reviewed. */
+  criticLog?: number;
 }
 
 export interface JobState {
@@ -527,6 +531,9 @@ export function parseRequest(v: unknown, path = 'request'): Request {
   };
   const sceneId = optStr(o, 'sceneId', path);
   if (sceneId) req.sceneId = sceneId;
+  if (o.source === 'critic') req.source = 'critic';
+  const log = optNum(o, 'criticLog', path, 1);
+  if (log !== undefined) req.criticLog = Math.floor(log);
   return req;
 }
 

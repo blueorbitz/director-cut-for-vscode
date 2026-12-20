@@ -195,6 +195,8 @@ async function dispatch(ctx: RouterContext, msg: ViewToHost): Promise<void> {
     case 'pickCriticModel':
       await actions.pickCriticModel(jobId);
       return ctx.pushState();
+    case 'stopCriticLoop':
+      return api.stopCriticLoop(jobId);
     case 'pause':
       return api.pause(jobId);
     case 'resume':

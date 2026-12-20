@@ -137,17 +137,18 @@ Independent of SQ except T2.6.
 
 ## M6. Automatic loop (R2)
 
-- [ ] **T6.1 Setting.** Add `directorsCut.critic.autoLoop` (default `false`) to `package.json` and `ctx.options.critic`.
+- [x] **T6.1 Setting.** Add `directorsCut.critic.autoLoop` (default `false`) to `package.json` and `ctx.options.critic`.
   Tests: default false; read on every build. (R2.1, R9.1)
   Done when: tests pass.
-- [ ] **T6.2 Hook after build.** In `SceneBuilder.build`, after the version is committed, run the D5 hook with SQ's `shouldContinue`. `jobs.queueFeedback` with `source: 'critic'` and `criticLog`.
+- [x] **T6.2 Hook after build.** In `SceneBuilder.build`, after the version is committed, run the D5 hook with SQ's `shouldContinue`. `jobs.queueFeedback` with `source: 'critic'` and `criticLog`.
   Tests (fake client): off makes no critic call; on queues once per round; stops at score 8, no gain, 2 rounds, job limit, Stop; text-only mode stops only by counts. (R2.2, R2.5)
   Done when: tests pass.
-- [ ] **T6.3 Request record fields.** Optional `source` and `criticLog` on the feedback request; the scene view shows "Critic feedback" with the log link in the version list. No `SCHEMA_VERSION` bump.
+- [x] **T6.3 Request record fields.** Optional `source` and `criticLog` on the feedback request; the scene view shows "Critic feedback" with the log link in the version list. No `SCHEMA_VERSION` bump.
   Tests: a job file with and without the fields parses; round trip keeps them. (R2.4)
   Done when: tests pass.
-- [ ] **T6.4 Loop controls.** Show the SQ round count, job count, Pause and Stop only when `autoLoop` is on or a Review runs.
+- [x] **T6.4 Loop controls.** Show the SQ round count, job count, Pause and Stop only when `autoLoop` is on or a Review runs.
   Tests (webview): hidden by default, shown when on. (R2.3)
+  Built as: Pause is the job's own Pause (queued critic feedback waits for Resume); Stop the loop ends automatic rounds for the video and keeps what is queued. Stop reasons are shown in words.
   Done when: tests pass.
 
 ## M7. Wrap up

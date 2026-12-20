@@ -173,7 +173,7 @@ function SceneDetail({ scene, index, job, post }: { scene: SceneView; index: num
         </Chip>
         {scene.queued ? (
           <Chip tone="info" icon="history">
-            {QUEUED_LABEL[scene.queued]}
+            {scene.queuedByCritic ? 'Critic feedback queued' : QUEUED_LABEL[scene.queued]}
           </Chip>
         ) : null}
         {scene.roadmap ? (

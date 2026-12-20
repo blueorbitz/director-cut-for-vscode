@@ -563,7 +563,7 @@ export class JobStore {
 
   // ------------------------------------------------------------ request queue
 
-  async enqueue(id: string, req: { type: RequestType; text: string; sceneId?: string }): Promise<Request> {
+  async enqueue(id: string, req: { type: RequestType; text: string; sceneId?: string; source?: 'critic'; criticLog?: number }): Promise<Request> {
     let created!: Request;
     await this.update(id, (s) => {
       s.counters.request += 1;
@@ -575,6 +575,8 @@ export class JobStore {
         at: this.clock.iso()
       };
       if (req.sceneId) created.sceneId = assertSceneId(req.sceneId);
+      if (req.source === 'critic') created.source = 'critic';
+      if (req.criticLog !== undefined) created.criticLog = req.criticLog;
       s.requests.push(created);
     });
     return created;

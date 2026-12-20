@@ -109,6 +109,7 @@ export async function buildJobView(ctx: AppContext, id: string, uris: UriMapper,
     if (sc.roadmap) view.roadmap = true;
     const waiting = state.requests.find((r) => r.sceneId === sc.id && (r.type === 'feedback' || r.type === 'rebuild' || r.type === 'narration'));
     if (waiting) view.queued = waiting.type as 'feedback' | 'rebuild' | 'narration';
+    if (waiting?.source === 'critic') view.queuedByCritic = true;
     if (st?.acceptedVersion) view.acceptedVersion = st.acceptedVersion;
     if (st?.error) view.error = st.error;
     const picked = inputs.selected?.get(sc.id);

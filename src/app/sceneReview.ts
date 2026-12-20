@@ -49,7 +49,9 @@ export interface ReviewResult {
 export interface CriticState {
   /** calls made for this job, from the button and from the automatic loop together */
   calls: number;
-  scenes: Record<string, { rounds: number; lastScore: number | null }>;
+  scenes: Record<string, { rounds: number; lastScore: number | null; stop?: string }>;
+  /** The user pressed Stop on the automatic loop for this job. */
+  loopStopped?: boolean;
 }
 
 export const MAX_CODE_CHARS = 12_000;
@@ -69,7 +71,11 @@ export class ReviewService {
   async state(jobId: string): Promise<CriticState> {
     try {
       const raw = (await readJsonFile(stateFile(this.ctx.store.jobDir(jobId)))) as Partial<CriticState> | undefined;
-      return { calls: typeof raw?.calls === 'number' ? raw.calls : 0, scenes: raw?.scenes && typeof raw.scenes === 'object' ? raw.scenes : {} };
+      return {
+        calls: typeof raw?.calls === 'number' ? raw.calls : 0,
+        scenes: raw?.scenes && typeof raw.scenes === 'object' ? raw.scenes : {},
+        ...(raw?.loopStopped === true ? { loopStopped: true } : {})
+      };
     } catch {
       return { calls: 0, scenes: {} };
     }
@@ -87,10 +93,27 @@ export class ReviewService {
     return s;
   }
 
+  /** Why the automatic loop stopped for a scene (autoLoop.ts STOP_WORDS). */
+  async recordStop(jobId: string, sceneId: string, reason: string): Promise<void> {
+    const s = await this.state(jobId);
+    const prev = s.scenes[sceneId] ?? { rounds: 0, lastScore: null };
+    s.scenes[sceneId] = { ...prev, stop: reason };
+    await this.saveState(jobId, s);
+  }
+
+  /** Stop (or allow again) the automatic loop for the whole job. */
+  async setLoopStopped(jobId: string, stopped: boolean): Promise<void> {
+    const s = await this.state(jobId);
+    if (stopped) s.loopStopped = true;
+    else delete s.loopStopped;
+    await this.saveState(jobId, s);
+  }
+
   async recordRound(jobId: string, sceneId: string, score: number | null): Promise<CriticState> {
     const s = await this.state(jobId);
     const prev = s.scenes[sceneId] ?? { rounds: 0, lastScore: null };
     s.scenes[sceneId] = { rounds: prev.rounds + 1, lastScore: score ?? prev.lastScore };
+    delete s.scenes[sceneId]?.stop;
     await this.saveState(jobId, s);
     return s;
   }

@@ -280,6 +280,10 @@ export class FakeJobService implements JobServiceApi {
     this.rec('criticLog', id, sceneId, n);
     return Promise.resolve({ file: `/jobs/${id}/scenes/${sceneId}/v1/critic-${n}.json`, prompt: 'ROLE: critic' });
   }
+  stopCriticLoop(id: string): Promise<void> {
+    this.rec('stopCriticLoop', id);
+    return Promise.resolve();
+  }
   setCriticModel(id: string, model: { id: string; vendor: string } | undefined): Promise<void> {
     this.rec('setCriticModel', id, model);
     return Promise.resolve();

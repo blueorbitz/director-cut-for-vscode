@@ -131,8 +131,9 @@ Independent of SQ except T2.6.
 - [x] **T5.3 Fill rules.** Empty box: set and focus. Box with text: inline `Replace`, `Add to end`, `Discard`, no write until a choice. After any choice post `reviewApplied`; the host clears the draft.
   Tests: all three paths; reload does not refill; the draft never posts `feedback` by itself. (R1.3, R1.4)
   Done when: tests pass.
-- [ ] **T5.4 Evidence.** Screenshots of the four states from the real built webview in `docs/shots/review/`.
+- [x] **T5.4 Evidence.** Screenshots of the four states from the real built webview in `docs/shots/review/`.
   Done when: four images exist and I name any state that differs from the mock.
+  Result: `docs/shots/review/1-idle.png` to `4-box-has-text.png` (script `test/webview/review-shots.mjs`). Same as the mock. Note: 7 older Playwright checks fail on the model chip and tab order from commit 66e051a, before this branch (a11y tab order, chat model chip, brief Start); not touched here.
 
 ## M6. Automatic loop (R2)
 

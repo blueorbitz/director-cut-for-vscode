@@ -35,6 +35,8 @@ export interface ToolDef {
   statuses?: readonly JobStatus[];
   /** The result carries text from files, pages or git. It is handed to the model inside an <untrusted> fence. */
   untrusted?: boolean;
+  /** Extra advice added to an "Invalid input" answer, so a model that keeps sending the same bad call can fix it. */
+  invalidHint?(input: Record<string, unknown>): string | undefined;
   handler(input: Record<string, unknown>, ctx: ToolContext): Promise<string>;
 }
 
@@ -91,7 +93,10 @@ export class ToolRegistry {
     if (!ALLOWED_ACTORS.includes(ctx.actor)) return this.fail(`Refused: actor ${ctx.actor} may not call tools.`);
     if (!def.roles.includes(ctx.role)) return this.fail(`Tool ${name} is not available to role ${ctx.role}.`);
     const problems = validateInput(def.inputSchema, input ?? {});
-    if (problems.length > 0) return this.fail(`Invalid input for ${name}:\n- ${problems.join('\n- ')}`);
+    if (problems.length > 0) {
+      const hint = def.invalidHint?.((input ?? {}) as Record<string, unknown>);
+      return this.fail(`Invalid input for ${name}:\n- ${problems.join('\n- ')}${hint ? `\n${hint}` : ''}`);
+    }
     if (def.statuses) {
       const status = await this.deps.jobStatus(ctx.jobId);
       if (!def.statuses.includes(status)) {

@@ -100,6 +100,36 @@ function defaultSleep(ms: number, signal: AbortSignal): Promise<void> {
 
 let runCounter = 0;
 
+/**
+ * What a run did, for the chat tab's run row: why it ended, how far it got, which tool calls failed and the last thing
+ * the model said. So the user can see why it failed instead of retrying blind. Pure.
+ */
+export function runReport(r: {
+  headline: string;
+  steps: number;
+  maxSteps: number;
+  toolCalls: number;
+  toolFailures: number;
+  reads: number;
+  readBudget?: number;
+  failures: readonly string[];
+  lastText: string;
+  runId: string;
+}): string {
+  const lines = [r.headline];
+  lines.push(
+    `Steps ${r.steps} of ${r.maxSteps}. Tool calls ${r.toolCalls}${r.toolFailures ? `, ${r.toolFailures} failed` : ''}. Files read ${r.reads}${r.readBudget !== undefined ? ` (limit ${r.readBudget})` : ''}.`
+  );
+  if (r.failures.length) {
+    lines.push('', r.toolFailures > r.failures.length ? `Failed calls (first ${r.failures.length}):` : 'Failed calls:');
+    for (const f of r.failures) lines.push(`- ${f}`);
+  }
+  const said = r.lastText.replace(/<think>[\s\S]*?(<\/think>|$)/gi, ' ').replace(/\s+/g, ' ').trim();
+  if (said) lines.push('', `Last thing it said: ${said.length > 400 ? `${said.slice(0, 399)}\u2026` : said}`);
+  lines.push('', `Full log: agent-runs.jsonl, run ${r.runId}.`);
+  return lines.join('\n');
+}
+
 /** Share of the model window a request may fill. The rest is for the answer. */
 const WINDOW_SHARE = 0.85;
 const STUB = '[earlier tool result removed to fit the model window]';
@@ -308,7 +338,7 @@ export class AgentRunner {
           const r = await deps.registry.invoke(c.name, c.input, ctx);
           if (!r.ok) {
             toolFailures += 1;
-            if (failures.length < MAX_LOGGED_FAILURES) failures.push(`${c.name}: ${r.text.replace(/\s+/g, ' ').slice(0, 200)}`);
+            if (failures.length < MAX_LOGGED_FAILURES) failures.push(`${c.name}: ${r.text.replace(/\s+/g, ' ').slice(0, 300)}`);
           }
           resultParts.push({ type: 'toolResult', id: c.id, text: r.text });
         }
@@ -326,7 +356,21 @@ export class AgentRunner {
       throw err;
     } finally {
       const failed = status === 'error' || status === 'maxSteps';
-      row(failed ? 'failed' : 'done', status === 'maxSteps' ? `Stopped after ${maxSteps} steps.` : errorText);
+      row(
+        failed ? 'failed' : 'done',
+        runReport({
+          headline: status === 'maxSteps' ? `Stopped after ${maxSteps} steps without finishing.` : status === 'error' ? `Failed: ${errorText ?? 'unknown error'}` : 'Finished.',
+          steps,
+          maxSteps,
+          toolCalls,
+          toolFailures,
+          reads: reads.size,
+          ...(req.readBudget !== undefined ? { readBudget: req.readBudget } : {}),
+          failures,
+          lastText: text,
+          runId
+        })
+      );
       try {
         await deps.store.appendLog(req.jobId, 'agent-runs.jsonl', {
           runId,

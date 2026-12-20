@@ -92,6 +92,15 @@ export function saveStoryboardTool(env: ToolEnv): ToolDef {
     },
     roles: ['director'],
     statuses: ['understanding', 'storyboard_review'],
+    invalidHint(input) {
+      const n = Array.isArray(input.scenes) ? input.scenes.length : 0;
+      if (n >= 3) return undefined;
+      // Seen with a model that sent one or two scenes per call, eight times: it saved in parts or its answer was cut off.
+      return (
+        `You sent ${n} scene${n === 1 ? '' : 's'}. save_storyboard replaces the whole storyboard, so send every scene (3 to 12) in this one call. ` +
+        'It does not add to an earlier call. If your answer gets cut off, make each scene shorter: notes under 200 characters, narration one sentence.'
+      );
+    },
     async handler(input, ctx) {
       let scenes: Scene[];
       try {

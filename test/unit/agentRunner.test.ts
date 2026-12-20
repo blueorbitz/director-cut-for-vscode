@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { ContextBuilder } from '../../src/agent/contextBuilder';
 import { validateInput } from '../../src/agent/jsonSchema';
-import { AgentRunner, MAX_STEPS, RESULTS_NOTE } from '../../src/agent/runner';
+import { AgentRunner, MAX_STEPS, RESULTS_NOTE, runReport } from '../../src/agent/runner';
 import type { RunRow } from '../../src/agent/runner';
 import { ToolError, ToolRegistry } from '../../src/agent/toolRegistry';
 import type { ToolDef } from '../../src/agent/toolRegistry';
@@ -268,5 +268,17 @@ describe('AgentRunner', () => {
     const logged = (await t.store.readLog(id, 'agent-runs.jsonl')) as Array<{ failures?: string[] }>;
     expect(logged.at(-1)?.failures?.[0]).toContain('echo: ');
     expect(logged.at(-1)?.failures?.[0]).toContain('text: is required');
+    // The chat run row tells why it failed.
+    const last = t.rows.at(-1)!;
+    expect(last.status).toBe('failed');
+    expect(last.detail).toContain('Stopped after 6 steps without finishing.');
+    expect(last.detail).toContain('Steps 6 of 6. Tool calls 6, 6 failed.');
+    expect(last.detail).toContain('Failed calls:\n- echo: ');
+    expect(last.detail).toContain('Full log: agent-runs.jsonl');
+  });
+
+  it('runReport: says the read limit and the last words without thinking', () => {
+    const text = runReport({ headline: 'Finished.', steps: 3, maxSteps: 25, toolCalls: 4, toolFailures: 0, reads: 2, readBudget: 14, failures: [], lastText: '<think>hmm</think> Saved it.', runId: 'r1' });
+    expect(text).toBe('Finished.\nSteps 3 of 25. Tool calls 4. Files read 2 (limit 14).\n\nLast thing it said: Saved it.\n\nFull log: agent-runs.jsonl, run r1.');
   });
 });

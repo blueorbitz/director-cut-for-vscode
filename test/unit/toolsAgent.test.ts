@@ -301,7 +301,8 @@ describe('storyboard tools', () => {
     expect(r.ok).toBe(false);
     expect(r.text).toContain('scenes[1].kind: must be one of record, faux, card');
     const few = await t.call('director', 'save_storyboard', { scenes: makeScenes(2) });
-    expect(few.text).toContain('scenes: needs at least 3 items');
+    expect(few.text).toContain('scenes: needs at least 3 items (got 2)');
+    expect(few.text).toContain('You sent 2 scenes. save_storyboard replaces the whole storyboard');
     const typed = await t.call('director', 'save_storyboard', { scenes: [...makeScenes(2), { id: 'x', title: 't', kind: 'record', seconds: 5, steps: [{ action: 'click' }] }] });
     expect(typed.text).toContain('scenes[2].steps[0].selector: is required for click');
     expect((await t.store.get(t.jobId)).storyboardVersion).toBe(0);

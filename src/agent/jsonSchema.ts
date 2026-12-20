@@ -40,7 +40,7 @@ function check(schema: JsonSchema, value: unknown, path: string, out: string[]):
     if (typeof schema.maximum === 'number' && value > schema.maximum) out.push(`${here}: must be at most ${schema.maximum}`);
   }
   if (Array.isArray(value)) {
-    if (typeof schema.minItems === 'number' && value.length < schema.minItems) out.push(`${here}: needs at least ${schema.minItems} items`);
+    if (typeof schema.minItems === 'number' && value.length < schema.minItems) out.push(`${here}: needs at least ${schema.minItems} items (got ${value.length})`);
     if (typeof schema.maxItems === 'number' && value.length > schema.maxItems) out.push(`${here}: allows at most ${schema.maxItems} items`);
     const items = schema.items;
     if (items && typeof items === 'object') value.forEach((v, i) => check(items as JsonSchema, v, `${path}[${i}]`, out));

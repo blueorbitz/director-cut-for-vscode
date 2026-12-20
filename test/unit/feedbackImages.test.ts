@@ -6,7 +6,7 @@ import { createJobService } from '../../src/app/jobService';
 import { criticPickKey } from '../../src/app/sceneReview';
 import { parseViewMessage, ProtocolError } from '../../src/shared/protocol';
 import { fauxScenes, jobBuilding, makeHarness } from '../helpers/appHarness';
-import { autoPilot, makeModel } from '../helpers/fakeModel';
+import { autoPilot, call, GOOD_SCENE, makeModel } from '../helpers/fakeModel';
 import type { SendCall } from '../helpers/fakeModel';
 
 // A 1x1 PNG.
@@ -36,6 +36,49 @@ describe('feedback images: protocol', () => {
     expect(() => parseViewMessage({ t: 'feedback', sceneId: 's1', text: 'x', images: [img, img, img, img] })).toThrow(ProtocolError);
     expect(() => parseViewMessage({ t: 'feedback', sceneId: 's1', text: 'x', images: [{ ...img, mime: 'image/gif' }] })).toThrow(ProtocolError);
     expect(() => parseViewMessage({ t: 'feedback', sceneId: 's1', text: 'x', images: [{ ...img, base64: 'not base64!' }] })).toThrow(ProtocolError);
+  });
+});
+
+describe('feedback history in the scene view', () => {
+  const uris = { toWebviewUri: (p: string) => `w:${p}` };
+
+  it('shows queued feedback with its screenshot, then the feedback and the changes behind the new version', async () => {
+    const h = makeHarness();
+    const svc = createJobService(h.deps, h.options);
+    autoPilot(h.client, {
+      override: (role, text, c) =>
+        role === 'scene-builder' && c.messages.length === 1 && text.includes('make it warmer')
+          ? [call('write_scene', { sceneTsx: GOOD_SCENE, changes: ['Background is now #f59e0b', 'Kept the layout'] })]
+          : undefined
+    });
+    const id = await jobBuilding(h, fauxScenes(3));
+    await svc.startBuilding(id);
+    await svc.whenIdle(id);
+    await h.store.transition(id, 'building', 'ui');
+    await svc.pause(id);
+    await svc.feedback(id, 's2', 'make it warmer', [img]);
+    const queued = (await svc.getJobView(id, uris)).storyboard?.scenes.find((s) => s.id === 's2');
+    expect(queued?.queuedFeedback).toEqual([{ text: 'make it warmer', imageUris: [expect.stringMatching(/^w:.*refs[\\/]ref-.*\.png$/)] }]);
+    await svc.resume(id);
+    await svc.whenIdle(id);
+    const after = (await svc.getJobView(id, uris)).storyboard?.scenes.find((s) => s.id === 's2');
+    expect(after?.queuedFeedback).toBeUndefined();
+    expect(after?.builtFrom).toMatchObject({ version: 2, text: 'make it warmer', changes: ['Background is now #f59e0b', 'Kept the layout'] });
+    expect(after?.builtFrom?.imageUris).toHaveLength(1);
+    // The builder was asked to say what it changed.
+    const asked = builderCalls(h.client.calls).find((c) => firstPrompt(c).includes('make it warmer'));
+    expect(firstPrompt(asked!)).toContain('set `changes` to one short line per point');
+  });
+
+  it('a version built from feedback without changes says so; a first build has no note', async () => {
+    const { h, svc, id } = await built();
+    const first = (await svc.getJobView(id, uris)).storyboard?.scenes.find((s) => s.id === 's2');
+    expect(first?.builtFrom).toBeUndefined();
+    await svc.feedback(id, 's2', 'slower');
+    await svc.whenIdle(id);
+    const v2 = (await svc.getJobView(id, uris)).storyboard?.scenes.find((s) => s.id === 's2');
+    expect(v2?.builtFrom).toEqual({ version: 2, text: 'slower' });
+    expect(existsSync(path.join(h.store.sceneDir(id, 's2', 2), 'feedback.json'))).toBe(true);
   });
 });
 

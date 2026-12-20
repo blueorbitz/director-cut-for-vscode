@@ -2,7 +2,7 @@
 // and the store: no polling, no hidden state. File URIs are set only when the file exists.
 import { promises as fsp } from 'node:fs';
 import path from 'node:path';
-import { pathExists } from '../core/fsAtomic';
+import { pathExists, readJsonFile } from '../core/fsAtomic';
 import type { JobState, Scene, StepName, Storyboard } from '../core/schemas';
 import { diffScenes, estimate } from '../core/storyboardOps';
 import type {
@@ -21,6 +21,7 @@ import { readPendingUrl } from './director';
 import type { OrchRunView } from './orchestrator';
 import { AI_CHANGE_FILE, type AiChangeMarker } from '../agent/tools/storyboardTools';
 import { findClip, OUT_FILES } from './finalCut';
+import { FEEDBACK_NOTE_FILE, type FeedbackNote } from './sceneBuild';
 
 const STEP_ORDER: readonly StepName[] = ['brief', 'storyboard', 'scenes', 'final'];
 
@@ -110,6 +111,14 @@ export async function buildJobView(ctx: AppContext, id: string, uris: UriMapper,
     const waiting = state.requests.find((r) => r.sceneId === sc.id && (r.type === 'feedback' || r.type === 'rebuild' || r.type === 'narration'));
     if (waiting) view.queued = waiting.type as 'feedback' | 'rebuild' | 'narration';
     if (waiting?.source === 'critic') view.queuedByCritic = true;
+    // Every feedback still waiting for this scene, in order, so the user sees what they sent (and its screenshots).
+    const queuedFb: NonNullable<SceneView['queuedFeedback']> = [];
+    for (const r of state.requests) {
+      if (r.sceneId !== sc.id || r.type !== 'feedback') continue;
+      const imageUris = (await Promise.all((r.images ?? []).map((f) => uri(path.join(store.sceneRoot(id, sc.id), f))))).filter((u): u is string => !!u);
+      queuedFb.push({ text: r.text, ...(imageUris.length ? { imageUris } : {}), ...(r.source === 'critic' ? { byCritic: true } : {}) });
+    }
+    if (queuedFb.length) view.queuedFeedback = queuedFb;
     if (st?.acceptedVersion) view.acceptedVersion = st.acceptedVersion;
     if (st?.error) view.error = st.error;
     const picked = inputs.selected?.get(sc.id);
@@ -136,6 +145,20 @@ export async function buildJobView(ctx: AppContext, id: string, uris: UriMapper,
         .map(Number)
         .sort((a, b) => a - b);
       if (logs.length) view.criticLogs = logs;
+      const note = (await readJsonFile(path.join(store.sceneDir(id, sc.id, shown), FEEDBACK_NOTE_FILE)).catch(() => undefined)) as Partial<FeedbackNote> | undefined;
+      if (note && typeof note.feedback === 'string' && note.feedback) {
+        const imageUris = (
+          await Promise.all((Array.isArray(note.images) ? note.images : []).filter((f) => typeof f === 'string' && /^[\w.-]+$/.test(f)).map((f) => uri(path.join(store.sceneRoot(id, sc.id), 'refs', f))))
+        ).filter((u): u is string => !!u);
+        const changes = Array.isArray(note.changes) ? note.changes.filter((c): c is string => typeof c === 'string') : [];
+        view.builtFrom = {
+          version: shown,
+          text: note.feedback,
+          ...(imageUris.length ? { imageUris } : {}),
+          ...(note.byCritic ? { byCritic: true } : {}),
+          ...(changes.length ? { changes } : {})
+        };
+      }
     }
     scenes.push(view);
   }

@@ -76,7 +76,9 @@ export function writeSceneTool(env: ToolEnv): ToolDef {
       properties: {
         sceneTsx: { type: 'string', minLength: 1, maxLength: MAX_SCENE_BYTES },
         data: { type: 'object' },
-        sceneId: { type: 'string' }
+        sceneId: { type: 'string' },
+        // Shown to the user beside the version, so they can see whether their feedback was used.
+        changes: { type: 'array', items: { type: 'string', maxLength: 300 }, maxItems: 10 }
       },
       required: ['sceneTsx'],
       additionalProperties: false
@@ -84,6 +86,13 @@ export function writeSceneTool(env: ToolEnv): ToolDef {
     roles: ['scene-builder'],
     statuses: ['building'],
     handler: (input, ctx) =>
-      hooks(env).writeScene(ctx.jobId, sceneOf(input, ctx), String(input.sceneTsx), (input.data as Record<string, unknown> | undefined) ?? undefined, ctx.signal)
+      hooks(env).writeScene(
+        ctx.jobId,
+        sceneOf(input, ctx),
+        String(input.sceneTsx),
+        (input.data as Record<string, unknown> | undefined) ?? undefined,
+        ctx.signal,
+        Array.isArray(input.changes) ? input.changes.filter((c): c is string => typeof c === 'string') : undefined
+      )
   };
 }

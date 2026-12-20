@@ -85,6 +85,64 @@ function LoopLine({ critic, scene, job, post, running }: { critic: NonNullable<J
   );
 }
 
+function Thumbs({ uris, label }: { uris?: string[]; label: string }) {
+  if (!uris?.length) return null;
+  return (
+    <div className="ref-images" aria-label={label}>
+      {uris.map((u, i) => (
+        <div key={u} className="ref-image">
+          <img src={u} alt={`${label} ${i + 1}`} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** What the user sent and what came of it: feedback still queued, and the feedback the shown version was built from. */
+function FeedbackHistory({ scene }: { scene: SceneView }) {
+  const queued = scene.queuedFeedback ?? [];
+  const built = scene.builtFrom;
+  if (!queued.length && !built) return null;
+  return (
+    <>
+      {queued.map((q, i) => (
+        <div key={`q${i}`} className="review-box feedback-sent" role="status" aria-label={`Queued feedback ${i + 1}`}>
+          <div className="review-line">
+            <Icon name="clock" /> <strong>{q.byCritic ? 'Critic feedback waiting to run' : 'Your feedback, waiting to run'}</strong>
+          </div>
+          <blockquote className="feedback-text">{q.text}</blockquote>
+          <Thumbs uris={q.imageUris} label="Screenshot sent" />
+        </div>
+      ))}
+      {built ? (
+        <div className="review-box feedback-sent" role="status" aria-label={`Feedback behind version ${built.version}`}>
+          <div className="review-line">
+            <Icon name="history" /> <strong>Version {built.version} was built from {built.byCritic ? 'critic' : 'your'} feedback</strong>
+          </div>
+          <blockquote className="feedback-text">{built.text}</blockquote>
+          <Thumbs uris={built.imageUris} label="Screenshot sent" />
+          {built.changes?.length ? (
+            <>
+              <div className="review-line">
+                <strong>What the builder says it changed:</strong>
+              </div>
+              <ul className="feedback-changes">
+                {built.changes.map((c, i) => (
+                  <li key={i}>{c}</li>
+                ))}
+              </ul>
+            </>
+          ) : (
+            <div className="hint">
+              <Icon name="info" /> The builder did not say what it changed. Use Compare versions to check.
+            </div>
+          )}
+        </div>
+      ) : null}
+    </>
+  );
+}
+
 type RefPick = FeedbackImage & { url: string; key: string };
 const MAX_IMAGE_BYTES = 6 * 1024 * 1024;
 
@@ -225,6 +283,7 @@ export function FeedbackField({ scene, job, post, locked }: { scene: SceneView; 
           </div>
         </div>
       ) : null}
+      <FeedbackHistory scene={scene} />
       <label htmlFor={`fb-${scene.id}`}>Feedback for this scene</label>
       <textarea
         id={`fb-${scene.id}`}

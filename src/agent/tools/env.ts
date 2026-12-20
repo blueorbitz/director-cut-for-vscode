@@ -39,7 +39,8 @@ export interface SceneHooks {
   capture(jobId: string, sceneId: string, signal: AbortSignal): Promise<string>;
   synthesize(jobId: string, sceneId: string, text: string, signal: AbortSignal): Promise<string>;
   /** Writes Scene.tsx into the open build, checks it and returns the report for the model. */
-  writeScene(jobId: string, sceneId: string, sceneTsx: string, data: Record<string, unknown> | undefined, signal: AbortSignal): Promise<string>;
+  /** `changes`: the builder's own lines on what it changed for the feedback, one per point. */
+  writeScene(jobId: string, sceneId: string, sceneTsx: string, data: Record<string, unknown> | undefined, signal: AbortSignal, changes?: string[]): Promise<string>;
 }
 
 export interface ToolEnv {

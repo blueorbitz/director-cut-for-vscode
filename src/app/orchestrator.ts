@@ -439,6 +439,7 @@ export class Orchestrator {
             reuseClip: true,
             reuseVoice: true,
             feedback: req.text,
+            ...(req.source === 'critic' ? { feedbackByCritic: true } : {}),
             ...(req.images?.length ? { feedbackImages: req.images.map((f) => path.join(ctx.store.sceneRoot(jobId, scene.id), f)) } : {})
           }
         : req.type === 'narration'

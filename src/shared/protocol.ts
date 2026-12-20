@@ -77,6 +77,10 @@ export interface SceneView {
   review?: ReviewView;
   /** The critic-<n>.json files of the version shown, as numbers. */
   criticLogs?: number[];
+  /** Feedback sent for this scene that has not run yet, oldest first. */
+  queuedFeedback?: Array<{ text: string; imageUris?: string[]; byCritic?: boolean }>;
+  /** The feedback the version shown was built from, and what the builder says it changed for it. */
+  builtFrom?: { version: number; text: string; imageUris?: string[]; byCritic?: boolean; changes?: string[] };
 }
 
 export interface StoryboardMetaView {

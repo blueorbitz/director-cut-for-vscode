@@ -100,6 +100,8 @@ export interface BuildOptions {
   feedback?: string;
   /** Absolute paths of screenshots the user attached to the feedback (scenes/<id>/refs/). */
   feedbackImages?: string[];
+  /** The automatic critic loop wrote the feedback, not the user. */
+  feedbackByCritic?: boolean;
   /** Narration the user wrote. Used exactly. */
   narrationText?: string;
 }
@@ -122,6 +124,8 @@ interface Session {
   baseUrl?: string;
   /** The scene builder's last reply, shown when it stopped without writing. */
   lastWords?: string;
+  /** What the builder says it changed for the feedback (write_scene `changes`), from its last write that had it. */
+  changes?: string[];
 }
 
 interface VoiceMeta {
@@ -144,6 +148,17 @@ export interface BuilderHelpers {
 }
 
 type RefImage = { mime: 'image/jpeg' | 'image/png'; base64: string };
+
+/** feedback.json in a version folder: the feedback the version was built from. */
+export const FEEDBACK_NOTE_FILE = 'feedback.json';
+export interface FeedbackNote {
+  feedback: string;
+  /** File names in scenes/<id>/refs/. */
+  images?: string[];
+  byCritic?: boolean;
+  /** The builder's own lines on what it changed. Missing when it did not say. */
+  changes?: string[];
+}
 const REF_NOTES_FILE = 'reference-notes.txt';
 
 const VOICE_PROVIDERS = ['piper', 'openai', 'elevenlabs', 'none'] as const;
@@ -180,7 +195,7 @@ export class SceneBuilder {
     this.hooks = {
       capture: (jobId, sceneId, signal) => this.captureHook(jobId, sceneId, signal),
       synthesize: (jobId, sceneId, text, signal) => this.synthesizeHook(jobId, sceneId, text, signal),
-      writeScene: (jobId, sceneId, code, data, signal) => this.writeSceneHook(jobId, sceneId, code, data, signal)
+      writeScene: (jobId, sceneId, code, data, signal, changes) => this.writeSceneHook(jobId, sceneId, code, data, signal, changes)
     };
   }
 
@@ -258,6 +273,7 @@ export class SceneBuilder {
         );
       }
       await this.finishStep(session);
+      if (opts.feedback?.trim()) await this.writeFeedbackNote(session, opts);
       if (session.superseded) throw new BuildSupersededError(scene.id);
       // Inside the store lock: a scene edited, removed or cancelled meanwhile is not committed (B-9).
       const version = await store.commitSceneBuild(jobId, scene.id, { requireStatus: 'building' });
@@ -569,6 +585,9 @@ export class SceneBuilder {
         `Build scene ${s.scene.id} ("${s.scene.title}", kind ${s.scene.kind}, ${s.scene.seconds} seconds).`,
         eventsText,
         feedback ? `The user gave this feedback. Change only what it asks. Leave everything else as it is:\n"""\n${feedback}\n"""` : '',
+        feedback
+          ? 'In write_scene, set `changes` to one short line per point of the feedback: what you changed, or why you did not. The user reads these lines to check the feedback was used.'
+          : '',
         feedbackMap,
         sceneFiles.length ? 'The previous version of Scene.tsx is included below.' : '',
         `Read at most ${SCENE_READ_BUDGET} files, then call write_scene with the whole file. The scene is not done until write_scene says ok.`
@@ -592,6 +611,17 @@ export class SceneBuilder {
    * The user's screenshots for the builder. A builder that sees (or says nothing about it) gets the pictures. One marked
    * "no vision" gets notes the critic model writes on them. With no model that sees, it gets a line saying so.
    */
+  /** Keeps the feedback this version was built from, and what the builder says it changed, beside the version. */
+  private async writeFeedbackNote(s: Session, opts: BuildOptions): Promise<void> {
+    const note: FeedbackNote = {
+      feedback: opts.feedback?.trim() ?? '',
+      ...(opts.feedbackImages?.length ? { images: opts.feedbackImages.map((f) => path.basename(f)) } : {}),
+      ...(opts.feedbackByCritic ? { byCritic: true } : {}),
+      ...(s.changes?.length ? { changes: s.changes } : {})
+    };
+    await writeJsonAtomic(path.join(s.tmpDir, FEEDBACK_NOTE_FILE), note).catch((err: Error) => this.ctx.log.warn(`Could not keep the feedback of ${s.scene.id}: ${err.message}`));
+  }
+
   private async referenceFor(s: Session, model: ChatModel, files: string[]): Promise<{ task?: string; images?: RefImage[] }> {
     const images: RefImage[] = [];
     for (const f of files) {
@@ -629,7 +659,8 @@ export class SceneBuilder {
     sceneId: string,
     code: string,
     data: Record<string, unknown> | undefined,
-    signal: AbortSignal
+    signal: AbortSignal,
+    changes?: string[]
   ): Promise<string> {
     const { ctx } = this;
     const s = this.session(jobId, sceneId);
@@ -646,6 +677,8 @@ export class SceneBuilder {
     }
     await writeAtomic(path.join(s.tmpDir, 'Scene.tsx'), code);
     await this.writeProps(s, data);
+    const said = (changes ?? []).map((c) => ctx.redactor.redact(c.replace(/\s+/g, ' ').trim()).slice(0, 300)).filter(Boolean).slice(0, 10);
+    if (said.length) s.changes = said;
     s.written = false;
     s.typeChecks += 1;
     this.h.onPhase(jobId, sceneId, `Checking ${s.scene.title}`);

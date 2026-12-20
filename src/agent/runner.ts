@@ -64,7 +64,7 @@ export interface RunRequest {
    * The run is not done until this is true (for example "Scene.tsx was written and passes"). When the model stops
    * early, it is told so and goes on, up to `nudges` times.
    */
-  mustFinish?: { done: () => boolean; nudge: string; nudges?: number };
+  mustFinish?: { done: () => boolean | Promise<boolean>; nudge: string; nudges?: number };
   /**
    * At most this many calls to the read tools (read_file, list_files) in the run. After that a read returns a short
    * note instead, so the model stops exploring and does the task.
@@ -104,6 +104,10 @@ let runCounter = 0;
 const WINDOW_SHARE = 0.85;
 const STUB = '[earlier tool result removed to fit the model window]';
 const KEEP_RECENT_RESULT_MESSAGES = 2;
+/** Steps left when a run that must finish is told to finish now. */
+const STEPS_WARNING = 3;
+/** Failed tool results kept in agent-runs.jsonl, so a failed run can be read later. */
+const MAX_LOGGED_FAILURES = 8;
 const LAST_RESORT_CHARS = 2000;
 
 function estimateTokens(messages: readonly Msg[]): number {
@@ -233,6 +237,7 @@ export class AgentRunner {
     let steps = 0;
     let toolCalls = 0;
     let toolFailures = 0;
+    const failures: string[] = [];
     let text = '';
     let status: RunResult['status'] | 'error' = 'done';
     let errorText: string | undefined;
@@ -269,7 +274,7 @@ export class AgentRunner {
         if (calls.length === 0) {
           if (cutOff) {
             deps.log.warn(`The model wrote a ${cutOff} call as text and it was cut off.`);
-            if (nudgesLeft > 0 && (!req.mustFinish || !req.mustFinish.done())) {
+            if (nudgesLeft > 0 && (!req.mustFinish || !(await req.mustFinish.done()))) {
               nudgesLeft -= 1;
               messages.push({ role: 'assistant', parts: [{ type: 'text', text: stepText.slice(0, 400) }] });
               messages.push({ role: 'user', parts: [{ type: 'text', text: cutOffNote(cutOff) }] });
@@ -277,7 +282,7 @@ export class AgentRunner {
             }
           }
           // Stopped talking before the job is done: say so and go on.
-          if (req.mustFinish && !req.mustFinish.done() && nudgesLeft > 0) {
+          if (req.mustFinish && nudgesLeft > 0 && !(await req.mustFinish.done())) {
             nudgesLeft -= 1;
             if (stepText) messages.push({ role: 'assistant', parts: [{ type: 'text', text: stepText }] });
             messages.push({ role: 'user', parts: [{ type: 'text', text: req.mustFinish.nudge }] });
@@ -301,11 +306,17 @@ export class AgentRunner {
             continue;
           }
           const r = await deps.registry.invoke(c.name, c.input, ctx);
-          if (!r.ok) toolFailures += 1;
+          if (!r.ok) {
+            toolFailures += 1;
+            if (failures.length < MAX_LOGGED_FAILURES) failures.push(`${c.name}: ${r.text.replace(/\s+/g, ' ').slice(0, 200)}`);
+          }
           resultParts.push({ type: 'toolResult', id: c.id, text: r.text });
         }
+        // Near the step limit with the task not done: say so, so the model saves instead of exploring until it stops.
+        const left = maxSteps - steps;
+        const warn = req.mustFinish && left > 0 && left <= STEPS_WARNING && !(await req.mustFinish.done());
         // Copilot Auto needs a text part next to the tool results.
-        resultParts.push({ type: 'text', text: RESULTS_NOTE });
+        resultParts.push({ type: 'text', text: warn ? `Only ${left} step${left === 1 ? '' : 's'} left. ${req.mustFinish?.nudge ?? ''}`.trim() : RESULTS_NOTE });
         messages.push({ role: 'user', parts: resultParts });
       }
       return { status: status === 'maxSteps' ? 'maxSteps' : 'done', text, steps, toolCalls, toolFailures };
@@ -327,6 +338,7 @@ export class AgentRunner {
           steps,
           toolCalls,
           toolFailures,
+          ...(failures.length ? { failures: failures.map((f) => deps.redact(f)) } : {}),
           result: status === 'error' ? 'error' : status,
           error: errorText ? deps.redact(errorText) : undefined,
           contextFiles: ctxFiles,

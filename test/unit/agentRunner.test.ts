@@ -248,4 +248,25 @@ describe('AgentRunner', () => {
     await expect(p).rejects.toMatchObject({ kind: 'cancelled' });
     expect(t.rows.at(-1)?.status).toBe('failed');
   });
+
+  it('warns a run that must finish when 3 steps are left, and logs what failed', async () => {
+    const t = setup({ maxSteps: 6 });
+    t.registry.register(echo);
+    const id = await newJob(t.store);
+    for (let i = 0; i < 6; i++) t.client.enqueue(calls(call('echo', {}, `c${i}`)));
+    const r = await t.runner.run({ ...base(id), mustFinish: { done: async () => false, nudge: 'Save now.' } });
+    expect(r.status).toBe('maxSteps');
+    const notes = t.client.calls.map((c) => {
+      const last = c.messages[c.messages.length - 1]!;
+      const p = last.parts.find((x) => x.type === 'text');
+      return p && p.type === 'text' ? p.text : '';
+    });
+    // Request 4 carries the results of step 3: 3 steps left.
+    expect(notes[3]).toBe('Only 3 steps left. Save now.');
+    expect(notes[5]).toBe('Only 1 step left. Save now.');
+    expect(notes[1]).toBe(RESULTS_NOTE);
+    const logged = (await t.store.readLog(id, 'agent-runs.jsonl')) as Array<{ failures?: string[] }>;
+    expect(logged.at(-1)?.failures?.[0]).toContain('echo: ');
+    expect(logged.at(-1)?.failures?.[0]).toContain('text: is required');
+  });
 });

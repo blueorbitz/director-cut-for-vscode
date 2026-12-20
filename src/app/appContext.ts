@@ -215,7 +215,7 @@ export interface RoleRun {
   sceneFiles?: Array<{ path: string; text: string }>;
   chatLines?: string[];
   onText?: (t: string) => void;
-  mustFinish?: { done: () => boolean; nudge: string; nudges?: number };
+  mustFinish?: { done: () => boolean | Promise<boolean>; nudge: string; nudges?: number };
   readBudget?: number;
   /**
    * Runs once the model is picked, before the first call: adds text to the task and pictures to the first message. The

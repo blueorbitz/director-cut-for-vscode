@@ -16,6 +16,8 @@ import { readGitRange, type GitRunner } from './gitRange';
 export type UnderstandOutcome = 'storyboard' | 'needsUrl' | 'failed' | 'cancelled' | 'skipped';
 
 const PENDING_URL = 'pending-url.json';
+/** Reads the director may make before it must save. The step limit is 25, so this leaves room to write and fix the storyboard. */
+export const DIRECTOR_READ_BUDGET = 14;
 
 export async function readPendingUrl(ctx: AppContext, jobId: string): Promise<string | undefined> {
   try {
@@ -104,16 +106,35 @@ export async function runUnderstanding(ctx: AppContext, jobId: string, signal: A
       scanNote,
       'Finish by calling save_storyboard. Do not write scene code.'
     ].join('\n');
+    let said = '';
     try {
-      const result = await runRole(ctx, { role: 'director', task, jobId, signal, label: 'Writing the storyboard', ...(opts.model ? { model: opts.model } : {}) });
+      const result = await runRole(ctx, {
+        role: 'director',
+        task,
+        jobId,
+        signal,
+        label: 'Writing the storyboard',
+        ...(opts.model ? { model: opts.model } : {}),
+        // Everything it said, not only the last answer: after a nudge the reason it gave first would be lost.
+        onText: (t) => {
+          if (said.length < 2000) said += t;
+        },
+        // A model that keeps reading the project runs out of steps before it saves (seen with 26 reads in 25 steps).
+        readBudget: DIRECTOR_READ_BUDGET,
+        mustFinish: {
+          done: async () => !!pendingUrl || (await ctx.store.get(jobId)).status !== 'understanding',
+          nudge: 'You have not saved the storyboard yet. Stop reading files. Call save_storyboard now with what you know.',
+          nudges: 2
+        }
+      });
       const after = await ctx.store.get(jobId);
       if (after.status === 'storyboard_review') return 'storyboard';
       if (pendingUrl) {
         await setPendingUrl(ctx, jobId, pendingUrl);
         return 'needsUrl';
       }
-      const said = result.text.trim().slice(0, 300);
-      await failJob(ctx, jobId, `The director did not save a storyboard.${said ? ` It said: ${said}` : ''}${result.status === 'maxSteps' ? ' It ran out of steps.' : ''}`);
+      const spoken = (said.trim() || result.text.trim()).replace(/<think>[\s\S]*?(<\/think>|$)/gi, ' ').replace(/\s+/g, ' ').trim().slice(0, 300);
+      await failJob(ctx, jobId, `The director did not save a storyboard.${spoken ? ` It said: ${spoken}` : ''}${result.status === 'maxSteps' ? ' It ran out of steps.' : ''}`);
       return 'failed';
     } catch (err) {
       if (signal.aborted || (err instanceof ModelError && err.kind === 'cancelled')) return 'cancelled';

@@ -75,6 +75,14 @@ On a built scene, press **Review with AI**. A critic model looks at three stills
 - At most `directorsCut.critic.maxCallsPerJob` reviews per video (default 6). `directorsCut.critic.enabled: false` turns the critic off.
 - **Automatic loop** (`directorsCut.critic.autoLoop`, off by default): after each scene is built, a review runs and its feedback is sent by itself. It stops at score 8, when the score does not improve, after 2 rounds per scene, or at the job limit. The scene view shows the counts, the stop reason, Pause and **Stop the loop**. It spends model credit without you in the loop.
 
+### Screenshots in feedback
+
+Paste a screenshot into the feedback box (Ctrl+V), or press **Add image**. Up to 3 PNG or JPEG images, 6 MB each. They are saved in `scenes/<id>/refs/`.
+
+- A builder that can see images gets the pictures with your feedback.
+- A builder marked no vision gets notes instead: the critic model describes each screenshot in sizes, hex colors and quoted text. That uses one review. The notes are saved as `reference-notes.txt` in the new version.
+- With no model that can see, the scene still builds from your text, and the chat says the pictures were not read.
+
 These parts were checked with unit tests, fake models, local renders and the webview test harness. They have not been tried with a real Bedrock or vision model.
 
 ## Develop

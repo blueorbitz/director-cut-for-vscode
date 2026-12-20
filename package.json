@@ -744,7 +744,7 @@
     "test:int": "npm run build && node test/integration/run.mjs",
     "test:shots": "npm run build && node test/integration/shots/run.mjs",
     "check": "npm run typecheck && npm run lint && npm test",
-    "package": "npm run build -- --production && vsce package --allow-missing-repository --no-dependencies",
+    "package": "npm run build -- --production && vsce package --allow-missing-repository --no-dependencies --baseContentUrl https://github.com/blueorbitz/director-cut-for-vscode/blob/main --baseImagesUrl https://github.com/blueorbitz/director-cut-for-vscode/raw/main",
     "test:webview": "node scripts/webview-test.mjs",
     "test:e2e": "node scripts/run-e2e.mjs",
     "test:all": "npm run check && npm run test:webview && npm run test:int",

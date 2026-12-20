@@ -63,7 +63,19 @@ What the scene builder gets so that a model with no vision can still make a poli
 - **Style rules** run when the builder saves a scene. A rule that fails is sent back as text for two rounds, and the scene is kept either way. See `src/agent/sceneLint.ts`.
 - **No folder until you use it.** A project that has no `.director-cut` folder does not get one by opening it. The folder is made by the first job or the runtime install. See `docs/DIRECTOR-CUT-FOLDER.md`.
 
-These parts were checked with unit tests, fake models and local renders. They have not been tried with a real Bedrock or vision model. The next step of the plan, "Review with AI" (a critic model that writes feedback into the feedback box for you to edit), is designed in `.kiro/specs/i-want-to-improve-the/` and is not built yet.
+- **Layout checks** render a few frames after each write and tell the builder what is wrong (text under 22 px, empty stage, nothing moving, the window too small) with a text map of the page, so a model that cannot see can still fix it. No model call. Setting: `directorsCut.scene.layoutChecks`.
+
+### Review with AI
+
+On a built scene, press **Review with AI**. A critic model looks at three stills of the scene and writes feedback into the feedback box. You edit it, then press **Send feedback**. Nothing goes to the builder until you do. If the box already has your text, you choose **Replace**, **Add to end** or **Discard**.
+
+- Pick the critic with the critic button on the scene view, or set it for all videos: `"directorsCut.model.roleOverrides": { "critic": "copilot/gpt-4o" }`. One that can see images works best.
+- Vision comes from the model's own `imageInput`. A model that says nothing is shown as "vision unknown". Mark one yourself: `"directorsCut.model.visionOverride": { "copilot/gpt-4o": true }`. A model marked no vision reviews from the layout checks and the code, and says so.
+- Every review writes `critic-<n>.json` in the scene version folder, with the prompt the critic was given. The scene view links to it and can copy the prompt.
+- At most `directorsCut.critic.maxCallsPerJob` reviews per video (default 6). `directorsCut.critic.enabled: false` turns the critic off.
+- **Automatic loop** (`directorsCut.critic.autoLoop`, off by default): after each scene is built, a review runs and its feedback is sent by itself. It stops at score 8, when the score does not improve, after 2 rounds per scene, or at the job limit. The scene view shows the counts, the stop reason, Pause and **Stop the loop**. It spends model credit without you in the loop.
+
+These parts were checked with unit tests, fake models, local renders and the webview test harness. They have not been tried with a real Bedrock or vision model.
 
 ## Develop
 

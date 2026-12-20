@@ -34,6 +34,8 @@ export interface CriticView {
   calls: number;
   maxCalls: number;
   builder?: { name: string; vision: VisionView };
+  /** The model list is still loading: the chips and the "no critic" note wait for it. */
+  modelsLoading?: boolean;
   /** The user pressed Stop on the automatic loop for this job. */
   loopStopped?: boolean;
   /** Per scene: review rounds so far and, when the loop stopped for it, why (in words). */

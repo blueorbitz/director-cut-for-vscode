@@ -453,6 +453,13 @@ describe('Review with AI (scene-polish R1, R3, R11)', () => {
     expect(checked(none)).toEqual([{ t: 'pickCriticModel' }]);
   });
 
+  it('while the model list loads it says so, without the no-critic note', async () => {
+    const m = await open({ ...withReview(base, {}), critic: { enabled: true, autoLoop: false, calls: 0, maxCalls: 6, modelsLoading: true } }, { scene: 's3' });
+    expect(m.container.textContent).toContain('Loading models...');
+    expect(m.container.textContent).not.toContain('No critic is set.');
+    expect(m.hasButton('Review with AI')).toBe(true);
+  });
+
   it('the loop line shows only when the automatic loop is on, with the counts, the stop reason, Pause and Stop', async () => {
     const off = await open(withReview(base, {}), { scene: 's3' });
     expect(off.container.textContent).not.toContain('Automatic review');

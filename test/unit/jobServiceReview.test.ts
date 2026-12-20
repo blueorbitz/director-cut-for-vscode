@@ -34,6 +34,18 @@ async function boot(settings: Partial<SceneSettings> = {}) {
   return { h, svc, id, events };
 }
 
+/** The view once the model list has loaded in the background (the first view only says it is loading). */
+async function loadedView(t: Awaited<ReturnType<typeof boot>>) {
+  const first = await t.svc.getJobView(t.id, uris);
+  if (!first.critic?.modelsLoading) return first;
+  for (let i = 0; i < 100; i++) {
+    await new Promise((r) => setTimeout(r, 5));
+    const v = await t.svc.getJobView(t.id, uris);
+    if (!v.critic?.modelsLoading) return v;
+  }
+  throw new Error('the model list never loaded');
+}
+
 const sceneView = async (t: Awaited<ReturnType<typeof boot>>) => (await t.svc.getJobView(t.id, uris)).storyboard!.scenes.find((s) => s.id === 's1')!;
 
 describe('JobService: Review with AI (scene-polish R1)', () => {
@@ -53,7 +65,9 @@ describe('JobService: Review with AI (scene-polish R1)', () => {
 
   it('the job view says who builds, who reviews and how many reviews are used', async () => {
     const t = await boot({ critic: { enabled: true, autoLoop: false, maxCallsPerJob: 4 } });
-    let view = await t.svc.getJobView(t.id, uris);
+    const loading = await t.svc.getJobView(t.id, uris);
+    expect(loading.critic?.modelsLoading).toBe(true);
+    let view = await loadedView(t);
     expect(view.critic).toEqual({
       enabled: true,
       autoLoop: false,
@@ -73,9 +87,9 @@ describe('JobService: Review with AI (scene-polish R1)', () => {
     const t = await boot();
     await t.svc.setCriticModel(t.id, { id: 'builder', vendor: 'fake' });
     expect(t.h.storage.data.get(criticPickKey(t.id))).toEqual({ id: 'builder', vendor: 'fake' });
-    expect((await t.svc.getJobView(t.id, uris)).critic?.critic).toMatchObject({ name: 'Builder', source: 'job' });
+    expect((await loadedView(t)).critic?.critic).toMatchObject({ name: 'Builder', source: 'job' });
     await t.svc.setCriticModel(t.id, undefined);
-    expect((await t.svc.getJobView(t.id, uris)).critic?.critic).toMatchObject({ name: 'Eyes', source: 'settings' });
+    expect((await loadedView(t)).critic?.critic).toMatchObject({ name: 'Eyes', source: 'settings' });
   });
 
   it('a failed review shows one line and keeps the box alone; applying a draft forgets it', async () => {

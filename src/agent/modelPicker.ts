@@ -58,6 +58,12 @@ export class ModelPicker {
   }
 
   /** The model shown in the status bar, without asking the user anything. */
+  /** The remembered model in a list the caller already has (no new model listing). */
+  rememberedIn(models: readonly ChatModel[]): ChatModel | undefined {
+    const ref = this.rememberedRef() ?? this.deps.defaultModel?.();
+    return ref ? models.find((m) => same(m, ref)) : undefined;
+  }
+
   async currentIfKnown(): Promise<ChatModel | undefined> {
     const ref = this.rememberedRef();
     if (!ref) return undefined;

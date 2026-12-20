@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 import type { SetupItem } from '../../src/core/ports';
 import { defaultConfig, type DirectorCutConfig } from '../../src/core/config';
 import { ProcessRunner } from '../../src/infra/processRunner';
-import { RuntimeInstaller, lockfileHashOf, payloadHashOf } from '../../src/infra/runtimeInstaller';
+import { RuntimeInstaller, forgetPayloadHash, lockfileHashOf, payloadHashOf } from '../../src/infra/runtimeInstaller';
 import { SetupService, type SetupServiceOptions } from '../../src/infra/setupCheck';
 import { makeTempDir } from '../helpers/tmp';
 
@@ -98,6 +98,7 @@ describe('SetupService.check', () => {
     expect(byId((await svc.check()).items, 'runtime').state).toBe('pass');
     mkdirSync(path.join(opts.extensionPath, 'remotion', 'src', 'kit'), { recursive: true });
     writeFileSync(path.join(opts.extensionPath, 'remotion', 'src', 'kit', 'New.tsx'), 'export const New = 1;');
+    forgetPayloadHash(opts.extensionPath);
     const item = byId((await svc.check()).items, 'runtime');
     expect(item.state).toBe('fail');
     expect(item.detail).toContain('runtime files are older than the extension');
@@ -111,6 +112,7 @@ describe('SetupService.check', () => {
     await installFakeRuntime(opts);
     mkdirSync(path.join(opts.extensionPath, 'remotion', 'test'), { recursive: true });
     writeFileSync(path.join(opts.extensionPath, 'remotion', 'test', 'x.test.mjs'), '');
+    forgetPayloadHash(opts.extensionPath);
     expect(byId((await svc.check()).items, 'runtime').state).toBe('pass');
   });
 

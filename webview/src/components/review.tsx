@@ -13,6 +13,18 @@ const VISION_WORDS: Record<VisionView, string> = { vision: 'vision', none: 'no v
 export function CriticChips({ job, post }: { job: JobView; post: Post }) {
   const c = job.critic;
   if (!c) return null;
+  if (c.modelsLoading) {
+    return (
+      <div className="critic-chips">
+        <span className="hint">
+          <Icon name="loading" spin /> Loading models...
+        </span>
+        <span className="hint">
+          {c.calls} of {c.maxCalls} reviews used
+        </span>
+      </div>
+    );
+  }
   return (
     <div className="critic-chips">
       {c.builder ? (
@@ -219,7 +231,7 @@ export function FeedbackField({ scene, job, post, locked }: { scene: SceneView; 
         <span className="hint">{running ? 'The critic is looking at the scene.' : 'Only this scene is rebuilt. The old version is kept.'}</span>
       </div>
       {critic?.autoLoop ? <LoopLine critic={critic} scene={scene} job={job} post={post} running={running} /> : null}
-      {critic && !critic.critic && !running ? (
+      {critic && !critic.critic && !critic.modelsLoading && !running ? (
         <div className="hint">
           <Icon name="info" /> No critic is set. Pick a model with the critic button, ideally one that can see images, then press Review with AI.
         </div>

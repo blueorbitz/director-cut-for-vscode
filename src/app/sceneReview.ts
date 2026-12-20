@@ -55,6 +55,8 @@ export interface CriticState {
 }
 
 export const MAX_CODE_CHARS = 12_000;
+/** How long the model list for the chips is reused before it is read again in the background. */
+export const MODELS_TTL_MS = 60_000;
 export const MAX_ANSWER_TOKENS_NOTE = 1500;
 /** The job-level pick of the critic model, saved by the scene view: { id, vendor }. */
 export const criticPickKey = (jobId: string): string => `directorsCut.criticModel.${jobId}`;
@@ -135,16 +137,44 @@ export class ReviewService {
   private async builderModel(models: ChatModel[]): Promise<ChatModel | undefined> {
     const ref = this.ctx.deps.roleOverrides?.()['scene-builder'];
     const set = ref ? models.find((m) => m.id === ref.id && m.vendor === ref.vendor) : undefined;
-    return set ?? (await this.ctx.picker.currentIfKnown());
+    return set ?? this.ctx.picker.rememberedIn(models);
   }
 
-  /** For the two chips of the scene view: who builds, who reviews, and whether each sees. Never asks the user anything. */
-  async chips(jobId: string): Promise<Pick<CriticView, 'builder' | 'critic'>> {
+  private modelsCache: { at: number; list: ChatModel[] } | undefined;
+  private modelsLoading: Promise<ChatModel[]> | undefined;
+
+  /**
+   * The model list for the chips, without making the panel wait. Listing models asks every model provider and can take
+   * seconds on a new window. A fresh list (under a minute old) is used as it is; otherwise the list loads in the
+   * background and, when it arrives, a 'review' event makes the panel draw again. Undefined means still loading.
+   */
+  private modelsForView(jobId: string): ChatModel[] | undefined {
+    const fresh = this.modelsCache && Date.now() - this.modelsCache.at < MODELS_TTL_MS;
+    if (!fresh && !this.modelsLoading) {
+      this.modelsLoading = this.ctx.deps.modelClient
+        .list()
+        .catch(() => [] as ChatModel[])
+        .then((list) => {
+          this.modelsCache = { at: Date.now(), list };
+          this.modelsLoading = undefined;
+          this.ctx.bus.emit({ jobId, kind: 'review' });
+          return list;
+        });
+    }
+    return this.modelsCache?.list;
+  }
+
+  /**
+   * For the two chips of the scene view: who builds, who reviews, and whether each sees. Never asks the user anything and
+   * never waits for the model list: `loading` is true until it is known.
+   */
+  async chips(jobId: string): Promise<Pick<CriticView, 'builder' | 'critic' | 'modelsLoading'>> {
     const overrides = this.ctx.settings().visionOverride;
-    const models = await this.ctx.deps.modelClient.list().catch(() => [] as ChatModel[]);
+    const models = this.modelsForView(jobId);
+    if (!models) return { modelsLoading: true };
     const builder = await this.builderModel(models);
     const critic = await this.criticModel(jobId, models);
-    const out: Pick<CriticView, 'builder' | 'critic'> = {};
+    const out: Pick<CriticView, 'builder' | 'critic' | 'modelsLoading'> = {};
     if (builder) out.builder = { name: builder.name, vision: visionOf(builder, overrides) };
     if (critic) {
       const fromJob = !!this.ctx.deps.storage.get(criticPickKey(jobId));

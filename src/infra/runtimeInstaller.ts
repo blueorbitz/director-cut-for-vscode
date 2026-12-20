@@ -57,7 +57,26 @@ export async function lockfileHashOf(extensionPath: string): Promise<string> {
  * Hash of the runtime files the installer copies (remotion/src and the top-level scripts), so a runtime whose kit is older
  * than the extension is found even when the package lockfile did not change.
  */
-export async function payloadHashOf(extensionPath: string): Promise<string> {
+/** The installed extension's files do not change while it runs, so each folder is hashed once. */
+const payloadHashes = new Map<string, Promise<string>>();
+
+export function payloadHashOf(extensionPath: string): Promise<string> {
+  const key = path.resolve(extensionPath);
+  let p = payloadHashes.get(key);
+  if (!p) {
+    p = computePayloadHash(key);
+    payloadHashes.set(key, p);
+    p.catch(() => payloadHashes.delete(key));
+  }
+  return p;
+}
+
+/** For tests that change the files of a fake extension: hash it again on the next call. */
+export function forgetPayloadHash(extensionPath: string): void {
+  payloadHashes.delete(path.resolve(extensionPath));
+}
+
+async function computePayloadHash(extensionPath: string): Promise<string> {
   const srcRoot = path.join(extensionPath, 'remotion');
   const h = createHash('sha256');
   const walk = async (dir: string, rel: string): Promise<void> => {

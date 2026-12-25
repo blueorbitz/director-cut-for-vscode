@@ -39,3 +39,25 @@ model is called.
   page by the runtime and moved into the kit's box by `RecordedClip`. A model must not write its own `<video>`.
 - The Stageshow skill's reference pages still describe parts by their React props. In a scene those props are the
   attributes of the `ss-*` tags (or the props passed with `DC.html`).
+
+## Checked on this machine (2026-12-25, Windows, Node 22.23.5, FFmpeg 6.1.1 from a folder on PATH)
+
+| Check | Result |
+|---|---|
+| Unit tests (`npm test`) | 1134 pass |
+| Runtime tests (`cd runtime && npm test`) | 51 pass, 1 skip (a SIGTERM test that Windows cannot run, older than this change) |
+| VS Code integration (`npm run test:int`) | 37 pass |
+| Real runtime install and render (`test/unit/infraReal.test.ts`) | pass: `npm ci`, HyperFrames Chrome, check, still, preview, final cut, a recorded clip with voice |
+| End to end in VS Code (`node test/e2e/run.mjs`, scripted model) | pass: brief to `final.mp4` (4 scenes, one recorded; 976 KB) |
+| Packaged VSIX (`npm run test:vsix`) | pass |
+| Playwright webview suite (`npm run test:webview`) | 91 pass, 7 fail; the same 7 fail on `d83ecc8`, before this change |
+
+Timings: a 3 s preview takes 7 to 9 s; a cold first render about 15 s. A still (`hyperframes snapshot`) takes 1 to 5 s.
+
+## Not done, or for you to check
+
+- Look at the sample stills (`npm run sample-stills`) and judge the look by eye.
+- Build one real scene with a real model: the prompts and skills are rewritten for HTML scenes, but no model has written one yet.
+- The Stageshow reference pages (`skills/stageshow/references`, `teaching`) still describe parts in React terms; the skill's first section says how they map to `ss-*` tags and `DC.html`.
+- Old design docs (`docs/PLAN.md`, `docs/REVIEW.md`, `docs/HANDOVER-scene-quality-spec.md`, `docs/mockups`) are kept as history and still name Remotion.
+- FFmpeg is not installed system wide on this machine; the tests used a copy on `PATH`. Install it (`winget install Gyan.FFmpeg`) before using the extension.

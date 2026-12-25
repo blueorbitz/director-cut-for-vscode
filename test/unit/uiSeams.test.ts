@@ -76,6 +76,7 @@ describe('scene version selection through the router and FakeJobService', () => 
     confirmThirdParty: () => Promise.resolve(false),
     offerSignedIn: () => undefined,
     finalCut: noop,
+    deleteOldScenes: noop,
     compareStoryboards: noop,
     compareVersions: noop,
     openSceneFile: noop,

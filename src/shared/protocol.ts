@@ -154,6 +154,8 @@ export interface JobView {
   aiRequestsPending?: number;
   critic?: CriticView;
   error?: string;
+  /** Scenes still made in the old video format, as "id (title)". They must be rebuilt; the final cut waits for them. */
+  oldScenes?: string[];
 }
 
 export interface ChatEntryView {
@@ -221,7 +223,8 @@ export type ViewToHost =
   | { t: 'allowUrl' }
   | { t: 'denyUrl' }
   | { t: 'refresh' }
-  | { t: 'openStoryboardJson' };
+  | { t: 'openStoryboardJson' }
+  | { t: 'deleteOldScenes' };
 
 export class ProtocolError extends Error {
   constructor(message: string) {
@@ -272,7 +275,7 @@ function parseFeedbackImages(v: unknown): FeedbackImage[] {
 }
 
 const SIMPLE: readonly string[] = [
-  'ready', 'keepAiChange', 'undoAiChange', 'confirm', 'startBuilding', 'buildAll', 'runQueue', 'stopAi', 'pause', 'resume', 'cancel', 'finalCut', 'revealOutput',
+  'ready', 'deleteOldScenes', 'keepAiChange', 'undoAiChange', 'confirm', 'startBuilding', 'buildAll', 'runQueue', 'stopAi', 'pause', 'resume', 'cancel', 'finalCut', 'revealOutput',
   'copyOutput', 'chatStop', 'pickModel', 'pickCriticModel', 'stopCriticLoop', 'signIn', 'allowUrl', 'denyUrl', 'refresh', 'openStoryboardJson'
 ];
 

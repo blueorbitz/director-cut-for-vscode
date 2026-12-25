@@ -83,6 +83,17 @@ export function Banners({ job, post }: { job: JobView; post: Post }) {
           ) : null}
         </div>
       ) : null}
+      {job.oldScenes?.length ? (
+        <div className="banner banner-warn" role="alert" data-testid="old-scenes">
+          <Icon name="history" />
+          <div className="banner-text">
+            <strong>This job has scenes from the old video format.</strong> They must be rebuilt before the final cut: {job.oldScenes.join(', ')}.
+          </div>
+          <Btn variant="secondary" icon="trash" disabled={job.run.live} title={job.run.live ? 'Wait for the running work to finish' : undefined} onClick={() => post({ t: 'deleteOldScenes' })}>
+            Delete old scenes
+          </Btn>
+        </div>
+      ) : null}
       {job.status === 'cancelled' ? (
         <div className="banner banner-warn">
           <Icon name="circle-slash" />

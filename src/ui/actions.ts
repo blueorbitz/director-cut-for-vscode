@@ -304,6 +304,24 @@ export class Actions implements PanelActions {
     this.notify('info', `Model set to ${pick.name}.`);
   }
 
+  async deleteOldScenes(jobId: string): Promise<void> {
+    const view = await this.d.api.getJobView(jobId, { toWebviewUri: (p) => p });
+    const old = view.oldScenes ?? [];
+    if (old.length === 0) return;
+    const yes = 'Delete old scenes';
+    const pick = await vscode.window.showWarningMessage(
+      `Delete the old scene files of ${old.length === 1 ? '1 scene' : `${old.length} scenes`}?`,
+      {
+        modal: true,
+        detail: `${old.join(', ')}.\n\nThese scenes were made with the old video format (Remotion) and cannot be rendered any more. Their scene code, stills and previews are deleted, and they are marked for a rebuild. The storyboard, narration, voice, recordings and chat are kept. This cannot be undone.`
+      },
+      yes
+    );
+    if (pick !== yes) return;
+    const done = await this.d.api.deleteOldScenes(jobId);
+    this.notify('info', `Deleted the old files of ${done.length === 1 ? '1 scene' : `${done.length} scenes`}. Rebuild them on the Scenes step.`);
+  }
+
   async openStoryboardJson(jobId: string): Promise<void> {
     const file = uri(path.join(this.d.api.jobDir(jobId), 'storyboard.json'));
     await vscode.commands.executeCommand('vscode.openWith', file, 'default');

@@ -57,9 +57,9 @@ Each spike lives in `spikes/hyperframes/` (not shipped) with a `RESULT.md` that 
 
 ## M6. Old jobs
 
-- [ ] **T6.1** Detect old scenes (`Scene.tsx` without `index.html`) in `src/app/jobService.ts`; expose it in the job view. [R6.1]
-- [ ] **T6.2** Action `deleteOldScenes`: delete the old build files listed in design 7, keep the storyboard, narration, voice, clips, events and chat, set the scenes to `planned`, record the migration so the banner stops. Dialog states the deletion cannot be undone. Tests on a temp job folder. [R6.2, R6.3]
-- [ ] **T6.3** Webview banner and button, plus the job view text. UI test through the existing webview test harness. [R6.2]
+- [x] **T6.1** Detect old scenes (`Scene.tsx` without `index.html`) in `src/app/jobService.ts`; expose it in the job view. [R6.1]
+- [x] **T6.2** Action `deleteOldScenes`: delete the old build files listed in design 7, keep the storyboard, narration, voice, clips, events and chat, set the scenes to `failed` with a rebuild message (the store has no `planned` status; a failed scene is rebuilt by Build all), and the banner stops because no old file is left. Dialog states the deletion cannot be undone. Tests on a temp job folder. [R6.2, R6.3]
+- [x] **T6.3** Webview banner and button, plus the job view text. UI test through the existing webview test harness. [R6.2]
 
 ## M7. Model guidance
 

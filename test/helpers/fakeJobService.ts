@@ -284,6 +284,10 @@ export class FakeJobService implements JobServiceApi {
     this.rec('stopCriticLoop', id);
     return Promise.resolve();
   }
+  deleteOldScenes(id: string): Promise<string[]> {
+    this.rec('deleteOldScenes', id);
+    return Promise.resolve([]);
+  }
   setCriticModel(id: string, model: { id: string; vendor: string } | undefined): Promise<void> {
     this.rec('setCriticModel', id, model);
     return Promise.resolve();

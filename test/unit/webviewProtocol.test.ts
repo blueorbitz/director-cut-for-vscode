@@ -16,7 +16,7 @@ const ALL: Record<ViewToHost['t'], true> = {
   feedback: true, rebuild: true, editNarration: true, selectVersion: true, compareVersions: true, openSceneFile: true, openPreviewLarge: true,
   pause: true, resume: true, cancel: true, finalCut: true, openOutput: true, revealOutput: true, copyOutput: true,
   chatSend: true, chatStop: true, pickModel: true, signIn: true, allowUrl: true, denyUrl: true, refresh: true,
-  openStoryboardJson: true, reviewScene: true, cancelReview: true, reviewApplied: true, openCriticLog: true, copyCriticPrompt: true, pickCriticModel: true, stopCriticLoop: true
+  openStoryboardJson: true, reviewScene: true, cancelReview: true, reviewApplied: true, openCriticLog: true, copyCriticPrompt: true, pickCriticModel: true, stopCriticLoop: true, deleteOldScenes: true
 };
 
 const seen = new Set<string>();
@@ -58,6 +58,15 @@ describe('host handshake', () => {
   it('posts ready once on mount', async () => {
     const m = await open(FIXTURES['storyboard-review'].job);
     expect(checked(m)).toEqual([{ t: 'ready' }]);
+  });
+});
+
+describe('old scenes', () => {
+  it('Delete old scenes posts deleteOldScenes and nothing else', async () => {
+    const m = await open({ ...FIXTURES['scene-ready'].job, oldScenes: ['s1 (Intro)'] });
+    m.api.clear();
+    await m.click('Delete old scenes');
+    expect(checked(m)).toEqual([{ t: 'deleteOldScenes' }]);
   });
 });
 

@@ -15,6 +15,8 @@ export interface PanelActions {
   /** After a sign-in browser opened: shows 'I am signed in, save session'. */
   offerSignedIn(jobId: string): void;
   finalCut(jobId: string): Promise<void>;
+  /** Asks, then deletes the scene files of the old video format so the scenes can be rebuilt. */
+  deleteOldScenes(jobId: string): Promise<void>;
   compareStoryboards(jobId: string, a: number, b: number): Promise<void>;
   compareVersions(jobId: string, sceneId: string, a: number, b: number): Promise<void>;
   openSceneFile(jobId: string, sceneId: string): Promise<void>;
@@ -238,5 +240,7 @@ async function dispatch(ctx: RouterContext, msg: ViewToHost): Promise<void> {
       return;
     case 'openStoryboardJson':
       return actions.openStoryboardJson(jobId);
+    case 'deleteOldScenes':
+      return actions.deleteOldScenes(jobId);
   }
 }

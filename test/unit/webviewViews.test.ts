@@ -74,6 +74,16 @@ describe('shell (T4.1-T4.3)', () => {
     expect(html).toContain('The model quota is used up.');
   });
 
+  it('shows the old-scenes banner with Delete old scenes, disabled while work runs (R6.2)', () => {
+    const html = render(makeJob({ status: 'scenes_review', oldScenes: ['s1 (Intro)', 's3 (Outro)'] }));
+    expect(html).toContain('This job has scenes from the old video format.');
+    expect(html).toContain('s1 (Intro), s3 (Outro)');
+    expect(btn(html, 'Delete old scenes').disabled).toBe(false);
+    const live = render(makeJob({ status: 'building', oldScenes: ['s1 (Intro)'], run: { live: true, paused: false, interrupted: false } }));
+    expect(btn(live, 'Delete old scenes').disabled).toBe(true);
+    expect(has(render(makeJob({ status: 'scenes_review' })), 'Delete old scenes')).toBe(false);
+  });
+
   it('shows Start building only when status is building and nothing is running', () => {
     const idle = render(makeJob({ status: 'building', canStartBuilding: true }));
     expect(btn(idle, 'Start building').disabled).toBe(false);

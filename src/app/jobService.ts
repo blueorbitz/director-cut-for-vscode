@@ -22,6 +22,9 @@ import { clearPendingUrl, readPendingUrl, runAiRequest, runUnderstanding, setPen
 import { copyOutputs, findClip } from './finalCut';
 import { PREVIEW_MARKER } from './sceneBuild';
 import { buildJobView, readAiChange } from './jobView';
+
+/** Build files of a scene made in the old (Remotion) video format. Voice, narration, clips and events are kept. */
+export const OLD_SCENE_FILES = ['Scene.tsx', 'props.json', 'scene.bundle.mjs', 'still.png', 'preview.mp4', 'render.mp4', 'typecheck.json', 'check', 'preview.full'] as const;
 import type { ChatTurnOptions, CreateJobInput, JobEvent, JobServiceApi, JobServiceDeps, JobSummary, SceneTypeIssue, StoryboardSyncResult, UriMapper, Unsubscribe } from './jobServiceApi';
 import { Orchestrator } from './orchestrator';
 
@@ -646,6 +649,47 @@ class JobServiceImpl implements JobService {
 
   async editNarration(id: string, sceneId: string, text: string): Promise<void> {
     await this.queueScene(id, 'narration', sceneId, text);
+  }
+
+  /**
+   * Deletes the scene build files of the old video format (a Scene.tsx and no scene.html) in every version of every
+   * scene, and marks those scenes failed so they are rebuilt. Keeps the storyboard, the narration, the voice, recorded
+   * clips, their events and the chat. Returns the ids of the scenes it changed. Cannot be undone.
+   */
+  async deleteOldScenes(id: string): Promise<string[]> {
+    const state = await this.store.get(id);
+    if (this.orch.runView(id).live) throw new JobUserError('Wait for the running work to finish, or pause it, then delete the old scenes.');
+    const sb = state.storyboardVersion > 0 ? await this.store.getStoryboard(id) : undefined;
+    const changed: string[] = [];
+    for (const sc of sb?.scenes ?? []) {
+      const root = this.store.sceneRoot(id, sc.id);
+      const folders = (await fsp.readdir(root, { withFileTypes: true }).catch(() => [])).filter((e) => e.isDirectory() && (/^v\d+$/.test(e.name) || e.name === FAILED_DIR));
+      let hit = false;
+      for (const f of folders) {
+        const dir = path.join(root, f.name);
+        if (!(await pathExists(path.join(dir, 'Scene.tsx'))) || (await pathExists(path.join(dir, 'scene.html')))) continue;
+        hit = true;
+        for (const name of OLD_SCENE_FILES) await fsp.rm(path.join(dir, name), { recursive: true, force: true });
+        for (const name of await fsp.readdir(dir).catch(() => [] as string[])) {
+          if (/^checks-\d+\.txt$/.test(name)) await fsp.rm(path.join(dir, name), { force: true });
+        }
+      }
+      if (!hit) continue;
+      changed.push(sc.id);
+      await this.store.update(id, (s) => {
+        const st = s.scenes[sc.id];
+        if (!st) return;
+        st.status = 'failed';
+        st.error = 'This scene was made in the old video format. Its files were deleted: rebuild it.';
+        delete st.acceptedVersion;
+      });
+    }
+    if (changed.length > 0) {
+      const now = await this.store.get(id);
+      if (now.status === 'done') await this.store.transition(id, 'scenes_review', 'ui');
+      this.ctx.bus.emit({ jobId: id, kind: 'state' });
+    }
+    return changed;
   }
 
   private async queueScene(id: string, type: 'feedback' | 'rebuild' | 'narration', sceneId: string, text: string, images?: FeedbackImage[]): Promise<void> {

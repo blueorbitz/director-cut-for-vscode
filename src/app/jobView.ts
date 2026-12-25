@@ -20,7 +20,7 @@ import type { AppContext } from './appContext';
 import { readPendingUrl } from './director';
 import type { OrchRunView } from './orchestrator';
 import { AI_CHANGE_FILE, type AiChangeMarker } from '../agent/tools/storyboardTools';
-import { findClip, OUT_FILES } from './finalCut';
+import { findClip, OUT_FILES, oldFormatScenes } from './finalCut';
 import { FEEDBACK_NOTE_FILE, type FeedbackNote } from './sceneBuild';
 
 const STEP_ORDER: readonly StepName[] = ['brief', 'storyboard', 'scenes', 'final'];
@@ -164,6 +164,7 @@ export async function buildJobView(ctx: AppContext, id: string, uris: UriMapper,
   }
 
   const allAccepted = sceneList.length > 0 && sceneList.every((s) => state.scenes[s.id]?.status === 'accepted');
+  const oldScenes = sb ? await oldFormatScenes(store, id, state, sb) : [];
   const owner = store.ownerStatus(state);
   const live = inputs.orch.live || inputs.serviceBusy;
   const pendingUrl = inputs.orch.needsUrlConfirm ?? (state.status === 'awaiting_confirmation' || state.status === 'understanding' ? await readPendingUrl(ctx, id) : undefined);
@@ -208,11 +209,12 @@ export async function buildJobView(ctx: AppContext, id: string, uris: UriMapper,
     output,
     canConfirm: state.status === 'storyboard_review' && !!sb && sceneList.length > 0 && !live && state.requests.length === 0,
     canStartBuilding: state.status === 'building' && !live,
-    canMakeFinalCut: state.status === 'scenes_review' && allAccepted && !live,
+    canMakeFinalCut: state.status === 'scenes_review' && allAccepted && !live && oldScenes.length === 0,
     storyboardLocked: state.status === 'rendering',
     requestsPending: state.requests.length,
     aiRequestsPending: state.requests.filter((r) => r.type === 'ai').length
   };
+  if (oldScenes.length > 0) view.oldScenes = oldScenes;
   if (sb) {
     view.storyboard = {
       version: sb.version,

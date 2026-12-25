@@ -77,7 +77,8 @@ A scene folder holds:
   <script src="vendor/gsap.min.js"></script>
   <script src="vendor/dc-kit.js"></script>
   <script type="module" src="scene.js"></script>
-  <script>DC.mount("#stage");</script>
+  <script>window.__timelines = window.__timelines || {};
+          window.__timelines["scene-s3"] = DC.mount("#stage");</script>
 </div>
 </body>
 </html>
@@ -131,22 +132,21 @@ const state = { f: 0 };
 const tl = gsap.timeline({ paused: true });
 tl.to(state, { f: total - 1, duration: total / fps, ease: "none",
                onUpdate: () => flushSync(() => root.render(tree(Math.round(state.f)))) }, 0);
-window.__timelines = window.__timelines || {};
-window.__timelines[compositionId] = tl;
 flushSync(() => root.render(tree(0)));
+return tl; // the template registers it: window.__timelines[id] = DC.mount(...)
 ```
 
-Only the frame number drives drawing. No clock, no `requestAnimationFrame`, no `Math.random`. If the HyperFrames linter flags the update callback (`gsap_callback_dom_measurement`), the spike in task 0.2 decides between suppressing that finding for `dc-kit.js` and using a HyperFrames frame adapter instead. The `tl` shape does not change either way.
+Only the frame number drives drawing. No clock, no `requestAnimationFrame`, no `Math.random`. Spike 0.1 and 0.2 passed with this shape: the registration sits in the inline template script, because the linter cannot see it inside the bundle.
 
 ### 4.2 Media in the tree
 
 HyperFrames needs real `<video>` and `<audio>` elements carrying `data-start`, `data-duration` and `data-track-index`; it extracts frames and mixes audio itself.
 
 - Voice-over: the template places `<audio>` outside the React tree (section 3).
-- Recorded clip: `RecordedClip` renders a `<video class="clip" muted playsinline data-start="0" data-duration=... data-track-index="0" src="clip.mp4">` inside the tree, because the camera, zoom and mask wrap it. React keeps this element in place between frames, so it is not remounted. The runtime converts the Playwright `clip.webm` to MP4 with FFmpeg when it stages the scene, because HyperFrames extracts frames with FFmpeg and an H.264 file is the safe input.
+- Recorded clip: `RecordedClip` renders a `<video class="clip" muted playsinline data-start="0" data-duration=... data-track-index="0" src="clip.mp4">` inside the tree, because the camera, zoom and mask wrap it. React keeps this element in place between frames, so it is not remounted. The Playwright `clip.webm` is used as it is (spike 0.3 showed webm and mp4 both render the right frames).
 - `Img` renders `<img>`.
 
-Spike 0.3 checks that a `<video>` inside a transformed, masked parent renders the right frames.
+Spike 0.3 showed that a `<video>` inside a transformed, clipped parent renders the right frames.
 
 ## 5. Runtime scripts
 
@@ -159,7 +159,7 @@ Replaces `bundle-scene.mjs`. Steps, each reporting `{ok:false, stage, errors:[{f
 1. `stage: "input"`. The folder holds `index.html` and `props.json`.
 2. The syntax of `scene.js` is checked by the extension in `sceneScan.ts` before this script runs, so the script has no `syntax` stage and the runtime needs no parser.
 3. `stage: "lint"`. `lintProject(stagedDir)`. Each finding becomes `{file, line, column, message: "<code>: <message> Fix: <fixHint>"}`. An `error` finding fails the stage. A `warning` is returned in `warnings` and does not fail it.
-4. `stage: "still"`. `hyperframes snapshot <stagedDir> --at <t> --elements <file> --json`. Output: `still.png` next to the scene and, with `--frames`, one PNG per requested frame plus the boxes the checks need (replaces `Probe`).
+4. `stage: "still"`. `hyperframes snapshot <stagedDir> --at "<t>" --json`. Output: `still.png` next to the scene and, with `--frames`, one PNG per requested frame. For each requested frame the script also opens the staged page in Playwright Chromium, seeks the timeline, and calls `DC.probe()` (the kit's `collectProbe`) to get the text boxes, font sizes, marks, window, cursor and ids. Spike 0.4 showed that `snapshot --elements` alone lacks font size and color.
 
 Success line: `{"ok":true,"still":"...","durationInFrames":123,"warnings":[...]}`. The old `bundle` field is dropped.
 

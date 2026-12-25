@@ -1,6 +1,6 @@
 # Tasks: Replace Remotion with HyperFrames
 
-Work on branch `feat/hyperframes`. One commit per task, message `T<id>: <title>`. Run the unit tests (`npm test`) before each commit; run the runtime tests when the task touches `runtime/`. No task calls a model. Requirement ids (R) and design sections (D) are in brackets.
+Work on branch `feat/migrate-remotion-to-hyperframe` (already created by the user). One commit per task, message `T<id>: <title>`. Run the unit tests (`npm test`) before each commit; run the runtime tests when the task touches `runtime/`. No task calls a model. Requirement ids (R) and design sections (D) are in brackets.
 
 Checkpoint for the user: real renders need FFmpeg on PATH. It is not installed on this machine. Tasks marked **[needs FFmpeg]** pass their tests only after `winget install Gyan.FFmpeg`. Work on the other tasks first and stop at the first **[needs FFmpeg]** task if FFmpeg is still missing.
 
@@ -8,12 +8,12 @@ Checkpoint for the user: real renders need FFmpeg on PATH. It is not installed o
 
 Each spike lives in `spikes/hyperframes/` (not shipped) with a `RESULT.md` that states pass or fail and the decision taken. The folder is deleted in T9.4.
 
-- [ ] **T0.1** Create `feat/hyperframes`. Add `spikes/hyperframes/` with `hyperframes`, `@hyperframes/producer`, `@hyperframes/lint` and `gsap` installed and locked. Record the exact versions in `RESULT.md`. Check Node 22.19 or newer. [R5.1, D11 0.5]
-- [ ] **T0.2** Spike 0.1 and 0.2: a page with React, a GSAP proxy tween and `flushSync` redraw on `onUpdate`. Run `lintProject` on it. Record the findings and decide: keep the proxy tween or use a frame adapter. [needs FFmpeg for the render part] [R1.3, R4.6, D4.1]
-- [ ] **T0.3** Spike 0.3: a `<video>` inside a transformed and masked React parent. Compare the frame at 2.0 s with the source. Decide: MP4 conversion from webm, or frame pre-extraction. [needs FFmpeg] [R4, D4.2]
-- [ ] **T0.4** Spike 0.4: run `hyperframes snapshot --elements --json` on a sample card scene. Check that the boxes cover what `Probe` reports (`src/core/ports.ts` `ProbeData`). Decide: boxes, or the PNG stats route. [R3.5, D5.1]
-- [ ] **T0.5** Spike 0.6: render with the network blocked and `HYPERFRAMES_NO_TELEMETRY=1`. Note what the first run downloads. Time a 5-second render to record preview cost. [needs FFmpeg] [R7.5, D2, D12]
-- [ ] **T0.6** Write `spikes/hyperframes/RESULT.md` summary. Update `design.md` section 4 and 5 with any decision that differs from the draft. [D11]
+- [x] **T0.1** Create `feat/hyperframes`. Add `spikes/hyperframes/` with `hyperframes`, `@hyperframes/producer`, `@hyperframes/lint` and `gsap` installed and locked. Record the exact versions in `RESULT.md`. Check Node 22.19 or newer. [R5.1, D11 0.5]
+- [x] **T0.2** Spike 0.1 and 0.2: a page with React, a GSAP proxy tween and `flushSync` redraw on `onUpdate`. Run `lintProject` on it. Record the findings and decide: keep the proxy tween or use a frame adapter. [needs FFmpeg for the render part] [R1.3, R4.6, D4.1]
+- [x] **T0.3** Spike 0.3: a `<video>` inside a transformed and masked React parent. Compare the frame at 2.0 s with the source. Decide: MP4 conversion from webm, or frame pre-extraction. [needs FFmpeg] [R4, D4.2]
+- [x] **T0.4** Spike 0.4: run `hyperframes snapshot --elements --json` on a sample card scene. Check that the boxes cover what `Probe` reports (`src/core/ports.ts` `ProbeData`). Decide: boxes, or the PNG stats route. [R3.5, D5.1]
+- [x] **T0.5** Spike 0.6: render with the network blocked and `HYPERFRAMES_NO_TELEMETRY=1`. Note what the first run downloads. Time a 5-second render to record preview cost. [needs FFmpeg] [R7.5, D2, D12]
+- [x] **T0.6** Write `spikes/hyperframes/RESULT.md` summary. Update `design.md` section 4 and 5 with any decision that differs from the draft. [D11]
 
 ## M1. Browser bundle and frame module
 

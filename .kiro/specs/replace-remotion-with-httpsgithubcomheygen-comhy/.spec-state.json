@@ -1,0 +1,52 @@
+{
+    "decisions": [
+        {
+            "id": "ffmpeg-source",
+            "title": "FFmpeg is not bundled by HyperFrames and is not installed here. How should setup get it?",
+            "options": [
+                "Detect only, with a path setting and install hint",
+                "Download a static FFmpeg into the runtime on first use",
+                "Use ffmpeg-static from npm"
+            ],
+            "recommended": "Use ffmpeg-static from npm",
+            "answer": "Detect only, with a path setting and install hint"
+        },
+        {
+            "id": "legacy-jobs",
+            "title": "What happens to jobs with old Remotion scenes?",
+            "options": [
+                "Keep viewable, rebuild each scene with the builder (legacy folder)",
+                "Delete old scenes and force a rebuild",
+                "Keep a Remotion fallback renderer"
+            ],
+            "recommended": "Keep viewable, rebuild each scene with the builder (legacy folder)",
+            "answer": "Delete old scenes and force a rebuild"
+        },
+        {
+            "id": "fidelity-bar",
+            "title": "How close must the new render match the Remotion look?",
+            "options": [
+                "Layout match within a pixel-diff tolerance on sample scenes",
+                "Looks good by eye, no pixel check",
+                "Pixel-identical"
+            ],
+            "recommended": "Layout match within a pixel-diff tolerance on sample scenes",
+            "answer": "Looks good by eye, no pixel check"
+        },
+        {
+            "id": "kit-implementation",
+            "title": "Stageshow is about 400 KB of React with frame hooks. How does it run inside HyperFrames?",
+            "options": [
+                "Keep the React kit and Stageshow as an internal bundle mounted by a HyperFrames frame adapter. Models write HTML and call it through a small JS API",
+                "Port the kit and Stageshow fully to HTML, CSS and vanilla JS",
+                "Port the kit only, and rebuild just the main Stageshow parts (window, browser, phone, terminal, notification) as HTML"
+            ],
+            "recommended": "Keep the React kit and Stageshow as an internal bundle mounted by a HyperFrames frame adapter. Models write HTML and call it through a small JS API",
+            "answer": "Keep the React kit and Stageshow as an internal bundle mounted by a HyperFrames frame adapter. Models write HTML and call it through a small JS API"
+        }
+    ],
+    "blocking": "Waiting for the user to review tasks.md",
+    "context": {
+        "template": ".kiro/specs/i-want-to-improve-the"
+    }
+}

@@ -27,11 +27,22 @@ code --install-extension C:\path\to\director-cut-0.0.1.vsix --force
 
 Or in VS Code: Extensions view, `...` menu, Install from VSIX, pick the file. Restart VS Code afterwards.
 
+Before the first run, install these yourself:
+
+- **Node.js 22.19 or newer** (`winget install OpenJS.NodeJS.LTS`, or [nodejs.org](https://nodejs.org)).
+- **FFmpeg and FFprobe**: `winget install Gyan.FFmpeg` on Windows, `brew install ffmpeg` on macOS, `sudo apt install ffmpeg` on Linux. If they are not on `PATH`, set `directorsCut.ffmpegPath` and `directorsCut.ffprobePath`.
+
 First run, in your project:
 
-1. `Ctrl+Shift+P`, then `Director's Cut: Check Setup`.
-2. Click Install on the runtime item. It downloads about 400 MB into `.director-cut/runtime` inside the project. Nothing is installed globally.
+1. `Ctrl+Shift+P`, then `Director's Cut: Check Setup`. It lists Node, FFmpeg, the video runtime, the recording browser, the voice and the model, each with ok or the fix.
+2. Click Install on the runtime item. It installs the [HyperFrames](https://github.com/heygen-com/hyperframes) runtime into `.director-cut/runtime` inside the project and downloads the Chrome it renders with. Nothing is installed globally except that Chrome, which HyperFrames keeps in `~/.cache/hyperframes`.
 3. `Director's Cut: New Video`, then pick Full form.
+
+Scenes are plain HTML (`scene.html`, and `scene.js` when needed) that HyperFrames renders frame by frame. See `runtime/README.md` for the scene format and `docs/HYPERFRAMES-NOTES.md` for what is different from before.
+
+### Moving from the Remotion version
+
+Earlier builds rendered with Remotion. After the update, Check Setup asks to Install again: the old runtime is replaced. Jobs made before the update open as they were; a banner offers **Delete old scenes**, which removes the old scene code, stills and previews (it cannot be undone) and marks those scenes for a rebuild. The storyboard, narration, voice, recordings and chat are kept. The final cut waits until every old scene is rebuilt.
 
 ## Uninstall
 
@@ -90,7 +101,16 @@ These parts were checked with unit tests, fake models, local renders and the web
 ```
 npm install
 npm run check      # types, lint, unit tests
-npm run build
+npm run build      # the extension, the webview and the scene bundle (runtime/dist)
+```
+
+Runtime tests (real HyperFrames renders, no model calls; FFmpeg on `PATH` or `DC_FFMPEG_DIR` set):
+
+```
+cd runtime
+npm ci
+npm test
+npm run sample-stills   # one still of each scene kind in runtime/test/out/stills
 ```
 
 Press F5 in VS Code to start an Extension Development Host.

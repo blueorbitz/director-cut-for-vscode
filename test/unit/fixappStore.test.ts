@@ -93,7 +93,7 @@ describe('B-9 / B-11 scene commit', () => {
     await t.store.saveStoryboard(job.id, makeScenes(3), 'crew');
     await t.store.setSceneStatus(job.id, 's1', 'building', 'orchestrator');
     const { tmpDir } = await t.store.beginSceneBuild(job.id, 's1');
-    await fsp.writeFile(path.join(tmpDir, 'Scene.tsx'), 'x', 'utf8');
+    await fsp.writeFile(path.join(tmpDir, 'scene.html'), 'x', 'utf8');
     return { ...t, id: job.id, tmpDir };
   }
 

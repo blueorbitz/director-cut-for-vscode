@@ -1,4 +1,4 @@
-// A small PNG reader for tests: 8-bit RGB or RGBA, no interlacing (what Remotion's renderStill writes).
+// A small PNG reader for tests: 8-bit RGB or RGBA, no interlacing (what the HyperFrames snapshot writes).
 import fs from "node:fs";
 import zlib from "node:zlib";
 

@@ -116,7 +116,7 @@ const scenesBuilding = withScenes(
     status: 'building',
     step: 'scenes',
     steps: { brief: 'reached', storyboard: 'reached', scenes: 'current', final: 'locked' },
-    run: { live: true, paused: false, interrupted: false, sceneId: 's3', label: 'Scene 3: writing Scene.tsx', progress: 0.42 },
+    run: { live: true, paused: false, interrupted: false, sceneId: 's3', label: 'Scene 3: writing the scene', progress: 0.42 },
     canConfirm: false
   }),
   buildingScenes
@@ -148,7 +148,7 @@ const sceneReady = withScenes(
 
 const failedScenes: SceneView[] = readyScenes.map((s) =>
   s.id === 's3'
-    ? { ...scene(3), status: 'failed', version: 1, versions: [1], error: "Scene.tsx(14,9): error TS2322: Type 'string' is not assignable to type 'number'.", stillUri: '/media/still.svg' }
+    ? { ...scene(3), status: 'failed', version: 1, versions: [1], error: "scene.html:14 invalid_inline_script_syntax: Inline script has invalid syntax.", stillUri: '/media/still.svg' }
     : s
 );
 const sceneFailed = withScenes(

@@ -201,7 +201,7 @@ describe('interactions in Chromium', () => {
       await page.getByLabel('Narration (edit').fill('A calmer line.');
       await page.getByRole('button', { name: 'Redo voice' }).click();
       await page.getByRole('button', { name: 'Rebuild' }).click();
-      await page.getByRole('button', { name: 'Open Scene.tsx' }).click();
+      await page.getByRole('button', { name: 'Open scene.html' }).click();
       await page.getByLabel('Version', { exact: true }).selectOption('1');
       await page.getByRole('button', { name: 'Compare versions' }).click();
       assert.deepEqual(await p.posted(), [

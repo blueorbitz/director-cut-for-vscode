@@ -299,7 +299,7 @@ describe('scenes view (T7.13)', () => {
     expect(h).toContain('>v1<');
     expect(btn(h, 'Accept').disabled).toBe(false);
     expect(has(h, 'Rebuild')).toBe(true);
-    expect(has(h, 'Open Scene.tsx')).toBe(true);
+    expect(has(h, 'Open scene.html')).toBe(true);
     expect(has(h, 'Send feedback')).toBe(true);
     expect(btn(h, 'Send feedback').disabled).toBe(true);
     expect(btn(h, 'Redo voice').disabled).toBe(true);
@@ -315,7 +315,7 @@ describe('scenes view (T7.13)', () => {
   it('shows a failed scene error with Rebuild', () => {
     const h = renderFixture('scene-failed');
     expect(h).toContain('This scene failed.');
-    expect(h).toContain('TS2322');
+    expect(h).toContain('invalid_inline_script_syntax');
     expect(h).toContain('role="alert"');
     expect(has(h, 'Rebuild')).toBe(true);
   });

@@ -29,3 +29,4 @@ eslint.config.mjs
 vitest.config.mts
 esbuild.mjs
 package-lock.json
+runtime/tmp/**

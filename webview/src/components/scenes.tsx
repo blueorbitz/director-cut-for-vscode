@@ -263,7 +263,7 @@ function SceneDetail({ scene, index, job, post }: { scene: SceneView; index: num
           Rebuild
         </Btn>
         <Btn variant="secondary" icon="go-to-file" onClick={() => post({ t: 'openSceneFile', sceneId: scene.id })}>
-          Open Scene.tsx
+          Open scene.html
         </Btn>
       </div>
 

@@ -124,7 +124,7 @@ describe('ContextBuilder', () => {
       rolePrompt: 'ROLE PROMPT',
       task: 'DO THE TASK',
       snapshot: 'SNAPSHOT',
-      sceneFiles: [{ path: 'scene/Scene.tsx', text: 'const a = 1;' }],
+      sceneFiles: [{ path: 'scene/scene.html', text: 'const a = 1;' }],
       chat: ['u: hi', 'a: hello'],
       extraFiles: [{ path: 'src/big.ts', text: big }]
     });
@@ -135,7 +135,7 @@ describe('ContextBuilder', () => {
     expect(out.text).not.toContain(big);
     expect(out.trimmed.some((t) => t.includes('src/big.ts'))).toBe(true);
     expect(out.tokens).toBeLessThanOrEqual(600);
-    expect(out.files).toContain('scene/Scene.tsx');
+    expect(out.files).toContain('scene/scene.html');
   });
 
   it('never trims the prompt or task even when they alone are too big', async () => {

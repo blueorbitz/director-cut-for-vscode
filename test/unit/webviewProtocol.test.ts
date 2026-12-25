@@ -507,7 +507,7 @@ describe('scene messages', () => {
     await m.type('Feedback for this scene', '  Slow the cursor down ');
     await m.click('Send feedback');
     await m.click('Rebuild');
-    await m.click('Open Scene.tsx');
+    await m.click('Open scene.html');
     await m.click('Full screen preview');
     await m.type('Narration (edit', 'A new line of narration.');
     await m.click('Redo voice');

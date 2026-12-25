@@ -12,9 +12,9 @@ async function run() {
   assert.ok(ext.isActive, 'the extension did not activate');
   const cmds = await vscode.commands.getCommands(true);
   for (const c of ['directorsCut.newVideo', 'directorsCut.checkSetup', 'directorsCut.showLog']) assert.ok(cmds.includes(c), `${c} is not registered`);
-  // The packaged webview bundle and the Remotion kit sources are in the install.
+  // The packaged webview bundle, the scene bundle and the kit sources are in the install.
   const fs = require('node:fs');
-  for (const f of ['dist/webview/index.js', 'dist/webview/index.css', 'runtime/src/kit/index.ts', 'skills/scene-builder/SKILL.md', 'director-cut.schema.json']) {
+  for (const f of ['dist/webview/index.js', 'dist/webview/index.css', 'runtime/src/kit/index.ts', 'runtime/dist/dc-kit.js', 'runtime/check-scene.mjs', 'skills/scene-builder/SKILL.md', 'director-cut.schema.json']) {
     assert.ok(fs.existsSync(path.join(ext.extensionPath, f)), `${f} is missing from the install`);
   }
   console.log(`  PASS installed extension ${ext.packageJSON.version} activated from ${ext.extensionPath}`);

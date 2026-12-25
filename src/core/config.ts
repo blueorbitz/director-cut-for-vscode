@@ -67,7 +67,7 @@ export const CONFIG_SPEC: Spec = {
     runtime: {
       type: 'object',
       props: {
-        folder: s('', 'Where Remotion, Chromium and Piper are installed. Default: <folder>/runtime.'),
+        folder: s('', 'Where the HyperFrames runtime, the browsers and Piper are installed. Default: <folder>/runtime.'),
         downloadFfmpeg: { type: 'boolean', default: false }
       }
     },

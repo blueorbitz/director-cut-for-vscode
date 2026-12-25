@@ -1,4 +1,4 @@
-// The scene builder must write Scene.tsx. It used to read 40+ files and stop without writing.
+// The scene builder must write the scene. It used to read 40+ files and stop without writing.
 import { describe, expect, it } from 'vitest';
 import { ContextBuilder } from '../../src/agent/contextBuilder';
 import { AgentRunner } from '../../src/agent/runner';

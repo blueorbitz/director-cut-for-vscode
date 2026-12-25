@@ -175,28 +175,28 @@ describe('scene versions and status', () => {
     const { store, id } = await jobWithScenes();
     const b1 = await store.beginSceneBuild(id, 's1');
     expect(b1.version).toBe(1);
-    await fsp.writeFile(path.join(b1.tmpDir, 'Scene.tsx'), 'v1');
+    await fsp.writeFile(path.join(b1.tmpDir, 'scene.html'), 'v1');
     expect(await store.commitSceneBuild(id, 's1')).toBe(1);
     const b2 = await store.beginSceneBuild(id, 's1');
     expect(b2.version).toBe(2);
-    await fsp.writeFile(path.join(b2.tmpDir, 'Scene.tsx'), 'v2');
+    await fsp.writeFile(path.join(b2.tmpDir, 'scene.html'), 'v2');
     expect(await store.commitSceneBuild(id, 's1')).toBe(2);
-    expect(await fsp.readFile(path.join(store.sceneDir(id, 's1', 1), 'Scene.tsx'), 'utf8')).toBe('v1');
+    expect(await fsp.readFile(path.join(store.sceneDir(id, 's1', 1), 'scene.html'), 'utf8')).toBe('v1');
     expect((await store.get(id)).scenes.s1?.version).toBe(2);
   });
 
   it('an interrupted build leaves the last good version intact', async () => {
     const { store, id } = await jobWithScenes();
     const b1 = await store.beginSceneBuild(id, 's1');
-    await fsp.writeFile(path.join(b1.tmpDir, 'Scene.tsx'), 'good');
+    await fsp.writeFile(path.join(b1.tmpDir, 'scene.html'), 'good');
     await store.commitSceneBuild(id, 's1');
     const b2 = await store.beginSceneBuild(id, 's1');
-    await fsp.writeFile(path.join(b2.tmpDir, 'Scene.tsx'), 'half writt');
+    await fsp.writeFile(path.join(b2.tmpDir, 'scene.html'), 'half writt');
     // crash here: no commit. A new build starts clean.
     const b3 = await store.beginSceneBuild(id, 's1');
     expect(b3.version).toBe(2);
     expect(await fsp.readdir(b3.tmpDir)).toEqual([]);
-    expect(await fsp.readFile(path.join(store.sceneDir(id, 's1', 1), 'Scene.tsx'), 'utf8')).toBe('good');
+    expect(await fsp.readFile(path.join(store.sceneDir(id, 's1', 1), 'scene.html'), 'utf8')).toBe('good');
     await store.discardSceneBuild(id, 's1');
     await expect(store.commitSceneBuild(id, 's1')).rejects.toThrow(/No build in progress/);
   });

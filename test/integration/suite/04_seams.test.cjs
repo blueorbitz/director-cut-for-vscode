@@ -104,7 +104,7 @@ module.exports = {
     await doc.save();
   },
 
-  async 'selectVersion moves the URIs, compareVersions opens a diff, openSceneFile opens the selected Scene.tsx'() {
+  async 'selectVersion moves the URIs, compareVersions opens a diff, openSceneFile opens the selected scene.html'() {
     const { api } = await withFake();
     fake.addJob({ id: 'seam-ver', title: 'Versions', status: 'scenes_review', step: 'scenes', sceneVersions: { s1: [1, 2] } });
     for (const v of [1, 2]) {
@@ -126,24 +126,24 @@ module.exports = {
       const tab = vscode.window.tabGroups.activeTabGroup.activeTab;
       return tab && tab.input instanceof vscode.TabInputTextDiff ? tab.input : undefined;
     }, 'a diff editor');
-    assert.match(diff.original.fsPath, /[\\/]v1[\\/]Scene\.tsx$/);
-    assert.match(diff.modified.fsPath, /[\\/]v2[\\/]Scene\.tsx$/);
+    assert.match(diff.original.fsPath, /[\\/]v1[\\/]scene\.html$/);
+    assert.match(diff.modified.fsPath, /[\\/]v2[\\/]scene\.html$/);
     await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
 
     assert.ok(await api.viewMessage('seam-ver', { t: 'openSceneFile', sceneId: 's1' }));
     const ed = await waitFor(() => {
       const e = vscode.window.activeTextEditor;
-      return e && /Scene\.tsx$/.test(e.document.uri.fsPath) ? e : undefined;
-    }, 'the Scene.tsx editor');
-    assert.match(ed.document.uri.fsPath, /[\\/]v1[\\/]Scene\.tsx$/, 'opens the selected version, not the latest');
+      return e && /scene\.html$/.test(e.document.uri.fsPath) ? e : undefined;
+    }, 'the scene.html editor');
+    assert.match(ed.document.uri.fsPath, /[\\/]v1[\\/]scene\.html$/, 'opens the selected version, not the latest');
     await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
   },
 
-  async 'scene type errors appear in Problems on Scene.tsx and clear when fixed'() {
+  async 'scene check errors appear in Problems on scene.html and clear when fixed'() {
     await withFake();
-    const file = path.join(jobsRoot(), 'seam-1', 'scenes', 's1', 'failed', 'Scene.tsx');
+    const file = path.join(jobsRoot(), 'seam-1', 'scenes', 's1', 'failed', 'scene.html');
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, 'export const Scene = () => null;\nconst y: number = "x";\n');
+    fs.writeFileSync(file, '<dc-scene-frame>\n<script>const y = ;</script>\n');
     fake.typeIssues.set('seam-1/s1', [{ file, line: 2, column: 7, message: "Type 'string' is not assignable to type 'number'." }]);
     fake.emit({ jobId: 'seam-1', kind: 'typeIssues', sceneId: 's1' });
     const uri = vscode.Uri.file(file);

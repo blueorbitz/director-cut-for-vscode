@@ -3,9 +3,9 @@
 //   node scripts/demo/record-scene-demo.mjs [outDir]      (default docs/shots/record)
 //
 // 1. records a small local page with runtime/capture.mjs (clicks and typing), 1920x1080
-// 2. builds scene A with <AutoCamera> and overlays, scene B the old way with one <Zoom>
+// 2. builds scene A with <dc-auto-camera> and overlays (the record example), scene B with one <dc-zoom>
 // 3. renders both as full size preview MP4s with runtime/preview.mjs
-// Needs the runtime (node_modules) and the Playwright browser, see scripts/spikes/RESULT.md.
+// Needs the runtime (node_modules, dist/), the Playwright browser in runtime/.browsers, and FFmpeg on PATH.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
-const REMOTION = path.join(ROOT, "runtime");
+const RUNTIME = path.join(ROOT, "runtime");
 const OUT = path.resolve(process.argv[2] ?? path.join(ROOT, "docs", "shots", "record"));
 fs.mkdirSync(OUT, { recursive: true });
 
@@ -60,8 +60,8 @@ const captureDir = path.join(work, "capture");
 const runNode = (script, args) =>
   new Promise((resolve) => {
     const env = { ...process.env };
-    if (!env.PLAYWRIGHT_BROWSERS_PATH && fs.existsSync(path.join(REMOTION, ".browsers"))) env.PLAYWRIGHT_BROWSERS_PATH = path.join(REMOTION, ".browsers");
-    const c = spawn(process.execPath, [script, ...args], { cwd: REMOTION, env, stdio: ["ignore", "pipe", "inherit"] });
+    if (!env.PLAYWRIGHT_BROWSERS_PATH && fs.existsSync(path.join(RUNTIME, ".browsers"))) env.PLAYWRIGHT_BROWSERS_PATH = path.join(RUNTIME, ".browsers");
+    const c = spawn(process.execPath, [script, ...args], { cwd: RUNTIME, env, stdio: ["ignore", "pipe", "inherit"] });
     let out = "";
     c.stdout.on("data", (d) => (out += d));
     c.on("close", (code) => resolve({ code, out }));
@@ -87,7 +87,7 @@ fs.writeFileSync(
     ],
   }),
 );
-const cap = await runNode(path.join(REMOTION, "capture.mjs"), [input]);
+const cap = await runNode(path.join(RUNTIME, "capture.mjs"), [input]);
 server.close();
 if (cap.code !== 0) {
   console.error("capture failed:\n" + cap.out.slice(-800));
@@ -108,31 +108,30 @@ const props = {
   durationInFrames: seconds * 30, audio: "", cues: [], clip: "clip.webm", maskRegions: [], events,
 };
 
-const SCENE_A = fs.readFileSync(path.join(ROOT, "skills", "scene-builder", "examples", "record.tsx.txt"), "utf8");
-const SCENE_B = `import React from "react";
-import { SceneFrame, RecordedClip, Zoom, Callout, type SceneProps } from "@dc/kit";
-export default function Scene(props: SceneProps) {
-  return (
-    <SceneFrame scene={props}>
-      <Zoom focus={[960, 540]} scale={1.3} from={2} to={5}>
-        <RecordedClip src={props.clip!} maskRegions={props.maskRegions}>
-          <Callout text="Pick the project" x={400} y={220} from={1.5} to={4} />
-        </RecordedClip>
-      </Zoom>
-    </SceneFrame>
-  );
-}
-`;
-for (const [name, code] of [["autocamera", SCENE_A], ["old-zoom", SCENE_B]]) {
+const EX = path.join(ROOT, "skills", "scene-builder", "examples");
+const SCENE_A = { html: fs.readFileSync(path.join(EX, "record.html.txt"), "utf8"), js: fs.readFileSync(path.join(EX, "record.js.txt"), "utf8") };
+const SCENE_B = {
+  html: `<dc-scene-frame>
+  <dc-zoom focus="[960,540]" scale="1.3" from="2" to="5">
+    <dc-recorded-clip>
+      <dc-callout text="Pick the project" x="400" y="220" from="1.5" to="4"></dc-callout>
+    </dc-recorded-clip>
+  </dc-zoom>
+</dc-scene-frame>
+`,
+  js: "",
+};
+for (const [name, scene] of [["autocamera", SCENE_A], ["zoom", SCENE_B]]) {
   const dir = path.join(work, name);
   fs.mkdirSync(dir);
-  fs.writeFileSync(path.join(dir, "Scene.tsx"), code);
+  fs.writeFileSync(path.join(dir, "scene.html"), scene.html);
+  if (scene.js) fs.writeFileSync(path.join(dir, "scene.js"), scene.js);
   fs.writeFileSync(path.join(dir, "props.json"), JSON.stringify(props));
   fs.copyFileSync(path.join(captureDir, "clip.webm"), path.join(dir, "clip.webm"));
   const out = path.join(OUT, `record-${name}.mp4`);
   const inp = path.join(work, `${name}.json`);
   fs.writeFileSync(inp, JSON.stringify({ sceneDir: dir, output: out }));
-  const r = await runNode(path.join(REMOTION, "preview.mjs"), [inp]);
+  const r = await runNode(path.join(RUNTIME, "preview.mjs"), [inp]);
   console.log(name, r.code === 0 ? `ok ${(fs.statSync(out).size / 1e6).toFixed(1)} MB -> ${out}` : "failed\n" + r.out.slice(-600));
 }
 fs.rmSync(work, { recursive: true, force: true });

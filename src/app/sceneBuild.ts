@@ -1,6 +1,6 @@
 // Builds one scene (design 6, buildScene): capture, voiceover, scene code with a type-check loop,
 // bundle and still, preview, commit. The order is fixed here in code. The model only writes the
-// narration text and Scene.tsx, through the tools in src/agent/tools, which call back into this class.
+// narration text and the scene (scene.html, scene.js), through the tools in src/agent/tools, which call back into this class.
 import { promises as fsp } from 'node:fs';
 import path from 'node:path';
 import { ModelError, type ChatModel } from '../agent/modelClient';

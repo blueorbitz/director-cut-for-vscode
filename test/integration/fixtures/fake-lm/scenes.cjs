@@ -1,4 +1,4 @@
-// TEST ONLY. What the scripted model "writes": storyboards and valid Scene.tsx files for the Remotion kit.
+// TEST ONLY. What the scripted model "writes": storyboards and valid scenes (scene.html markup) for the kit.
 // The variant of a job is a marker "#variant:<name>" in the brief text (the scripted director reads it from get_job).
 
 const FIXTURE_STEPS = [
@@ -26,72 +26,47 @@ const STORYBOARDS = {
     faux('after', 'After the login', 'Everything behind the login is recorded.', 3),
     card('done', 'Done', 'Done.', 3)
   ],
-  typefail: [faux('bad', 'A scene with a type error', 'This scene never type checks.', 3), faux('ok', 'A good scene', 'This one is fine.', 3), card('fin', 'Finish', 'Finish.', 3)]
+  typefail: [faux('bad', 'A scene with a type error', 'This scene never passes its check.', 3), faux('ok', 'A good scene', 'This one is fine.', 3), card('fin', 'Finish', 'Finish.', 3)]
 };
 
-const HEAD = `import React from "react";
-import { AbsoluteFill } from "remotion";
-import { Card, SceneFrame, Callout, FauxCursor, RecordedClip, type SceneProps } from "@dc/kit";
-`;
+const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
 
-/** A valid Scene.tsx for the kit. `tag` is shown on screen so a rebuild with feedback looks different. */
-function sceneTsx(kind, tag = '') {
-  // A literal, never an expression like "" || x (TypeScript flags that as always falsy).
-  const label = (fallback) => (tag ? JSON.stringify(tag) : fallback);
+/** A valid scene for the kit: { sceneHtml }. `tag` is shown on screen so a rebuild with feedback looks different. */
+function sceneHtml(kind, tag = '') {
   if (kind === 'record') {
-    return `${HEAD}
-export default function Scene(props: SceneProps) {
-  return (
-    <SceneFrame scene={props}>
-      <RecordedClip src={props.clip!} maskRegions={props.maskRegions}>
-        <Callout text={${label('props.title')}} x={160} y={120} from={0.3} to={3} />
-      </RecordedClip>
-    </SceneFrame>
-  );
-}
+    return `<dc-scene-frame>
+  <dc-auto-camera>
+    <dc-recorded-clip>
+      <dc-callout text="${tag ? esc(tag) : '$scene.title'}" x="160" y="120" from="0.3" to="3"></dc-callout>
+    </dc-recorded-clip>
+  </dc-auto-camera>
+</dc-scene-frame>
 `;
   }
   if (kind === 'card') {
-    return `${HEAD}
-export default function Scene(props: SceneProps) {
-  return (
-    <SceneFrame scene={props}>
-      <Card title={props.title} subtitle={${label(JSON.stringify("Director's Cut"))}} brand={props.brand} />
-    </SceneFrame>
-  );
-}
+    return `<dc-scene-frame>
+  <dc-card-stage brand="$scene.brand">
+    <dc-title-card title="$scene.title" subtitle="${esc(tag || "Director's Cut")}"></dc-title-card>
+  </dc-card-stage>
+</dc-scene-frame>
 `;
   }
-  return `${HEAD}
-export default function Scene(props: SceneProps) {
-  return (
-    <SceneFrame scene={props}>
-      <AbsoluteFill style={{ background: "#f4f6fa", alignItems: "center", justifyContent: "center" }}>
-        <div style={{ width: 1200, height: 640, background: "#fff", borderRadius: 18, boxShadow: "0 20px 60px rgba(0,0,0,.18)", padding: 48, fontSize: 44, color: "#1b2330" }}>
-          {props.title}
-          <div style={{ fontSize: 28, marginTop: 24, color: "#5b6676" }}>{${label(JSON.stringify('Faux screen'))}}</div>
-        </div>
-        <Callout text="Look here" x={900} y={300} from={0.3} to={2.5} />
-        <FauxCursor path={[{ t: 0, x: 300, y: 300 }, { t: 1, x: 900, y: 420, click: true }]} />
-      </AbsoluteFill>
-    </SceneFrame>
-  );
-}
+  return `<dc-scene-frame>
+  <div style="position: absolute; inset: 0; background: #f4f6fa; display: flex; align-items: center; justify-content: center">
+    <div style="width: 1200px; height: 640px; background: #fff; border-radius: 18px; box-shadow: 0 20px 60px rgba(0,0,0,.18); padding: 48px; font-size: 44px; color: #1b2330">
+      Faux screen
+      <div style="font-size: 28px; margin-top: 24px; color: #5b6676">${esc(tag || 'Faux screen')}</div>
+    </div>
+  </div>
+  <dc-callout text="Look here" x="900" y="300" from="0.3" to="2.5"></dc-callout>
+  <dc-faux-cursor path='[{"t":0,"x":300,"y":300},{"t":1,"x":900,"y":420,"click":true}]'></dc-faux-cursor>
+</dc-scene-frame>
 `;
 }
 
-/** The same scene with a deliberate type error (a number where a string is required). */
-function brokenSceneTsx() {
-  return `${HEAD}
-export default function Scene(props: SceneProps) {
-  const title: string = 42;
-  return (
-    <SceneFrame scene={props}>
-      <Card title={title} subtitle="broken" brand={props.brand} />
-    </SceneFrame>
-  );
-}
-`;
+/** A scene whose script never compiles: the scene check reports it with its line. */
+function brokenScene() {
+  return { sceneHtml: '<dc-scene-frame><x-broken></x-broken></dc-scene-frame>\n', sceneJs: 'const title = ;\n' };
 }
 
-module.exports = { STORYBOARDS, sceneTsx, brokenSceneTsx };
+module.exports = { STORYBOARDS, sceneHtml, brokenScene };

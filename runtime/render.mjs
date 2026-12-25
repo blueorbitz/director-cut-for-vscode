@@ -5,135 +5,134 @@
 //
 // manifest.json:
 //   { "output": "out/final.mp4", "fps": 30, "width": 1920, "height": 1080,
-//     "scenes": [ { "id": "s1", "file": "<abs>/Scene.tsx", "props": {...SceneProps},
-//                   "assets": { "audio": "<abs voice.wav>", "clip": "<abs clip.mp4>" } } ],
+//     "scenes": [ { "id": "s1", "dir": "<abs scene folder>", "props": {...SceneProps},
+//                   "assets": { "audio": "<abs voice.wav>", "clip": "<abs clip.webm>" },
+//                   "cache": "<abs file.mp4>" } ],
 //     "music": { "file": "<abs>", "volume": 0.25, "duckedVolume": 0.08 } }
+//
+// Each scene folder holds scene.html (see lib/stage.mjs). `props` replaces its props.json for this render. Scenes are
+// rendered one by one with HyperFrames (voice and captions are part of each scene) and joined with a stream copy; the
+// music is mixed under the joined audio and lowered under speech (src/ducking.ts). A scene with `cache` reuses that file
+// when it exists and writes it after a render, so a second final cut only renders the scenes that changed.
 //
 // SIGTERM or SIGINT stops the render, removes temp files and exits 130.
 //
 // Prints one JSON object per line:
-//   {"type":"progress","percent":42,"stage":"rendering"}
+//   {"type":"progress","percent":42,"stage":"preparing|rendering|done"}
 //   {"type":"done","output":"..."}   or   {"type":"error","message":"..."}
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { ALIASES } from "./bundle-scene.mjs";
+import { TMP, activeWork, removeActiveWork, stageScene } from "./lib/stage.mjs";
+import { children, ffmpeg, renderStaged } from "./lib/render-scene.mjs";
+import { musicVolumeAt, narrationWindows } from "./src/ducking.ts";
 
-const HERE = path.dirname(fileURLToPath(import.meta.url));
-const NODE_MODULES = path.join(HERE, "node_modules");
-const slash = (p) => p.split(path.sep).join("/");
 const say = (o) => process.stdout.write(JSON.stringify(o) + "\n");
 const exit = (code) => process.stdout.write("", () => process.exit(code));
-/** Temp dirs of renders in flight, so an abort can remove them even mid-bundle. */
-const activeWork = new Set();
 
-/** Copy a file into the public dir under a unique name and return its "__static/..." reference. */
-function stage(publicDir, file, name) {
-  const ext = path.extname(file);
-  const target = `${name}${ext}`;
-  fs.copyFileSync(file, path.join(publicDir, target));
-  return `__static/${target}`;
+export class SceneRenderError extends Error {}
+
+/**
+ * The ffmpeg `volume` expression of the music: base volume, ducked under each narration window with a linear ramp of
+ * `ramp` seconds either side. Same curve as musicVolumeAt in src/ducking.ts.
+ */
+export function musicVolumeExpression(windows, base = 0.25, ducked = 0.08, ramp = 0.3) {
+  if (!windows.length) return String(base);
+  const dist = windows.map(([a, b]) => `max(max(0,${a.toFixed(3)}-t),t-${b.toFixed(3)})`);
+  let d = dist[0];
+  for (let i = 1; i < dist.length; i++) d = `min(${d},${dist[i]})`;
+  return `${ducked}+(${base}-${ducked})*min(1,(${d})/${ramp})`;
 }
 
-export function buildEntry(manifest, publicDir) {
-  const scenes = manifest.scenes.map((s, i) => {
-    const props = { ...s.props };
-    if (s.assets?.audio) props.audio = stage(publicDir, s.assets.audio, `${i}-voice`);
-    if (s.assets?.clip) props.clip = stage(publicDir, s.assets.clip, `${i}-clip`);
-    return { id: s.id, file: s.file, props };
-  });
-  let music;
-  if (manifest.music?.file) {
-    music = {
-      src: stage(publicDir, manifest.music.file, "music"),
-      volume: manifest.music.volume,
-      duckedVolume: manifest.music.duckedVolume,
-    };
-  }
-  const total = scenes.reduce((n, s) => n + s.props.durationInFrames, 0);
-  const imports = scenes.map((s, i) => `import S${i} from ${JSON.stringify(slash(s.file))};`).join("\n");
-  const source = `import React from "react";
-import { Composition, registerRoot } from "remotion";
-import { Final } from ${JSON.stringify(slash(path.join(HERE, "src", "Final.tsx")))};
-${imports}
-const components = [${scenes.map((_, i) => `S${i}`).join(", ")}];
-const data = ${JSON.stringify({ scenes: scenes.map(({ id, props }) => ({ id, props })), music })};
-const View = () => React.createElement(Final, { scenes: data.scenes, components, music: data.music });
-const Root = () => React.createElement(Composition, {
-  id: "final", component: View, durationInFrames: ${total}, fps: ${manifest.fps},
-  width: ${manifest.width}, height: ${manifest.height},
-});
-registerRoot(Root);
-`;
-  return { source, total };
-}
-
-export async function render(manifest, { cancelSignal } = {}) {
-  const { bundle } = await import("@remotion/bundler");
-  const { renderMedia, selectComposition } = await import("@remotion/renderer");
-  const work = fs.mkdtempSync(path.join(os.tmpdir(), "dc-final-"));
-  const publicDir = path.join(work, "public");
-  fs.mkdirSync(publicDir);
-  activeWork.add(work);
+async function renderOne(scene, index, count, signal) {
+  if (scene.cache && fs.existsSync(scene.cache)) return { file: scene.cache, cached: true };
+  if (!scene.dir) throw new SceneRenderError(`Scene ${scene.id}: no scene folder in the manifest.`);
+  let staged;
   try {
-    if (!manifest.scenes?.length) throw new Error("no scenes to render");
-    const { source } = buildEntry(manifest, publicDir);
-    const entry = path.join(work, "index.tsx");
-    fs.writeFileSync(entry, source);
-    say({ type: "progress", percent: 0, stage: "bundling" });
-    const serveUrl = await bundle({
-      entryPoint: entry,
-      publicDir,
-      webpackOverride: (config) => ({
-        ...config,
-        resolve: {
-          ...config.resolve,
-          alias: { ...(config.resolve?.alias || {}), ...ALIASES },
-          modules: [...(config.resolve?.modules || ["node_modules"]), NODE_MODULES],
-        },
-        resolveLoader: { ...(config.resolveLoader || {}), modules: ["node_modules", NODE_MODULES] },
-      }),
-    });
-    const comp = await selectComposition({ serveUrl, id: "final", ...(cancelSignal ? { cancelSignal } : {}) });
-    fs.mkdirSync(path.dirname(path.resolve(manifest.output)), { recursive: true });
+    staged = stageScene(scene.dir, { extra: scene.assets || {}, props: scene.props });
+  } catch (err) {
+    throw new SceneRenderError(`Scene ${scene.id}: ${err.message}`);
+  }
+  try {
+    const out = scene.cache || path.join(path.dirname(staged.dir), `${path.basename(staged.dir)}.mp4`);
+    if (!scene.cache) activeWork.add(out);
     let last = -1;
-    await renderMedia({
-      composition: comp,
-      serveUrl,
-      ...(cancelSignal ? { cancelSignal } : {}),
-      codec: "h264",
-      // MP3, not AAC: the Final cut tab plays this file in a VS Code webview, which cannot play AAC.
-      audioCodec: "mp3",
-      outputLocation: path.resolve(manifest.output),
-      onProgress: ({ progress }) => {
-        const pct = Math.min(99, Math.floor(progress * 100));
+    await renderStaged(staged, out, {
+      signal,
+      onProgress: (f) => {
+        const pct = Math.min(99, Math.floor(((index + f) / count) * 95));
         if (pct !== last) {
           last = pct;
           say({ type: "progress", percent: pct, stage: "rendering" });
         }
       },
+    }).catch((err) => {
+      if (signal?.aborted) throw err;
+      fs.rmSync(out, { force: true });
+      throw new SceneRenderError(`Scene ${scene.id} failed to render: ${String(err?.message || err).slice(0, 1500)}`);
     });
+    return { file: out, cached: false };
+  } finally {
+    staged.cleanup();
+  }
+}
+
+export async function render(manifest, { signal } = {}) {
+  if (!manifest.scenes?.length) throw new Error("no scenes to render");
+  const output = path.resolve(manifest.output);
+  fs.mkdirSync(path.dirname(output), { recursive: true });
+  fs.mkdirSync(TMP, { recursive: true });
+  const work = fs.mkdtempSync(path.join(TMP, "final-"));
+  activeWork.add(work);
+  try {
+    say({ type: "progress", percent: 0, stage: "preparing" });
+    const parts = [];
+    for (let i = 0; i < manifest.scenes.length; i++) {
+      const s = manifest.scenes[i];
+      parts.push((await renderOne(s, i, manifest.scenes.length, signal)).file);
+    }
+    say({ type: "progress", percent: 96, stage: "rendering" });
+    const list = path.join(work, "scenes.txt");
+    fs.writeFileSync(list, parts.map((p) => `file '${p.replace(/\\/g, "/").replace(/'/g, "'\\''")}'`).join("\n") + "\n");
+    const joined = manifest.music?.file ? path.join(work, "joined.mp4") : output;
+    await ffmpeg(["-f", "concat", "-safe", "0", "-i", list, "-c", "copy", "-movflags", "+faststart", joined], signal);
+    if (manifest.music?.file) {
+      const scenes = manifest.scenes.map((s) => ({ id: s.id, props: s.props }));
+      const total = scenes.reduce((n, s) => n + s.props.durationInFrames / s.props.fps, 0);
+      const expr = musicVolumeExpression(narrationWindows(scenes), manifest.music.volume ?? 0.25, manifest.music.duckedVolume ?? 0.08);
+      const script = path.join(work, "mix.txt");
+      fs.writeFileSync(
+        script,
+        `[1:a]aresample=44100,aformat=channel_layouts=stereo,atrim=0:${total.toFixed(3)},volume='${expr}':eval=frame[m];` +
+          `[0:a][m]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[a]`,
+      );
+      await ffmpeg(
+        ["-i", joined, "-stream_loop", "-1", "-i", path.resolve(manifest.music.file), "-filter_complex_script", script, "-map", "0:v", "-map", "[a]", "-c:v", "copy", "-c:a", "libmp3lame", "-b:a", "192k", "-movflags", "+faststart", "-t", total.toFixed(3), output],
+        signal,
+      );
+    }
     say({ type: "progress", percent: 100, stage: "done" });
-    say({ type: "done", output: path.resolve(manifest.output) });
+    say({ type: "done", output });
   } finally {
     activeWork.delete(work);
     fs.rmSync(work, { recursive: true, force: true });
   }
 }
 
+// The same function as src/ducking.ts, kept here as a check for the tests.
+export { musicVolumeAt };
+
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  const { makeCancelSignal } = await import("@remotion/renderer");
-  const { cancelSignal, cancel } = makeCancelSignal();
+  const controller = new AbortController();
   let aborted = false;
   let running = Promise.resolve();
   const onSignal = async () => {
     if (aborted) return;
     aborted = true;
-    cancel();
-    // Give Remotion a moment to close its browser; a bundling step cannot be interrupted.
-    await Promise.race([running.catch(() => {}), new Promise((r) => setTimeout(r, 5000))]);
-    for (const dir of activeWork) fs.rmSync(dir, { recursive: true, force: true });
+    controller.abort();
+    for (const c of children) c.kill();
+    await Promise.race([running.catch(() => {}), new Promise((r) => setTimeout(r, 4000))]);
+    removeActiveWork();
     say({ type: "error", code: "ABORTED", message: "aborted" });
     exit(130);
   };
@@ -142,7 +141,8 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
   try {
     const file = process.argv[2];
     if (!file) throw new Error("usage: render.mjs <manifest.json>");
-    running = render(JSON.parse(fs.readFileSync(file, "utf8")), { cancelSignal });
+    const manifest = JSON.parse(fs.readFileSync(file, "utf8"));
+    running = render(manifest, { signal: controller.signal });
     await running;
     exit(0);
   } catch (err) {

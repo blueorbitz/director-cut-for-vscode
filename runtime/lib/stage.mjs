@@ -39,13 +39,15 @@ export function removeActiveWork() {
 }
 
 /** Reads and checks props.json. Throws StageError with the reason. */
-export function readProps(sceneDir) {
+export function readProps(sceneDir, override) {
   const file = path.join(sceneDir, "props.json");
-  let props;
-  try {
-    props = JSON.parse(fs.readFileSync(file, "utf8"));
-  } catch (err) {
-    throw new StageError("props.json", `props.json: ${err.message}`);
+  let props = override;
+  if (!props) {
+    try {
+      props = JSON.parse(fs.readFileSync(file, "utf8"));
+    } catch (err) {
+      throw new StageError("props.json", `props.json: ${err.message}`);
+    }
   }
   for (const k of ["fps", "width", "height", "durationInFrames"]) {
     if (!Number.isFinite(props[k]) || props[k] <= 0) throw new StageError("props.json", `props.json: '${k}' must be a positive number`);
@@ -120,14 +122,14 @@ export function pageHtml(markup, props, { audio, clip, hasScript, forLint = fals
 }
 
 /**
- * Stages one scene. Returns { dir, props, markupLine, cleanup }. `extra` gives absolute asset paths (audio, clip) that
- * win over the ones props.json names. `parent` is where the temp folder goes (default runtime/tmp).
+ * Stages one scene. Returns { dir, props, markupLine, lintHtml, cleanup }. `extra` gives absolute asset paths (audio,
+ * clip) that win over the ones props.json names; `props` replaces props.json. `parent` is where the temp folder goes (default runtime/tmp).
  */
-export function stageScene(sceneDir, { extra = {}, parent = TMP } = {}) {
+export function stageScene(sceneDir, { extra = {}, parent = TMP, props: override } = {}) {
   const src = path.resolve(sceneDir);
   const htmlFile = path.join(src, "scene.html");
   if (!fs.existsSync(htmlFile)) throw new StageError("scene.html", "scene.html not found");
-  const props = readProps(src);
+  const props = readProps(src, override);
   for (const f of VENDOR) {
     if (!fs.existsSync(path.join(DIST, f))) throw new StageError("", `The runtime is missing dist/${f}. Reinstall the runtime from the setup check.`);
   }

@@ -3,7 +3,7 @@
 //   runtime/dist/dc-kit.css   their styles
 //   runtime/dist/gsap.min.js  GSAP, which the scene timeline uses
 // The runtime installed in a project needs no React or bundler: the extension ships these built files.
-// React, react-dom and GSAP come from the extension's own node_modules, never from runtime/node_modules.
+// React, react-dom, lucide-react and GSAP come from the extension's own node_modules, never from runtime/node_modules.
 //
 //   node scripts/build-runtime.mjs [--production]
 import { copyFileSync, mkdirSync, readFileSync } from 'node:fs';
@@ -21,7 +21,7 @@ const production = process.argv.includes('--production');
 const rootModules = {
   name: 'root-modules',
   setup(build) {
-    build.onResolve({ filter: /^(react|react-dom|scheduler)(\/.*)?$/ }, (args) => ({ path: require.resolve(args.path) }));
+    build.onResolve({ filter: /^(react|react-dom|scheduler|lucide-react)(\/.*)?$/ }, (args) => ({ path: require.resolve(args.path) }));
   }
 };
 

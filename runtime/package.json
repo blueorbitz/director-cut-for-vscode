@@ -1,32 +1,19 @@
 {
-  "name": "director-cut-remotion",
-  "version": "0.1.0",
+  "name": "director-cut-runtime",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
-  "description": "Remotion project for Director's Cut: scene kit, scene bundler and final-cut renderer.",
+  "description": "Director's Cut runtime: scene checks, previews and the final cut with HyperFrames, and Playwright capture.",
   "license": "MIT",
-  "engines": { "node": ">=18" },
+  "engines": { "node": ">=22.19" },
   "scripts": {
-    "typecheck": "tsc --noEmit -p .",
     "test": "node --test \"test/*.test.mjs\"",
     "ensure-browser": "node ensure-browser.mjs"
   },
   "dependencies": {
-    "@remotion/bundler": "4.0.548",
-    "@remotion/captions": "4.0.548",
-    "@remotion/media-utils": "4.0.548",
-    "@remotion/player": "4.0.548",
-    "@remotion/renderer": "4.0.548",
-    "esbuild": "^0.28.2",
-    "lucide-react": "0.468.0",
-    "playwright": "1.66.0",
-    "react": "^18.3.1",
-    "react-dom": "^18.3.1",
-    "remotion": "4.0.548",
-    "typescript": "^5.6.3"
-  },
-  "devDependencies": {
-    "@types/react": "^18.3.1",
-    "@types/react-dom": "^18.3.1"
+    "@hyperframes/lint": "0.10.70",
+    "@hyperframes/producer": "0.10.70",
+    "hyperframes": "0.10.70",
+    "playwright": "1.66.0"
   }
 }

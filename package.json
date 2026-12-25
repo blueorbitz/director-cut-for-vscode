@@ -737,7 +737,7 @@
   "scripts": {
     "build": "node esbuild.mjs",
     "watch": "node esbuild.mjs --watch",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p webview/tsconfig.json",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p webview/tsconfig.json && tsc --noEmit -p runtime/tsconfig.json",
     "lint": "eslint .",
     "test": "vitest run",
     "kit-api": "node scripts/kit-api.mjs",
@@ -765,6 +765,7 @@
     "eslint": "^9.39.5",
     "gsap": "^3.15.1",
     "jsdom": "^31.3.0",
+    "lucide-react": "^0.468.0",
     "playwright": "^1.66.0",
     "typescript": "^5.9.3",
     "typescript-eslint": "^8.76.0",

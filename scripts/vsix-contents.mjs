@@ -1,4 +1,4 @@
-﻿// Checks what `vsce package` would ship, without building a VSIX.
+// Checks what `vsce package` would ship, without building a VSIX.
 //   node scripts/vsix-contents.mjs
 // 1. Every git-tracked file under runtime/ (except runtime/test) is in `vsce ls`, plus package-lock.json.
 // 2. Nothing that must stay out ships (scripts, webview sources, harness, tests, caches, sourcemaps).
@@ -31,7 +31,7 @@ export function checkContents(files, tracked) {
   const have = new Set(files);
   for (const f of tracked) if (!have.has(f)) problems.push(`missing from VSIX: ${f}`);
   if (!have.has('runtime/package-lock.json')) problems.push('missing from VSIX: runtime/package-lock.json');
-  const banned = [/^scripts\//, /^webview\//, /^src\//, /^test\//, /^docs\//, /^remotion\/test\//, /^remotion\/node_modules\//, /^remotion\/\.browsers\//, /\.map$/, /^vitest\.config/, /^\.npm-cache\//, /^\.browsers\//, /^dist\/webview-harness\//, /^tsconfig\.json$/];
+  const banned = [/^scripts\//, /^webview\//, /^src\//, /^test\//, /^docs\//, /^runtime\/test\//, /^runtime\/node_modules\//, /^runtime\/\.browsers\//, /\.map$/, /^vitest\.config/, /^\.npm-cache\//, /^\.browsers\//, /^dist\/webview-harness\//, /^tsconfig\.json$/];
   for (const f of files) if (banned.some((r) => r.test(f))) problems.push(`must not ship: ${f}`);
   for (const f of ['dist/extension.js', 'package.json', 'director-cut.schema.json']) if (!have.has(f)) problems.push(`missing from VSIX: ${f}`);
   return problems;

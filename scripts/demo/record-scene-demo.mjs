@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
-const REMOTION = path.join(ROOT, "remotion");
+const REMOTION = path.join(ROOT, "runtime");
 const OUT = path.resolve(process.argv[2] ?? path.join(ROOT, "docs", "shots", "record"));
 fs.mkdirSync(OUT, { recursive: true });
 

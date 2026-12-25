@@ -21,3 +21,7 @@ test/e2e/screens/
 .director-cut/
 .commandcode/skills
 runtime/dist/
+runtime/tmp/
+runtime/test/fixtures/*/still.png
+runtime/test/fixtures/*/check/
+runtime/test/out/

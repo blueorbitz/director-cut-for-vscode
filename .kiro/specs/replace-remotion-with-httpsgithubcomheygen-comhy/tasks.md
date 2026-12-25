@@ -26,8 +26,8 @@ Each spike lives in `spikes/hyperframes/` (not shipped) with a `RESULT.md` that 
 
 ## M2. Runtime scripts
 
-- [ ] **T2.1** `runtime/lib/stage.mjs`: build the temporary project folder (scene files, staged media, `vendor/gsap.min.js`, `vendor/dc-kit.js`, `dc-kit.css`), convert `clip.webm` to MP4 as decided in T0.3, remove the folder on exit and on abort. Child env sets `HYPERFRAMES_NO_TELEMETRY=1`, `DO_NOT_TRACK=1`, `HYPERFRAMES_SKIP_SKILLS=1`. Tests with a fixture scene. [R7.5, D5.1]
-- [ ] **T2.2** `runtime/check-scene.mjs` with stages `input`, `lint`, `still` and the `--frames` option; JSON output as in design 5.1; exit 0, 1, 2, 130. Delete `bundle-scene.mjs` and its test. Tests: good scene, lint error with file and line, missing file, abort. [R3.1, R3.2, R3.4] [needs FFmpeg for the still test]
+- [x] **T2.1** `runtime/lib/stage.mjs`: build the temporary project folder (scene files, staged media, `vendor/gsap.min.js`, `vendor/dc-kit.js`, `dc-kit.css`), convert `clip.webm` to MP4 as decided in T0.3, remove the folder on exit and on abort. Child env sets `HYPERFRAMES_NO_TELEMETRY=1`, `DO_NOT_TRACK=1`, `HYPERFRAMES_SKIP_SKILLS=1`. Tests with a fixture scene. [R7.5, D5.1]
+- [x] **T2.2** `runtime/check-scene.mjs` with stages `input`, `lint`, `still` and the `--frames` option; JSON output as in design 5.1; exit 0, 1, 2, 130. Delete `bundle-scene.mjs` and its test. Tests: good scene, lint error with file and line, missing file, abort. [R3.1, R3.2, R3.4] [needs FFmpeg for the still test]
 - [ ] **T2.3** `runtime/preview.mjs` on the producer, with `scale` and `crf` input kept, and stages `preparing`, `rendering`, `done`. Test with a fixture. [R3.3, R4.4] [needs FFmpeg]
 - [ ] **T2.4** `runtime/render.mjs`: per-scene render, FFmpeg concat copy, ducked music mix from `ducking.ts` curve, per-scene cache path, abort inside 5 seconds. Tests: two scenes plus music; two runs give equal `framemd5`; abort test; error line names the failing scene. [R4.1 to R4.6] [needs FFmpeg]
 - [ ] **T2.5** `runtime/ensure-browser.mjs` runs `hyperframes browser ensure` and prints the result as a JSON line. [R5.4]

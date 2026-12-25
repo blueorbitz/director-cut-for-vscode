@@ -30,8 +30,8 @@ Each spike lives in `spikes/hyperframes/` (not shipped) with a `RESULT.md` that 
 - [x] **T2.2** `runtime/check-scene.mjs` with stages `input`, `lint`, `still` and the `--frames` option; JSON output as in design 5.1; exit 0, 1, 2, 130. Delete `bundle-scene.mjs` and its test. Tests: good scene, lint error with file and line, missing file, abort. [R3.1, R3.2, R3.4] [needs FFmpeg for the still test]
 - [x] **T2.3** `runtime/preview.mjs` on the producer, with `scale` and `crf` input kept, and stages `preparing`, `rendering`, `done`. Test with a fixture. [R3.3, R4.4] [needs FFmpeg]
 - [x] **T2.4** `runtime/render.mjs`: per-scene render, FFmpeg concat copy, ducked music mix from `ducking.ts` curve, per-scene cache path, abort inside 5 seconds. Tests: two scenes plus music; two runs give equal `framemd5`; abort test; error line names the failing scene. [R4.1 to R4.6] [needs FFmpeg]
-- [ ] **T2.5** `runtime/ensure-browser.mjs` runs `hyperframes browser ensure` and prints the result as a JSON line. [R5.4]
-- [ ] **T2.6** Update `runtime/README.md` for the new scripts, scene contract and exit codes. [D5]
+- [x] **T2.5** `runtime/ensure-browser.mjs` runs `hyperframes browser ensure` and prints the result as a JSON line. [R5.4]
+- [x] **T2.6** Update `runtime/README.md` for the new scripts, scene contract and exit codes. [D5]
 
 ## M3. Scene sample set and tests
 

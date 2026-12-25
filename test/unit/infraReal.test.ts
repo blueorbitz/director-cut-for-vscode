@@ -56,7 +56,7 @@ describe.skipIf(!enabled)('real runtime end to end', () => {
     expect(report.items.find((i) => i.id === 'runtime')?.state).toBe('pass');
     await timed('installRuntime again (idempotent)', () => ports.setup.installRuntime(() => undefined, sig));
 
-    const fixtures = path.join(repo, 'remotion', 'test', 'fixtures');
+    const fixtures = path.join(repo, 'runtime', 'test', 'fixtures');
     const good = path.join(tmp, 'scene-good');
     const bad = path.join(tmp, 'scene-bad');
     for (const [from, to] of [[path.join(fixtures, 'good'), good], [path.join(fixtures, 'bad'), bad]] as const) {

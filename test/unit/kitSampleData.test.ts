@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DATASETS, sampleColumns, sampleRows, type SampleKind } from '../../remotion/src/kit/sampleData';
+import { DATASETS, sampleColumns, sampleRows, type SampleKind } from '../../runtime/src/kit/sampleData';
 
 const KINDS = Object.keys(DATASETS) as SampleKind[];
 const PLACEHOLDER = /lorem|ipsum|\bfoo\b|\bbar\b|\bbaz\b|john doe|jane doe|\bitem \d|sample text|\btest \d|asdf/i;

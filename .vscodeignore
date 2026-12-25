@@ -18,9 +18,9 @@ src/**
 webview/**
 scripts/**
 node_modules/**
-remotion/node_modules/**
-remotion/.browsers/**
-remotion/test/**
+runtime/node_modules/**
+runtime/.browsers/**
+runtime/test/**
 **/*.map
 **/*.tsbuildinfo
 *.vsix

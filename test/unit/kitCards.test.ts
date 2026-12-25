@@ -9,7 +9,7 @@ import {
   percentOf,
   rowEnter,
   sparkline
-} from '../../remotion/src/kit/cards/cardLogic';
+} from '../../runtime/src/kit/cards/cardLogic';
 
 describe('cardMotion', () => {
   const fps = 30;

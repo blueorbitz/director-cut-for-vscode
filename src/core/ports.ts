@@ -88,7 +88,7 @@ export interface TypeIssue {
   message: string;
 }
 
-/** What the kit's Probe saw on one rendered frame. Same shape as ProbeData in remotion/src/kit/Probe.tsx. */
+/** What the kit's Probe saw on one rendered frame. Same shape as ProbeData in runtime/src/kit/Probe.tsx. */
 export interface FrameProbe {
   size: { w: number; h: number };
   texts: Array<{ t: string; x: number; y: number; w: number; h: number; fs: number; color: string }>;

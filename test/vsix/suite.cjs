@@ -14,7 +14,7 @@ async function run() {
   for (const c of ['directorsCut.newVideo', 'directorsCut.checkSetup', 'directorsCut.showLog']) assert.ok(cmds.includes(c), `${c} is not registered`);
   // The packaged webview bundle and the Remotion kit sources are in the install.
   const fs = require('node:fs');
-  for (const f of ['dist/webview/index.js', 'dist/webview/index.css', 'remotion/src/kit/index.ts', 'skills/scene-builder/SKILL.md', 'director-cut.schema.json']) {
+  for (const f of ['dist/webview/index.js', 'dist/webview/index.css', 'runtime/src/kit/index.ts', 'skills/scene-builder/SKILL.md', 'director-cut.schema.json']) {
     assert.ok(fs.existsSync(path.join(ext.extensionPath, f)), `${f} is missing from the install`);
   }
   console.log(`  PASS installed extension ${ext.packageJSON.version} activated from ${ext.extensionPath}`);

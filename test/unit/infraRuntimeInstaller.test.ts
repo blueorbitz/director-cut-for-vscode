@@ -14,7 +14,7 @@ const sig = (): AbortSignal => new AbortController().signal;
 
 function makeExtension(lock = '{"lockfileVersion":3}'): string {
   const ext = makeTempDir('dc-ext-');
-  const r = path.join(ext, 'remotion');
+  const r = path.join(ext, 'runtime');
   mkdirSync(path.join(r, 'src', 'kit'), { recursive: true });
   mkdirSync(path.join(r, 'test'), { recursive: true });
   mkdirSync(path.join(r, 'node_modules', 'x'), { recursive: true });
@@ -87,7 +87,7 @@ describe('RuntimeInstaller.installRuntime', () => {
     expect(runner.calls[1]!.args).toEqual(['ensure-browser.mjs']);
     const info = await readRuntimeInfo(root);
     expect(info?.extensionVersion).toBe('1.2.3');
-    expect(info?.lockfileHash).toBe(createHash('sha256').update(readFileSync(path.join(ext, 'remotion', 'package-lock.json'))).digest('hex'));
+    expect(info?.lockfileHash).toBe(createHash('sha256').update(readFileSync(path.join(ext, 'runtime', 'package-lock.json'))).digest('hex'));
   });
 
   it('is idempotent and reinstalls when the lockfile changes', async () => {
@@ -96,7 +96,7 @@ describe('RuntimeInstaller.installRuntime', () => {
     expect(runner.calls.length).toBe(2);
     await inst.installRuntime(noProgress, sig());
     expect(runner.calls.length).toBe(2);
-    writeFileSync(path.join(ext, 'remotion', 'package-lock.json'), '{"lockfileVersion":3,"changed":true}');
+    writeFileSync(path.join(ext, 'runtime', 'package-lock.json'), '{"lockfileVersion":3,"changed":true}');
     await inst.installRuntime(noProgress, sig());
     expect(runner.calls.length).toBe(4);
   });

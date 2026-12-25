@@ -4,14 +4,14 @@
 //
 //   node scripts/kit-api.mjs [path to a node_modules that has react and remotion]
 //
-// Default node_modules: .director-cut/runtime/node_modules, then remotion/node_modules.
+// Default node_modules: .director-cut/runtime/node_modules, then runtime/node_modules.
 import { existsSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const nm = [process.argv[2], path.join(root, '.director-cut', 'runtime', 'node_modules'), path.join(root, 'remotion', 'node_modules')].find(
+const nm = [process.argv[2], path.join(root, '.director-cut', 'runtime', 'node_modules'), path.join(root, 'runtime', 'node_modules')].find(
   (p) => p && existsSync(path.join(p, 'remotion'))
 );
 if (!nm) {
@@ -20,8 +20,8 @@ if (!nm) {
 }
 
 const ENTRIES = [
-  { name: '@dc/kit', file: path.join(root, 'remotion', 'src', 'kit', 'index.ts') },
-  { name: '@dc/stageshow', file: path.join(root, 'remotion', 'src', 'stageshow', 'kit', 'index.ts') }
+  { name: '@dc/kit', file: path.join(root, 'runtime', 'src', 'kit', 'index.ts') },
+  { name: '@dc/stageshow', file: path.join(root, 'runtime', 'src', 'stageshow', 'kit', 'index.ts') }
 ];
 
 const program = ts.createProgram(

@@ -1,6 +1,6 @@
 ﻿// Checks what `vsce package` would ship, without building a VSIX.
 //   node scripts/vsix-contents.mjs
-// 1. Every git-tracked file under remotion/ (except remotion/test) is in `vsce ls`, plus package-lock.json.
+// 1. Every git-tracked file under runtime/ (except runtime/test) is in `vsce ls`, plus package-lock.json.
 // 2. Nothing that must stay out ships (scripts, webview sources, harness, tests, caches, sourcemaps).
 // 3. An installed-copy layout is built from the list; RuntimeInstaller's payload (everything but node_modules, test
 //    and dot entries) is copied into a project runtime folder, and Final.tsx and the good fixture scene
@@ -22,15 +22,15 @@ export function listVsix() {
 }
 
 export function trackedRemotion() {
-  const out = execFileSync('git', ['ls-files', '-z', 'remotion'], { cwd: root, encoding: 'utf8' });
-  return out.split('\0').filter(Boolean).map(norm).filter((f) => !f.startsWith('remotion/test/'));
+  const out = execFileSync('git', ['ls-files', '-z', 'runtime'], { cwd: root, encoding: 'utf8' });
+  return out.split('\0').filter(Boolean).map(norm).filter((f) => !f.startsWith('runtime/test/'));
 }
 
 export function checkContents(files, tracked) {
   const problems = [];
   const have = new Set(files);
   for (const f of tracked) if (!have.has(f)) problems.push(`missing from VSIX: ${f}`);
-  if (!have.has('remotion/package-lock.json')) problems.push('missing from VSIX: remotion/package-lock.json');
+  if (!have.has('runtime/package-lock.json')) problems.push('missing from VSIX: runtime/package-lock.json');
   const banned = [/^scripts\//, /^webview\//, /^src\//, /^test\//, /^docs\//, /^remotion\/test\//, /^remotion\/node_modules\//, /^remotion\/\.browsers\//, /\.map$/, /^vitest\.config/, /^\.npm-cache\//, /^\.browsers\//, /^dist\/webview-harness\//, /^tsconfig\.json$/];
   for (const f of files) if (banned.some((r) => r.test(f))) problems.push(`must not ship: ${f}`);
   for (const f of ['dist/extension.js', 'package.json', 'director-cut.schema.json']) if (!have.has(f)) problems.push(`missing from VSIX: ${f}`);
@@ -46,7 +46,7 @@ export function installedLayout(files) {
     mkdirSync(path.dirname(to), { recursive: true });
     if (existsSync(path.join(root, f))) copyFileSync(path.join(root, f), to);
   }
-  const src = path.join(ext, 'remotion');
+  const src = path.join(ext, 'runtime');
   const rt = path.join(dir, 'runtime');
   mkdirSync(rt, { recursive: true });
   for (const e of readdirSync(src, { withFileTypes: true })) {
@@ -59,7 +59,7 @@ export function installedLayout(files) {
 }
 
 export async function bundleFromRuntime(rt) {
-  const fixture = path.join(root, 'remotion', 'test', 'fixtures', 'good', 'Scene.tsx');
+  const fixture = path.join(root, 'runtime', 'test', 'fixtures', 'good', 'Scene.tsx');
   const common = { bundle: true, write: false, platform: 'neutral', format: 'esm', packages: 'external', jsx: 'automatic', logLevel: 'silent', loader: { '.css': 'empty', '.svg': 'dataurl', '.png': 'dataurl' } };
   const alias = { '@dc/kit': path.join(rt, 'src', 'kit', 'index.ts'), '@dc/stageshow': path.join(rt, 'src', 'stageshow', 'kit', 'index.ts') };
   await esbuild.build({ ...common, entryPoints: [path.join(rt, 'src', 'Final.tsx')], alias });

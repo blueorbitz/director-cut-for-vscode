@@ -1,6 +1,6 @@
 // What happened in a recorded clip, in the units a scene uses (scene-polish design 7.1).
 //
-// remotion/capture.mjs writes events.json as { version, viewport, events: [{ t, action, selector, bbox, ... }] }: `t` is
+// runtime/capture.mjs writes events.json as { version, viewport, events: [{ t, action, selector, bbox, ... }] }: `t` is
 // seconds from the start of the clip (the spike in scripts/spikes/RESULT.md measured it within one frame of the clip) and
 // `bbox` is { x, y, width, height } in viewport pixels. The scene draws the clip with objectFit "contain" in a frame, so a
 // box in viewport pixels has to be scaled and moved into frame pixels before an overlay or a camera can aim at it.

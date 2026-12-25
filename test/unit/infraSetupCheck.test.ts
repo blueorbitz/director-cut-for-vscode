@@ -12,8 +12,8 @@ const log = { debug() {}, info() {}, warn() {}, error() {} };
 
 function make(over: Partial<SetupServiceOptions> = {}, config: DirectorCutConfig = defaultConfig()) {
   const ext = makeTempDir('dc-ext-');
-  mkdirSync(path.join(ext, 'remotion'), { recursive: true });
-  writeFileSync(path.join(ext, 'remotion', 'package-lock.json'), '{"a":1}');
+  mkdirSync(path.join(ext, 'runtime'), { recursive: true });
+  writeFileSync(path.join(ext, 'runtime', 'package-lock.json'), '{"a":1}');
   writeFileSync(path.join(ext, 'package.json'), '{"version":"1.0.0"}');
   const ws = makeTempDir('dc-ws-');
   const runtimeRoot = path.join(ws, 'rt');
@@ -88,7 +88,7 @@ describe('SetupService.check', () => {
     await installFakeRuntime(opts, false);
     expect(byId((await svc.check()).items, 'runtime').detail).toContain('browser');
     await installFakeRuntime(opts);
-    writeFileSync(path.join(opts.extensionPath, 'remotion', 'package-lock.json'), '{"a":2}');
+    writeFileSync(path.join(opts.extensionPath, 'runtime', 'package-lock.json'), '{"a":2}');
     expect(byId((await svc.check()).items, 'runtime').detail).toContain('older version');
   });
 
@@ -96,8 +96,8 @@ describe('SetupService.check', () => {
     const { svc, opts } = make();
     await installFakeRuntime(opts);
     expect(byId((await svc.check()).items, 'runtime').state).toBe('pass');
-    mkdirSync(path.join(opts.extensionPath, 'remotion', 'src', 'kit'), { recursive: true });
-    writeFileSync(path.join(opts.extensionPath, 'remotion', 'src', 'kit', 'New.tsx'), 'export const New = 1;');
+    mkdirSync(path.join(opts.extensionPath, 'runtime', 'src', 'kit'), { recursive: true });
+    writeFileSync(path.join(opts.extensionPath, 'runtime', 'src', 'kit', 'New.tsx'), 'export const New = 1;');
     forgetPayloadHash(opts.extensionPath);
     const item = byId((await svc.check()).items, 'runtime');
     expect(item.state).toBe('fail');
@@ -110,8 +110,8 @@ describe('SetupService.check', () => {
     expect(byId((await svc.check()).items, 'runtime').state).toBe('fail');
     // test files and node_modules do not count
     await installFakeRuntime(opts);
-    mkdirSync(path.join(opts.extensionPath, 'remotion', 'test'), { recursive: true });
-    writeFileSync(path.join(opts.extensionPath, 'remotion', 'test', 'x.test.mjs'), '');
+    mkdirSync(path.join(opts.extensionPath, 'runtime', 'test'), { recursive: true });
+    writeFileSync(path.join(opts.extensionPath, 'runtime', 'test', 'x.test.mjs'), '');
     forgetPayloadHash(opts.extensionPath);
     expect(byId((await svc.check()).items, 'runtime').state).toBe('pass');
   });

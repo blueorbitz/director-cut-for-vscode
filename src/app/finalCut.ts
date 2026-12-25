@@ -1,6 +1,6 @@
 // Final cut: gathers the accepted version of every scene, writes subtitles, script and the manifest
-// for the Remotion renderer, then renders. The manifest follows remotion/render.mjs: each scene has
-// its Scene.tsx, its props (SceneProps from remotion/src/kit/types.ts) and absolute asset paths.
+// for the Remotion renderer, then renders. The manifest follows runtime/render.mjs: each scene has
+// its Scene.tsx, its props (SceneProps from runtime/src/kit/types.ts) and absolute asset paths.
 import { promises as fsp } from 'node:fs';
 import path from 'node:path';
 import { pathExists, readJsonFile, writeAtomic, writeJsonAtomic } from '../core/fsAtomic';

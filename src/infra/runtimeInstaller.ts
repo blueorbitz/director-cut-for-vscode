@@ -49,12 +49,12 @@ const RUNTIME_CHILDREN = ['node_modules', 'browsers', 'piper', 'tmp', '.npm-cach
 const MARKER = '.director-cut-runtime';
 
 export async function lockfileHashOf(extensionPath: string): Promise<string> {
-  const buf = await fsp.readFile(path.join(extensionPath, 'remotion', 'package-lock.json'));
+  const buf = await fsp.readFile(path.join(extensionPath, 'runtime', 'package-lock.json'));
   return createHash('sha256').update(buf).digest('hex');
 }
 
 /**
- * Hash of the runtime files the installer copies (remotion/src and the top-level scripts), so a runtime whose kit is older
+ * Hash of the runtime files the installer copies (runtime/src and the top-level scripts), so a runtime whose kit is older
  * than the extension is found even when the package lockfile did not change.
  */
 /** The installed extension's files do not change while it runs, so each folder is hashed once. */
@@ -77,7 +77,7 @@ export function forgetPayloadHash(extensionPath: string): void {
 }
 
 async function computePayloadHash(extensionPath: string): Promise<string> {
-  const srcRoot = path.join(extensionPath, 'remotion');
+  const srcRoot = path.join(extensionPath, 'runtime');
   const h = createHash('sha256');
   const walk = async (dir: string, rel: string): Promise<void> => {
     const entries = (await fsp.readdir(dir, { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name));
@@ -180,7 +180,7 @@ export class RuntimeInstaller {
   async installRuntime(onProgress: ProgressFn, signal: AbortSignal): Promise<void> {
     this.requireTrust('Installing the runtime');
     const root = this.o.runtimeRoot;
-    const srcRoot = path.join(this.o.extensionPath, 'remotion');
+    const srcRoot = path.join(this.o.extensionPath, 'runtime');
     if (!(await pathExists(path.join(srcRoot, 'package-lock.json')))) {
       throw new PortError('INSTALL_FAILED', `The extension has no runtime payload at ${srcRoot}`);
     }
@@ -375,7 +375,7 @@ export class RuntimeInstaller {
     if (!(await pathExists(path.join(root, MARKER)))) return;
     const own = new Set(RUNTIME_CHILDREN);
     try {
-      for (const e of await fsp.readdir(path.join(this.o.extensionPath, 'remotion'))) if (!e.startsWith('.') && e !== 'test') own.add(e);
+      for (const e of await fsp.readdir(path.join(this.o.extensionPath, 'runtime'))) if (!e.startsWith('.') && e !== 'test') own.add(e);
     } catch {
       // payload folder not readable: the fixed list still applies
     }

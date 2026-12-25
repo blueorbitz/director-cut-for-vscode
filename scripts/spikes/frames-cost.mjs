@@ -3,7 +3,7 @@
 //   node scripts/spikes/frames-cost.mjs [scene-fixture-dir]
 //
 // Bundles once, then renders 1, 4 and 6 stills from the same serveUrl and prints the wall time of each batch.
-// The default fixture is remotion/test/fixtures/good.
+// The default fixture is runtime/test/fixtures/good.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";

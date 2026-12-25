@@ -2,9 +2,9 @@
 //
 //   node scripts/demo/record-scene-demo.mjs [outDir]      (default docs/shots/record)
 //
-// 1. records a small local page with remotion/capture.mjs (clicks and typing), 1920x1080
+// 1. records a small local page with runtime/capture.mjs (clicks and typing), 1920x1080
 // 2. builds scene A with <AutoCamera> and overlays, scene B the old way with one <Zoom>
-// 3. renders both as full size preview MP4s with remotion/preview.mjs
+// 3. renders both as full size preview MP4s with runtime/preview.mjs
 // Needs the runtime (node_modules) and the Playwright browser, see scripts/spikes/RESULT.md.
 import fs from "node:fs";
 import os from "node:os";

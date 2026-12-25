@@ -15,7 +15,7 @@ import { existsSync } from 'node:fs';
 
 export interface InfraOptions {
   workspaceRoot: string;
-  /** Absolute folder of the installed extension (contains remotion/ and skills/). */
+  /** Absolute folder of the installed extension (contains runtime/ and skills/). */
   extensionPath: string;
   /** Absolute runtime folder (see runtimeRootOf in core/config). */
   runtimeRoot: string;

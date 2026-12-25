@@ -12,8 +12,21 @@ const rawText = {
     return undefined;
   }
 };
+// The kit bundle is built from the extension's own React, so tests resolve react from the repo root too, never the copy a
+// local runtime install may still hold in runtime/node_modules.
+const root = new URL('.', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
 export default defineConfig({
   plugins: [rawText],
+  resolve: {
+    alias: [
+      { find: /^react$/, replacement: `${root}node_modules/react/index.js` },
+      { find: /^react\/jsx-runtime$/, replacement: `${root}node_modules/react/jsx-runtime.js` },
+      { find: /^react\/jsx-dev-runtime$/, replacement: `${root}node_modules/react/jsx-dev-runtime.js` },
+      { find: /^react-dom\/server$/, replacement: `${root}node_modules/react-dom/server.node.js` },
+      { find: /^react-dom\/client$/, replacement: `${root}node_modules/react-dom/client.js` },
+      { find: /^react-dom$/, replacement: `${root}node_modules/react-dom/index.js` }
+    ]
+  },
   test: {
     include: ['test/unit/**/*.test.ts'],
     environment: 'node',

@@ -1,5 +1,5 @@
 // Scene type errors in the Problems panel (R11.5). The service reports that a scene's type check ran
-// ('typeIssues' event); this asks for the issues and puts them on the Scene.tsx they belong to. A clean
+// ('typeIssues' event); this asks for the issues and puts them on the scene.html or scene.js they belong to. A clean
 // check, a new version or a removed job clears what an older check showed.
 import * as vscode from 'vscode';
 import type { JobServiceApi } from '../app/jobServiceApi';

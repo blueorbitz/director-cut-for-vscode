@@ -30,7 +30,8 @@ describe('final cut', () => {
     const manifest = buildManifest(path.join(h.store.outDir(id), 'final.mp4'), scenes);
     expect(manifest).toMatchObject({ fps: 30, width: 1920, height: 1080 });
     expect(manifest.scenes[0]?.assets?.audio).toMatch(/voice\.wav$/);
-    expect(manifest.scenes[0]?.file).toMatch(/Scene\.tsx$/);
+    expect(manifest.scenes[0]?.dir).toBe(scenes[0]?.dir);
+    expect(manifest.scenes[0]?.cache).toMatch(/render\.mp4$/);
     expect(manifest.scenes[0]?.props.cues).toEqual(scenes[0]?.cues);
     const cues = finalCues(scenes);
     const firstLen = (scenes[0]?.props.durationInFrames ?? 0) / 30;

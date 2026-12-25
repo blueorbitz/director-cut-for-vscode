@@ -103,10 +103,10 @@ export function mapModelError(err: unknown, aborted: boolean): ModelError {
 
 /**
  * Output tokens asked of the provider. Some providers default to 4096 (the AWS Bedrock chat extension), which cuts a
- * whole Scene.tsx inside a tool call; the cut call is then dropped and the model seems to stop without writing.
+ * whole scene inside a tool call; the cut call is then dropped and the model seems to stop without writing.
  * The provider caps the value at the model's own limit. 0 sends nothing.
  */
-// Room for a long Scene.tsx (2000 lines is about 25k tokens) plus a thinking model's reasoning.
+// Room for a long scene (2000 lines is about 25k tokens) plus a thinking model's reasoning.
 export const DEFAULT_MAX_OUTPUT_TOKENS = 32768;
 
 export class VsCodeModelClient implements ModelClient {

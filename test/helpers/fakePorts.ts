@@ -191,16 +191,14 @@ export class FakePorts {
   };
 
   readonly scene: ScenePort = {
-    typecheck: (sceneDir: string, signal: AbortSignal): Promise<TypeIssue[]> =>
-      this.enter('scene.typecheck', [sceneDir], signal, async () => this.typecheckResults.shift() ?? []),
-    bundleAndStill: (sceneDir: string, signal: AbortSignal) =>
-      this.enter('scene.bundleAndStill', [sceneDir], signal, async () => {
+    checkScene: (sceneDir: string, signal: AbortSignal): Promise<TypeIssue[]> =>
+      this.enter('scene.checkScene', [sceneDir], signal, async () => this.typecheckResults.shift() ?? []),
+    renderStill: (sceneDir: string, signal: AbortSignal) =>
+      this.enter('scene.renderStill', [sceneDir], signal, async () => {
         await fsp.mkdir(sceneDir, { recursive: true });
-        const bundle = path.join(sceneDir, 'scene.bundle.mjs');
         const still = path.join(sceneDir, 'still.png');
-        await fsp.writeFile(bundle, 'export default {}');
         await fsp.writeFile(still, 'fake-still');
-        return { bundle, still };
+        return { still };
       }),
     checkFrames: (sceneDir: string, frames: Array<{ frame: number; jpeg?: boolean }>, signal: AbortSignal): Promise<CheckedFrame[]> =>
       this.enter('scene.checkFrames', [sceneDir, frames], signal, async () => (this.onCheckFrames ? this.onCheckFrames(sceneDir, frames) : [])),

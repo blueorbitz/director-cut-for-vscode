@@ -459,18 +459,18 @@ describe('scene tools and scan', () => {
   it('pass the call to the hooks, bound to the run scene, only while building', async () => {
     const t = await setup({ hooks: true });
     await t.store.transition(t.jobId, 'understanding', 'ui');
-    expect((await t.call('scene-builder', 'write_scene', { sceneTsx: 'x' }, { sceneId: 's1' })).text).toContain('while the job is understanding');
+    expect((await t.call('scene-builder', 'write_scene', { sceneHtml: 'x' }, { sceneId: 's1' })).text).toContain('while the job is understanding');
     await t.call('director', 'save_storyboard', { scenes: makeScenes(3) });
     await t.store.transition(t.jobId, 'building', 'ui');
-    expect((await t.call('scene-builder', 'write_scene', { sceneTsx: 'abc' }, { sceneId: 's1' })).text).toBe('wrote s1 3');
-    expect((await t.call('scene-builder', 'write_scene', { sceneTsx: 'abc', sceneId: 's2' }, { sceneId: 's1' })).text).toContain('works on scene s1');
+    expect((await t.call('scene-builder', 'write_scene', { sceneHtml: 'abc' }, { sceneId: 's1' })).text).toBe('wrote s1 3');
+    expect((await t.call('scene-builder', 'write_scene', { sceneHtml: 'abc', sceneId: 's2' }, { sceneId: 's1' })).text).toContain('works on scene s1');
     expect((await t.call('voiceover', 'synthesize_scene', { text: 'hi' }, { sceneId: 's1' })).text).toBe('voice s1: hi');
     expect((await t.call('capture', 'capture_scene', {}, { sceneId: 's1' })).text).toBe('captured s1');
     expect((await t.call('capture', 'capture_scene', {})).text).toContain('sceneId: is required');
   });
 
   it('scans for secrets, network use and foreign imports without echoing secrets', () => {
-    const good = `import React from "react";\nimport { AbsoluteFill } from 'remotion';\nimport { SceneFrame } from "@dc/kit";\nexport default function Scene(){ return <AbsoluteFill/>; } // fetch( in a comment is fine\n`;
+    const good = `const { html, kit } = DC;\nDC.component("A", function A() { return html\`<div>x</div>\`; }); // fetch( in a comment is fine\n`;
     expect(scanSceneCode(good).ok).toBe(true);
     const bad = `import x from 'lodash';\nconst apiKey = "abcdef123456";\nfetch("https://a.b");\nconst m = await import("x");\nprocess.env.X;\n`;
     const s = scanSceneCode(bad);
@@ -479,7 +479,7 @@ describe('scene tools and scan', () => {
     expect(s.networkHits.join(' ')).toContain('fetch(');
     expect(s.networkHits.join(' ')).toContain('import(');
     expect(s.networkHits.join(' ')).toContain('process.');
-    expect(s.badImports).toEqual(['lodash on line 1']);
+    expect(s.badImports).toEqual(["import x from 'lodash'; on line 1"]);
     expect(scanSceneCode('const a = "my-literal-secret-1";', ['my-literal-secret-1']).secretLines).toEqual([1]);
   });
 });

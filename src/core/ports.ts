@@ -79,8 +79,9 @@ export interface VoicePort {
   synthesize(req: VoiceRequest): Promise<VoiceResult>;
 }
 
-// ---------------------------------------------------------------- scene tooling (Remotion, tsc)
+// ---------------------------------------------------------------- scene tooling (HyperFrames, runtime/check-scene.mjs)
 
+/** One problem the scene check found: a HyperFrames lint error or a refused input, with its line in scene.html or scene.js. */
 export interface TypeIssue {
   file: string;
   line: number;
@@ -107,11 +108,11 @@ export interface CheckedFrame {
 }
 
 export interface ScenePort {
-  /** `tsc --noEmit` against one scene folder with the kit types. Empty array means clean. */
-  typecheck(sceneDir: string, signal: AbortSignal): Promise<TypeIssue[]>;
-  /** Bundles Scene.tsx to scene.bundle.mjs and renders still.png. */
-  bundleAndStill(sceneDir: string, signal: AbortSignal): Promise<{ bundle: string; still: string }>;
-  /** Renders these frames from one bundle into <sceneDir>/check, with a probe of the page for each. A frame with `jpeg` also gets a JPEG. */
+  /** Lints one scene folder (scene.html, scene.js, props.json) with the HyperFrames linter. Empty array means clean. */
+  checkScene(sceneDir: string, signal: AbortSignal): Promise<TypeIssue[]>;
+  /** Renders still.png of the middle frame. */
+  renderStill(sceneDir: string, signal: AbortSignal): Promise<{ still: string }>;
+  /** Renders these frames into <sceneDir>/check, with a probe of the page for each. A frame with `jpeg` also gets a JPEG. */
   checkFrames(sceneDir: string, frames: Array<{ frame: number; jpeg?: boolean }>, signal: AbortSignal): Promise<CheckedFrame[]>;
   /** Full size mp4 of one scene for the review panel and the large view (1:1 with the final cut, a little more compressed). */
   renderPreview(sceneDir: string, outMp4: string, signal: AbortSignal, onProgress?: ProgressFn): Promise<string>;
@@ -126,9 +127,12 @@ export interface FinalCutManifest {
   height: number;
   scenes: Array<{
     id: string;
-    file: string;
+    /** the scene version folder (scene.html, scene.js, props.json) */
+    dir: string;
     props: Record<string, unknown>;
     assets?: { audio?: string; clip?: string };
+    /** where the rendered scene is kept for the next final cut, by scene version */
+    cache?: string;
   }>;
   music?: { file: string; volume: number; duckedVolume: number };
 }

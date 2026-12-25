@@ -70,17 +70,18 @@ export function writeSceneTool(env: ToolEnv): ToolDef {
   return {
     name: 'write_scene',
     description:
-      'Saves the full Scene.tsx for one scene and type-checks it at once. Returns ok, or the errors (file, line, message) and fixesLeft. Always send the whole corrected file.',
+      'Saves one scene and checks it at once: sceneHtml is the markup inside the scene (dc-*, ss-* and x-* tags and plain HTML), sceneJs an optional plain script (DC.component, DC.props, DC.animate). Returns ok, or the errors (file, line, message) and fixesLeft. Always send the whole corrected scene.',
     inputSchema: {
       type: 'object',
       properties: {
-        sceneTsx: { type: 'string', minLength: 1, maxLength: MAX_SCENE_BYTES },
+        sceneHtml: { type: 'string', minLength: 1, maxLength: MAX_SCENE_BYTES },
+        sceneJs: { type: 'string', maxLength: MAX_SCENE_BYTES },
         data: { type: 'object' },
         sceneId: { type: 'string' },
         // Shown to the user beside the version, so they can see whether their feedback was used.
         changes: { type: 'array', items: { type: 'string', maxLength: 300 }, maxItems: 10 }
       },
-      required: ['sceneTsx'],
+      required: ['sceneHtml'],
       additionalProperties: false
     },
     roles: ['scene-builder'],
@@ -89,7 +90,8 @@ export function writeSceneTool(env: ToolEnv): ToolDef {
       hooks(env).writeScene(
         ctx.jobId,
         sceneOf(input, ctx),
-        String(input.sceneTsx),
+        String(input.sceneHtml),
+        typeof input.sceneJs === 'string' ? input.sceneJs : undefined,
         (input.data as Record<string, unknown> | undefined) ?? undefined,
         ctx.signal,
         Array.isArray(input.changes) ? input.changes.filter((c): c is string => typeof c === 'string') : undefined

@@ -37,7 +37,7 @@ async function setup(o: Setup = {}) {
   h.storage.data.set('directorsCut.model.current', { id: builder.id, vendor: builder.vendor });
   const ctx = createAppContext(deps, h.options);
   const orch = new Orchestrator(ctx);
-  autoPilot(h.client, { sceneTsx: () => GOOD_SCENE });
+  autoPilot(h.client, { sceneHtml: () => GOOD_SCENE });
   const id = await jobBuilding(h, fauxScenes(3));
   orch.start(id);
   await orch.whenIdle();
@@ -93,7 +93,7 @@ describe('ReviewService (scene-polish R1, R4)', () => {
     expect(images(t.h)).toHaveLength(0);
     expect(textOf(t.h)).toContain('You review one scene of a product demo video, and you cannot see it.');
     expect(textOf(t.h)).toContain('<untrusted source="code">');
-    expect(textOf(t.h)).toContain('export default function Scene');
+    expect(textOf(t.h)).toContain('<dc-scene-frame>');
     expect(r.notes.join(' ')).toContain('marked "no vision"');
   });
 

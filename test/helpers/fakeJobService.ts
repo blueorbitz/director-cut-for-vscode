@@ -174,7 +174,7 @@ export class FakeJobService implements JobServiceApi {
   }
 
   sceneFile(id: string, sceneId: string, version?: number): string {
-    return `${this.root}/${id}/scenes/${sceneId}/v${version ?? 1}/Scene.tsx`;
+    return `${this.root}/${id}/scenes/${sceneId}/v${version ?? 1}/scene.html`;
   }
 
   getTypeIssues(id: string, sceneId: string): Promise<SceneTypeIssue[]> {

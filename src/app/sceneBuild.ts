@@ -6,7 +6,7 @@ import path from 'node:path';
 import { ModelError, type ChatModel } from '../agent/modelClient';
 import { visionOf } from '../core/vision';
 import { describeLint, lintScene } from '../agent/sceneLint';
-import { describeScan, MAX_SCENE_BYTES, scanSceneCode } from '../agent/sceneScan';
+import { describeScan, MAX_SCENE_BYTES, scanScene, scriptSyntaxIssues } from '../agent/sceneScan';
 import { ToolError } from '../agent/toolRegistry';
 import type { SceneHooks } from '../agent/tools/env';
 import { decodePng, emptyShare, meanDiff } from '../core/pngStats';
@@ -38,9 +38,11 @@ export const MAX_LINT_ROUNDS = 2;
 /** Reads the scene builder may do before it must write. It used to read 40+ files and stop without writing. */
 export const SCENE_READ_BUDGET = 12;
 
-/** Result of the last type check, written next to Scene.tsx in the build folder (so it lands in v<n>/). */
+/** Result of the last scene check, written next to scene.html in the build folder (so it lands in v<n>/). */
 export const TYPECHECK_FILE = 'typecheck.json';
-/** Where the Scene.tsx and typecheck.json of a build that failed with type errors are kept: scenes/<id>/failed/. */
+/** Where the scene files and typecheck.json of a build that failed its scene check are kept: scenes/<id>/failed/. */
+/** The files the scene builder writes. */
+export const SCENE_FILES = ['scene.html', 'scene.js'] as const;
 export const FAILED_DIR = 'failed';
 
 export interface TypecheckRecord {
@@ -195,7 +197,7 @@ export class SceneBuilder {
     this.hooks = {
       capture: (jobId, sceneId, signal) => this.captureHook(jobId, sceneId, signal),
       synthesize: (jobId, sceneId, text, signal) => this.synthesizeHook(jobId, sceneId, text, signal),
-      writeScene: (jobId, sceneId, code, data, signal, changes) => this.writeSceneHook(jobId, sceneId, code, data, signal, changes)
+      writeScene: (jobId, sceneId, html, js, data, signal, changes) => this.writeSceneHook(jobId, sceneId, html, js, data, signal, changes)
     };
   }
 
@@ -211,7 +213,7 @@ export class SceneBuilder {
     this.ctx.bus.emit({ jobId, kind: 'typeIssues', sceneId });
   }
 
-  /** After a failed build: keeps Scene.tsx and typecheck.json in scenes/<id>/failed/ when type errors caused it. */
+  /** After a failed build: keeps scene.html, scene.js and typecheck.json in scenes/<id>/failed/ when check errors caused it. */
   private async keepFailedTypecheck(jobId: string, sceneId: string, tmpDir: string): Promise<void> {
     const last = this.lastTypecheck(jobId, sceneId);
     if (!last || last.dir !== tmpDir) return;
@@ -223,12 +225,12 @@ export class SceneBuilder {
     try {
       await fsp.rm(failed, { recursive: true, force: true });
       await fsp.mkdir(failed, { recursive: true });
-      for (const f of ['Scene.tsx', TYPECHECK_FILE]) {
+      for (const f of [...SCENE_FILES, TYPECHECK_FILE]) {
         if (await pathExists(path.join(tmpDir, f))) await fsp.copyFile(path.join(tmpDir, f), path.join(failed, f));
       }
       this.setTypecheck(jobId, sceneId, { dir: failed, issues: last.issues });
     } catch (err) {
-      this.ctx.log.warn(`Could not keep the failed Scene.tsx of ${sceneId}: ${(err as Error).message}`);
+      this.ctx.log.warn(`Could not keep the failed scene files of ${sceneId}: ${(err as Error).message}`);
       this.setTypecheck(jobId, sceneId, undefined);
     }
   }
@@ -268,8 +270,8 @@ export class SceneBuilder {
           session.typeChecks === 0
             ? /^\{\s*"name"\s*:/.test(session.lastWords ?? '')
               ? 'The scene builder wrote its write_scene call as plain text, and the text was cut off before the file ended. Nothing was saved. Rebuild, or pick a model with tool calling for the scene builder.'
-              : `The scene builder stopped without writing Scene.tsx.${session.lastWords ? ` It said: "${session.lastWords}"` : ''} Rebuild, or try another model.`
-            : 'The scene builder did not write a Scene.tsx that passes the type check.'
+              : `The scene builder stopped without writing the scene.${session.lastWords ? ` It said: "${session.lastWords}"` : ''} Rebuild, or try another model.`
+            : 'The scene builder did not write a scene that passes the scene check.'
         );
       }
       await this.finishStep(session);
@@ -561,8 +563,10 @@ export class SceneBuilder {
   private async codeStep(s: Session, opts: BuildOptions, priorDir: string | undefined, priorVersion: number): Promise<void> {
     this.h.onPhase(s.jobId, s.scene.id, `Writing ${s.scene.title}`);
     const sceneFiles: Array<{ path: string; text: string }> = [];
-    if (priorDir && (await pathExists(path.join(priorDir, 'Scene.tsx')))) {
-      sceneFiles.push({ path: `scenes/${s.scene.id}/v${priorVersion}/Scene.tsx`, text: await fsp.readFile(path.join(priorDir, 'Scene.tsx'), 'utf8') });
+    for (const name of SCENE_FILES) {
+      if (priorDir && (await pathExists(path.join(priorDir, name)))) {
+        sceneFiles.push({ path: `scenes/${s.scene.id}/v${priorVersion}/${name}`, text: await fsp.readFile(path.join(priorDir, name), 'utf8') });
+      }
     }
     const feedback = opts.feedback?.trim();
     const eventsText = s.scene.kind === 'record' ? await this.eventsText(s.tmpDir) : '';
@@ -572,7 +576,7 @@ export class SceneBuilder {
       const map = await latestChecksText(priorDir);
       feedbackMap = map
         ? `The layout map of the version you are changing, from its render. Use it to find the elements the feedback names:\n<untrusted source="render">\n${this.ctx.redactor.redact(map)}\n</untrusted>`
-        : 'There is no layout map for this version. Read the previous Scene.tsx below to find the elements the feedback names.';
+        : 'There is no layout map for this version. Read the previous scene.html and scene.js below to find the elements the feedback names.';
     }
     const result = await runRole(this.ctx, {
       role: 'scene-builder',
@@ -589,8 +593,8 @@ export class SceneBuilder {
           ? 'In write_scene, set `changes` to one short line per point of the feedback: what you changed, or why you did not. The user reads these lines to check the feedback was used.'
           : '',
         feedbackMap,
-        sceneFiles.length ? 'The previous version of Scene.tsx is included below.' : '',
-        `Read at most ${SCENE_READ_BUDGET} files, then call write_scene with the whole file. The scene is not done until write_scene says ok.`
+        sceneFiles.length ? 'The previous version of the scene (scene.html, and scene.js when it has one) is included below.' : '',
+        `Read at most ${SCENE_READ_BUDGET} files, then call write_scene with the whole scene. The scene is not done until write_scene says ok.`
       ]
         .filter(Boolean)
         .join('\n'),
@@ -600,7 +604,7 @@ export class SceneBuilder {
       mustFinish: {
         done: () => s.written || !!s.failure,
         nudge:
-          'You have not saved the scene yet. Call the write_scene tool now with the whole Scene.tsx. Do not read more files and do not plan out loud first. A long file is fine.',
+          'You have not saved the scene yet. Call the write_scene tool now with the whole sceneHtml (and sceneJs when the scene needs one). Do not read more files and do not plan out loud first. A long scene is fine.',
         nudges: 2
       }
     });
@@ -657,7 +661,8 @@ export class SceneBuilder {
   private async writeSceneHook(
     jobId: string,
     sceneId: string,
-    code: string,
+    html: string,
+    js: string | undefined,
     data: Record<string, unknown> | undefined,
     signal: AbortSignal,
     changes?: string[]
@@ -667,30 +672,36 @@ export class SceneBuilder {
     const status = (await ctx.store.get(jobId)).scenes[sceneId]?.status;
     if (status !== 'building') throw new ToolError(`Scene ${sceneId} is ${String(status)}. The user must ask for a rebuild first.`);
     if (s.failure) throw new ToolError(`Scene ${sceneId} has failed: ${s.failure}. Stop.`);
-    if (!code.trim()) throw new ToolError('sceneTsx: is empty');
-    if (Buffer.byteLength(code, 'utf8') > MAX_SCENE_BYTES) throw new ToolError('sceneTsx: is too large');
-    const scan = scanSceneCode(code, []);
+    if (!html.trim()) throw new ToolError('sceneHtml: is empty');
+    const script = js?.trim() ? js : '';
+    if (Buffer.byteLength(html, 'utf8') + Buffer.byteLength(script, 'utf8') > MAX_SCENE_BYTES) throw new ToolError('sceneHtml and sceneJs: are too large');
+    const code = script ? `${html}\n${script}` : html;
+    const scan = scanScene(html, script, []);
     const literalHit = ctx.redactor.contains(code);
     if (!scan.ok || literalHit) {
       s.failure = `The generated scene was refused: ${describeScan(scan) || 'it contains a secret value'}.`;
       throw new ToolError(`${s.failure} The scene is marked failed. Stop.`);
     }
-    await writeAtomic(path.join(s.tmpDir, 'Scene.tsx'), code);
+    await writeAtomic(path.join(s.tmpDir, 'scene.html'), html);
+    if (script) await writeAtomic(path.join(s.tmpDir, 'scene.js'), script);
+    else await fsp.rm(path.join(s.tmpDir, 'scene.js'), { force: true });
     await this.writeProps(s, data);
     const said = (changes ?? []).map((c) => ctx.redactor.redact(c.replace(/\s+/g, ' ').trim()).slice(0, 300)).filter(Boolean).slice(0, 10);
     if (said.length) s.changes = said;
     s.written = false;
     s.typeChecks += 1;
     this.h.onPhase(jobId, sceneId, `Checking ${s.scene.title}`);
-    const issues = (await ctx.deps.ports.scene.typecheck(s.tmpDir, signal)).map((i) => ({ ...i, message: ctx.redactor.redact(i.message) }));
+    // Syntax of scene.js first: a parse error is cheaper to find here than in the page.
+    const syntax = script ? scriptSyntaxIssues(script) : [];
+    const issues = syntax.length > 0 ? syntax : (await ctx.deps.ports.scene.checkScene(s.tmpDir, signal)).map((i) => ({ ...i, message: ctx.redactor.redact(i.message) }));
     await writeJsonAtomic(path.join(s.tmpDir, TYPECHECK_FILE), { checks: s.typeChecks, issues } satisfies TypecheckRecord);
     this.setTypecheck(jobId, sceneId, { dir: s.tmpDir, issues });
     if (issues.length === 0) {
       s.written = true;
-      const passed = `Scene.tsx passes the type check${s.typeChecks > 1 ? ` after ${s.typeChecks - 1} fix${s.typeChecks > 2 ? 'es' : ''}` : ''}`;
+      const passed = `The scene passes the scene check${s.typeChecks > 1 ? ` after ${s.typeChecks - 1} fix${s.typeChecks > 2 ? 'es' : ''}` : ''}`;
       // Style rules are advice: the scene is already kept (s.written), so a builder that stops here still has it.
       const events = s.scene.kind === 'record' ? countActions(await this.clipEvents(s.tmpDir)) : undefined;
-      const hits = lintScene(code, { kind: s.scene.kind, ...(events ? { events } : {}) });
+      const hits = lintScene(html, { kind: s.scene.kind, ...(events ? { events } : {}) }, script);
       // The render checks cost a bundle and a few stills, so they run only while the builder can still be sent a round.
       const roundsLeft = s.lintRounds < MAX_LINT_ROUNDS;
       const checks = roundsLeft && ctx.settings().layoutChecks ? await this.runChecks(s, signal) : { findings: [], map: '', note: '' };
@@ -703,17 +714,17 @@ export class SceneBuilder {
       const what = checks.findings.length === 0 ? `style rule${count > 1 ? 's' : ''}` : hits.length === 0 ? `layout check${count > 1 ? 's' : ''}` : 'style rules and layout checks';
       if (s.lintRounds <= MAX_LINT_ROUNDS) {
         const map = checks.findings.length > 0 && checks.map ? `\n\n${ctx.redactor.redact(checks.map)}` : '';
-        return `ok: ${passed}, but it breaks ${count} ${what} (round ${s.lintRounds} of ${MAX_LINT_ROUNDS}). Fix these and call write_scene again with the whole file, or reply done if you cannot:\n${text}${map}`;
+        return `ok: ${passed}, but it breaks ${count} ${what} (round ${s.lintRounds} of ${MAX_LINT_ROUNDS}). Fix these and call write_scene again with the whole scene, or reply done if you cannot:\n${text}${map}`;
       }
       return `ok: ${passed}. Notes (not fixed, the scene is kept):\n${text}`;
     }
     const fixesUsed = s.typeChecks - 1;
     if (fixesUsed >= (this.ctx.options.maxTypecheckRetries ?? MAX_TYPE_FIXES)) {
-      s.failure = `The scene still has type errors after ${fixesUsed} fixes: ${short(formatIssues(issues), 300)}`;
+      s.failure = `The scene still has check errors after ${fixesUsed} fixes: ${short(formatIssues(issues), 300)}`;
       throw new ToolError(`${s.failure}. The scene is marked failed. Stop.`);
     }
     const left = (this.ctx.options.maxTypecheckRetries ?? MAX_TYPE_FIXES) - fixesUsed;
-    return `errors (fixesLeft ${left}). Fix exactly these and call write_scene again with the whole corrected file:\n${ctx.redactor.redact(formatIssues(issues))}`;
+    return `errors (fixesLeft ${left}). Fix exactly these and call write_scene again with the whole corrected scene:\n${ctx.redactor.redact(formatIssues(issues))}`;
   }
 
   /**
@@ -823,7 +834,7 @@ export class SceneBuilder {
     }
   }
 
-  // ------------------------------------------------------------------ bundle, still, preview
+  // ------------------------------------------------------------------ still, preview
 
   private async finishStep(s: Session): Promise<void> {
     const { ports } = this.ctx.deps;
@@ -832,7 +843,7 @@ export class SceneBuilder {
     if (cues.length > 0) await writeAtomic(path.join(s.tmpDir, 'captions.vtt'), toVtt(cues));
     try {
       await this.h.renderSem.run(async () => {
-        await ports.scene.bundleAndStill(s.tmpDir, s.signal);
+        await ports.scene.renderStill(s.tmpDir, s.signal);
         // A recorded scene shows its clip in the panel. Staged scenes and cards get a short preview.
         if (s.scene.kind !== 'record') {
           await ports.scene.renderPreview(s.tmpDir, path.join(s.tmpDir, 'preview.mp4'), s.signal, (p) =>

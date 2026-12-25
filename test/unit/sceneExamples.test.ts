@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { EXAMPLE_NAMES, SCENE_EXAMPLES } from '../../src/agent/prompts/examples';
+import { EXAMPLE_NAMES, SCENE_EXAMPLES, SCENE_EXAMPLE_FILES } from '../../src/agent/prompts/examples';
 import { lintScene } from '../../src/agent/sceneLint';
-import { scanSceneCode } from '../../src/agent/sceneScan';
+import { scanScene, scriptSyntaxIssues } from '../../src/agent/sceneScan';
 import { getExampleTool } from '../../src/agent/tools/sceneTools';
 import type { ToolContext } from '../../src/agent/toolRegistry';
 import type { ToolEnv } from '../../src/agent/tools/env';
@@ -14,15 +14,19 @@ describe('example scenes (R6.6)', () => {
   });
 
   it.each(Object.keys(KIND))('%s: under 120 lines, safe to build, and follows every rule of its kind', (name) => {
-    const code = SCENE_EXAMPLES[name] as string;
-    expect(code.split('\n').length).toBeLessThan(120);
-    expect(scanSceneCode(code).ok).toBe(true);
-    expect(lintScene(code, { kind: KIND[name] as string, events: { click: 3, type: 1 } })).toEqual([]);
+    const ex = SCENE_EXAMPLE_FILES[name];
+    if (!ex) throw new Error(name);
+    expect(ex.html.split('\n').length + ex.js.split('\n').length).toBeLessThan(120);
+    const scan = scanScene(ex.html, ex.js);
+    expect(scan, JSON.stringify(scan)).toMatchObject({ ok: true });
+    expect(scriptSyntaxIssues(ex.js)).toEqual([]);
+    expect(lintScene(ex.html, { kind: KIND[name] as string, events: { click: 3, type: 1 } }, ex.js)).toEqual([]);
   });
 
-  it('every example imports only what a scene may import', () => {
-    for (const code of Object.values(SCENE_EXAMPLES)) {
-      for (const m of code.matchAll(/from "([^"]+)"/g)) expect(['react', 'remotion', '@dc/kit', '@dc/stageshow']).toContain(m[1]);
+  it('no example uses React imports or Remotion', () => {
+    for (const ex of Object.values(SCENE_EXAMPLE_FILES)) {
+      expect(ex.js).not.toMatch(/^\s*import\b/m);
+      expect(`${ex.html}${ex.js}`).not.toMatch(/remotion|@dc\/kit|Scene\.tsx/i);
     }
   });
 });
@@ -36,11 +40,13 @@ describe('get_example', () => {
     expect(tool.statuses).toEqual(['building']);
   });
 
-  it('returns the source of the named example, with the instruction to adapt it', async () => {
+  it('returns both files of the named example, with the instruction to adapt it', async () => {
     const text = await tool.handler({ name: 'table' }, ctx);
     expect(text).toContain('Example "table"');
     expect(text).toContain(SCENE_EXAMPLES.table as string);
-    expect(await tool.handler({ name: 'record' }, ctx)).toContain('AutoCamera');
+    expect(text).toContain('sceneHtml:');
+    expect(text).toContain('sceneJs:');
+    expect(await tool.handler({ name: 'record' }, ctx)).toContain('dc-auto-camera');
   });
 
   it('refuses a name that is not an example and does not echo a path', async () => {

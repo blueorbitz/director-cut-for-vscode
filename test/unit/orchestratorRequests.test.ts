@@ -52,7 +52,7 @@ describe('Orchestrator: requests', () => {
     const last = [...h.client.calls].reverse().find((c) => c.messages.length === 1);
     const prompt = (last?.messages[0]?.parts[0] as { text: string }).text;
     expect(prompt).toContain('Make the title bigger');
-    expect(prompt).toContain('# File scenes/s2/v1/Scene.tsx');
+    expect(prompt).toContain('# File scenes/s2/v1/scene.html');
     // the voice files were carried over
     expect(await fsp.readFile(path.join(h.store.sceneDir(id, 's2', 2), 'narration.txt'), 'utf8')).toBe(await fsp.readFile(path.join(h.store.sceneDir(id, 's2', 1), 'narration.txt'), 'utf8'));
   });
@@ -98,7 +98,7 @@ describe('Orchestrator: requests', () => {
     const ctx = createAppContext(h.deps, h.options);
     const orch = new Orchestrator(ctx);
     autoPilot(h.client);
-    const bad = { file: 'Scene.tsx', line: 1, column: 1, message: 'bad' };
+    const bad = { file: 'scene.html', line: 1, column: 1, message: 'bad' };
     h.ports.typecheckResults = [[bad], [bad], [bad], [bad]];
     const id = await jobBuilding(h);
     orch.start(id);
@@ -145,11 +145,11 @@ describe('Orchestrator: requests', () => {
     const orch = new Orchestrator(ctx);
     autoPilot(h.client, { edit: (_t, v) => ({ storyboardVersion: v, ops: [{ op: 'update', sceneId: 's3', fields: { seconds: 5 } }] }) });
     const id = await jobBuilding(h);
-    h.ports.hold('scene.bundleAndStill');
+    h.ports.hold('scene.renderStill');
     orch.start(id);
-    await h.ports.waitForCalls('scene.bundleAndStill', 1);
+    await h.ports.waitForCalls('scene.renderStill', 1);
     await h.store.enqueue(id, { type: 'ai', text: 'tweak' });
-    h.ports.release('scene.bundleAndStill');
+    h.ports.release('scene.renderStill');
     await orch.whenIdle();
     expect((await runsOf(h, id)).slice(0, 4)).toEqual(['voiceover:s1', 'scene-builder:s1', 'director:', 'voiceover:s2']);
   });

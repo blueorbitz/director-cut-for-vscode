@@ -228,7 +228,7 @@ class JobServiceImpl implements JobService {
         v = 1;
       }
     }
-    return path.join(this.store.sceneDir(id, sceneId, v), 'Scene.tsx');
+    return path.join(this.store.sceneDir(id, sceneId, v), 'scene.html');
   }
 
   async getTypeIssues(id: string, sceneId: string): Promise<SceneTypeIssue[]> {
@@ -237,9 +237,9 @@ class JobServiceImpl implements JobService {
     return last.issues.map((i) => {
       let file: string;
       try {
-        file = resolveInside(last.dir, i.file || 'Scene.tsx');
+        file = resolveInside(last.dir, i.file || 'scene.html');
       } catch {
-        file = path.join(last.dir, 'Scene.tsx');
+        file = path.join(last.dir, 'scene.html');
       }
       return { file, line: i.line, column: i.column, message: i.message };
     });

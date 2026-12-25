@@ -61,7 +61,7 @@ export interface RunRequest {
   /** Called with each piece of assistant text as it arrives. */
   onText?: (text: string) => void;
   /**
-   * The run is not done until this is true (for example "Scene.tsx was written and passes"). When the model stops
+   * The run is not done until this is true (for example "the scene was written and passes"). When the model stops
    * early, it is told so and goes on, up to `nudges` times.
    */
   mustFinish?: { done: () => boolean | Promise<boolean>; nudge: string; nudges?: number };

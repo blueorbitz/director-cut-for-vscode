@@ -62,12 +62,12 @@ describe('Orchestrator: building scenes', () => {
     expect(Object.values(state.scenes).map((s) => [s.status, s.version])).toEqual([['ready', 1], ['ready', 1], ['ready', 1]]);
     expect(state.owner).toBeUndefined();
     const v1 = t.h.store.sceneDir(id, 's1', 1);
-    for (const f of ['Scene.tsx', 'props.json', 'narration.txt', 'voice.wav', 'cues.json', 'meta.json', 'scene.bundle.mjs', 'still.png', 'preview.mp4']) {
+    for (const f of ['scene.html', 'props.json', 'narration.txt', 'voice.wav', 'cues.json', 'meta.json', 'still.png', 'preview.mp4']) {
       expect(await exists(path.join(v1, f)), f).toBe(true);
     }
     expect(await exists(path.join(t.h.store.sceneRoot(id, 's1'), '.building'))).toBe(false);
     const keys = t.h.ports.calls.map((c) => c.key).filter((k) => k !== 'auth.exists' && k !== 'scene.checkFrames');
-    expect(keys.slice(0, 4)).toEqual(['voice.synthesize', 'scene.typecheck', 'scene.bundleAndStill', 'scene.renderPreview']);
+    expect(keys.slice(0, 4)).toEqual(['voice.synthesize', 'scene.checkScene', 'scene.renderStill', 'scene.renderPreview']);
     expect(t.h.client.violations).toEqual([]);
     const props = JSON.parse(await fsp.readFile(path.join(v1, 'props.json'), 'utf8'));
     expect(props).toMatchObject({ id: 's1', fps: 30, width: 1920, height: 1080, audio: 'voice.wav', padding: 0.6 });
@@ -146,16 +146,16 @@ describe('Orchestrator: building scenes', () => {
   it('feeds type errors back to the model and finishes after fixes', async () => {
     const t = make();
     autoPilot(t.h.client);
-    t.h.ports.typecheckResults = [[{ file: 'Scene.tsx', line: 3, column: 5, message: 'Type error one' }], [{ file: 'Scene.tsx', line: 4, column: 1, message: 'Type error two' }], []];
+    t.h.ports.typecheckResults = [[{ file: 'scene.html', line: 3, column: 5, message: 'Type error one' }], [{ file: 'scene.html', line: 4, column: 1, message: 'Type error two' }], []];
     const id = await jobBuilding(t.h, fauxScenes(3));
     t.orch.start(id);
     await t.orch.whenIdle();
     const state = await t.h.store.get(id);
     expect(state.scenes.s1?.status).toBe('ready');
-    expect(t.h.ports.count('scene.typecheck')).toBe(3 + 2);
+    expect(t.h.ports.count('scene.checkScene')).toBe(3 + 2);
     const idx = t.h.client.calls.map((_, i) => i).filter((i) => t.h.client.firstPrompt(i).startsWith('ROLE: scene-builder\n'));
     const second = t.h.client.calls[idx[1] ?? 0]?.messages.at(-1)?.parts.map((p) => (p.type === 'toolResult' ? p.text : '')).join('');
-    expect(second).toContain('Scene.tsx:3:5 Type error one');
+    expect(second).toContain('scene.html:3:5 Type error one');
     expect(second).toContain('fixesLeft 3');
     expect(t.h.client.violations).toEqual([]);
   });
@@ -163,7 +163,7 @@ describe('Orchestrator: building scenes', () => {
   it('fails the scene after three failed fixes and goes on with the next scene', async () => {
     const t = make();
     autoPilot(t.h.client);
-    const bad = { file: 'Scene.tsx', line: 1, column: 1, message: 'Always wrong' };
+    const bad = { file: 'scene.html', line: 1, column: 1, message: 'Always wrong' };
     t.h.ports.typecheckResults = [[bad], [bad], [bad], [bad]];
     const id = await jobBuilding(t.h, fauxScenes(3));
     t.orch.start(id);
@@ -182,7 +182,7 @@ describe('Orchestrator: building scenes', () => {
     const t = make();
     const tsx = (id: string): string =>
       id === 's1' ? `${GOOD_SCENE}\nconst apiKey = "abc` + `def123456789";\n` : id === 's2' ? `${GOOD_SCENE}\nfetch("https://x.example/y");\n` : GOOD_SCENE;
-    autoPilot(t.h.client, { sceneTsx: (id) => tsx(id) });
+    autoPilot(t.h.client, { sceneHtml: (id) => tsx(id) });
     const id = await jobBuilding(t.h, fauxScenes(3));
     t.orch.start(id);
     await t.orch.whenIdle();
@@ -191,9 +191,9 @@ describe('Orchestrator: building scenes', () => {
     expect(state.scenes.s1?.error).toContain('look like they hold a secret');
     expect(state.scenes.s1?.error).not.toContain('def123456789');
     expect(state.scenes.s2?.status).toBe('failed');
-    expect(state.scenes.s2?.error).toContain('fetch(');
+    expect(state.scenes.s2?.error).toContain('remote URL');
     expect(state.scenes.s3?.status).toBe('ready');
-    expect(t.h.ports.count('scene.typecheck')).toBe(1);
+    expect(t.h.ports.count('scene.checkScene')).toBe(1);
   });
 
   it('records the capture failure on the scene with a hint to switch to Staged', async () => {
@@ -293,13 +293,13 @@ describe('Orchestrator: holds, pause and cancel', () => {
   it('pause takes effect after the current scene and resume continues', async () => {
     const t = make();
     autoPilot(t.h.client);
-    t.h.ports.hold('scene.bundleAndStill');
+    t.h.ports.hold('scene.renderStill');
     const id = await jobBuilding(t.h, fauxScenes(3));
     t.orch.start(id);
-    await t.h.ports.waitForCalls('scene.bundleAndStill', 1);
+    await t.h.ports.waitForCalls('scene.renderStill', 1);
     await t.h.store.transition(id, 'paused', 'ui');
     t.orch.pause(id);
-    t.h.ports.release('scene.bundleAndStill');
+    t.h.ports.release('scene.renderStill');
     await waitFor(async () => (await t.h.store.get(id)).scenes.s1?.status === 'ready');
     await new Promise((r) => setTimeout(r, 40));
     expect(await statuses(t.h, id)).toEqual(['ready', 'pending', 'pending']);
@@ -315,10 +315,10 @@ describe('Orchestrator: holds, pause and cancel', () => {
   it('cancel stops the model, the render and the app within 5 seconds and leaves the scene pending', async () => {
     const t = make();
     autoPilot(t.h.client);
-    t.h.ports.hold('scene.bundleAndStill');
+    t.h.ports.hold('scene.renderStill');
     const id = await jobBuilding(t.h, [recordScene('r1'), ...fillers(2)], withApp());
     t.orch.start(id);
-    await t.h.ports.waitForCalls('scene.bundleAndStill', 1);
+    await t.h.ports.waitForCalls('scene.renderStill', 1);
     const t0 = Date.now();
     expect(await t.orch.cancel(id)).toBe(true);
     expect(Date.now() - t0).toBeLessThan(5000);
@@ -328,7 +328,7 @@ describe('Orchestrator: holds, pause and cancel', () => {
     expect((await t.h.store.get(id)).scenes.r1?.status).toBe('pending');
     expect((await t.h.store.get(id)).owner).toBeUndefined();
     expect(await exists(path.join(t.h.store.sceneRoot(id, 'r1'), '.building'))).toBe(false);
-    expect(t.h.ports.active.get('scene.bundleAndStill')).toBe(0);
+    expect(t.h.ports.active.get('scene.renderStill')).toBe(0);
   });
 
   it('cancel aborts a model request that never answers', async () => {
@@ -358,7 +358,7 @@ describe('Orchestrator: holds, pause and cancel', () => {
     const h = makeHarness();
     const id = await jobBuilding(h, fauxScenes(4));
     const { tmpDir } = await h.store.beginSceneBuild(id, 's1');
-    await fsp.writeFile(path.join(tmpDir, 'Scene.tsx'), 'old');
+    await fsp.writeFile(path.join(tmpDir, 'scene.html'), 'old');
     await h.store.setSceneStatus(id, 's1', 'building', 'orchestrator');
     await h.store.commitSceneBuild(id, 's1');
     await h.store.setSceneStatus(id, 's1', 'ready', 'orchestrator');
@@ -404,7 +404,7 @@ describe('Orchestrator: one render and one recording at a time', () => {
   it('serialises renders and recordings across two jobs', async () => {
     const t = make();
     autoPilot(t.h.client);
-    t.h.ports.hold('scene.bundleAndStill');
+    t.h.ports.hold('scene.renderStill');
     t.h.ports.hold('capture.capture');
     const a = await jobBuilding(t.h, [recordScene('r1'), ...fillers(2)], withApp());
     const b = await jobBuilding(t.h, [recordScene('r1'), ...fillers(2)], withApp());
@@ -414,13 +414,13 @@ describe('Orchestrator: one render and one recording at a time', () => {
     await new Promise((r) => setTimeout(r, 60));
     expect(t.h.ports.count('capture.capture')).toBe(1);
     t.h.ports.release('capture.capture');
-    await t.h.ports.waitForCalls('scene.bundleAndStill', 1);
+    await t.h.ports.waitForCalls('scene.renderStill', 1);
     await new Promise((r) => setTimeout(r, 60));
-    expect(t.h.ports.count('scene.bundleAndStill')).toBe(1);
-    t.h.ports.release('scene.bundleAndStill');
+    expect(t.h.ports.count('scene.renderStill')).toBe(1);
+    t.h.ports.release('scene.renderStill');
     await t.orch.whenIdle();
     expect(t.h.ports.maxActive.get('capture.capture')).toBe(1);
-    expect(t.h.ports.maxActive.get('scene.bundleAndStill')).toBe(1);
+    expect(t.h.ports.maxActive.get('scene.renderStill')).toBe(1);
     expect((await t.h.store.get(a)).status).toBe('scenes_review');
     expect((await t.h.store.get(b)).status).toBe('scenes_review');
   });

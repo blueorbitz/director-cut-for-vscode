@@ -113,12 +113,9 @@ export class FakeModelClient implements ModelClient {
 
 // ---------------------------------------------------------------- auto pilot for pipeline tests
 
-export const GOOD_SCENE = `import React from "react";
-import { AbsoluteFill } from "remotion";
-import { SceneFrame, type SceneProps } from "@dc/kit";
-export default function Scene(props: SceneProps) {
-  return <SceneFrame scene={props}><AbsoluteFill /></SceneFrame>;
-}
+export const GOOD_SCENE = `<dc-scene-frame>
+  <div style="position: absolute; inset: 0; background: #0f172a"></div>
+</dc-scene-frame>
 `;
 
 export interface AutoPilotOptions {
@@ -127,7 +124,7 @@ export interface AutoPilotOptions {
   /** Tool call input for edit_storyboard, given the request text and the current version. */
   edit?: (taskText: string, version: number) => Record<string, unknown> | undefined;
   /** Scene code per scene and attempt (1-based). */
-  sceneTsx?: (sceneId: string, attempt: number) => string;
+  sceneHtml?: (sceneId: string, attempt: number) => string;
   narration?: (sceneId: string, taskText: string) => string;
   /** Text the chat role answers with. */
   chatReply?: (taskText: string, lastUserText: string) => Reply | StreamEvent[];
@@ -180,7 +177,7 @@ export function autoPilot(client: FakeModelClient, opts: AutoPilotOptions = {}):
       case 'scene-builder': {
         const attempt = c.messages.filter((m) => m.role === 'assistant').length + 1;
         if (firstTurn || (resultText.startsWith('errors') && attempt <= 8)) {
-          return [call('write_scene', { sceneTsx: opts.sceneTsx?.(sceneId, attempt) ?? GOOD_SCENE })];
+          return [call('write_scene', { sceneHtml: opts.sceneHtml?.(sceneId, attempt) ?? GOOD_SCENE })];
         }
         return [{ type: 'text', value: 'Scene written.' }];
       }

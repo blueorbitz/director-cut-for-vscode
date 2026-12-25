@@ -41,12 +41,12 @@ Each spike lives in `spikes/hyperframes/` (not shipped) with a `RESULT.md` that 
 
 ## M4. Extension: scene tooling
 
-- [ ] **T4.1** `src/core/ports.ts`: remove `typecheck` from the scene tools port, rename `bundleAndStill` to `checkScene`, update `ProbeData` source and comments. Update fakes in tests. [R3, D6]
-- [ ] **T4.2** `src/infra/sceneTools.ts`: delete the type check, run `check-scene.mjs`, keep the render lock and error mapping (`SCENE_LINT`, `SCENE_INPUT`, `SCENE_STILL`). Redact as before. Unit tests with the fake runner. [R3.1, R3.2]
-- [ ] **T4.3** `src/agent/sceneScan.ts`: new scan for HTML and `scene.js` (allowed references, banned APIs, `scene.js` syntax parse). Unit tests with fixtures for each banned item. [R7.4, R7.5, D6]
-- [ ] **T4.4** `src/agent/sceneLint.ts`: card, record and faux rules on `dc-*` tags, same messages. Unit tests ported from the existing ones. [R3.5, D6]
-- [ ] **T4.5** `src/agent/tools/sceneTools.ts` and `src/app/sceneBuild.ts`: `write_scene` takes `sceneHtml`, `sceneJs`, `data`, `changes`, `sceneId`; wraps the markup with the template; writes `index.html`, `scene.js`, `props.json`; runs scan, lint and `checkScene`; returns errors with file and line. Update `src/app/sceneReview.ts` and `src/app/sceneCheck/*` (layout checks) to the new still and boxes. [R1.1, R1.2, R7.3]
-- [ ] **T4.6** Remove the TSX diagnostics path in `src/ui/typeDiagnostics.ts` and `src/agent/vsCodeModelClient.ts` if it only serves `Scene.tsx`. Tests pass. [D6]
+- [x] **T4.1** `src/core/ports.ts`: remove `typecheck` from the scene tools port, rename `bundleAndStill` to `checkScene`, update `ProbeData` source and comments. Update fakes in tests. [R3, D6]
+- [x] **T4.2** `src/infra/sceneTools.ts`: delete the type check, run `check-scene.mjs`, keep the render lock and error mapping (`SCENE_LINT`, `SCENE_INPUT`, `SCENE_STILL`). Redact as before. Unit tests with the fake runner. [R3.1, R3.2]
+- [x] **T4.3** `src/agent/sceneScan.ts`: new scan for HTML and `scene.js` (allowed references, banned APIs, `scene.js` syntax parse). Unit tests with fixtures for each banned item. [R7.4, R7.5, D6]
+- [x] **T4.4** `src/agent/sceneLint.ts`: card, record and faux rules on `dc-*` tags, same messages. Unit tests ported from the existing ones. [R3.5, D6]
+- [x] **T4.5** `src/agent/tools/sceneTools.ts` and `src/app/sceneBuild.ts`: `write_scene` takes `sceneHtml`, `sceneJs`, `data`, `changes`, `sceneId`; wraps the markup with the template; writes `index.html`, `scene.js`, `props.json`; runs scan, lint and `checkScene`; returns errors with file and line. Update `src/app/sceneReview.ts` and `src/app/sceneCheck/*` (layout checks) to the new still and boxes. [R1.1, R1.2, R7.3]
+- [x] **T4.6** Remove the TSX diagnostics path in `src/ui/typeDiagnostics.ts` and `src/agent/vsCodeModelClient.ts` if it only serves `Scene.tsx`. Tests pass. [D6] (Both are generic: diagnostics now land on `scene.html` or `scene.js`; only their text changed.)
 
 ## M5. Extension: final cut, setup, installer
 

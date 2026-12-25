@@ -12,7 +12,7 @@ const IGNORE_RULES: Record<string, string[]> = {
     'jobs/*/scenes/*/v*/*.webm',
     'jobs/*/scenes/*/v*/*.wav',
     'jobs/*/scenes/*/v*/*.png',
-    'jobs/*/scenes/*/v*/scene.bundle.mjs',
+    'jobs/*/scenes/*/v*/*.jpg',
     'jobs/*/scenes/*/.building/',
     'jobs/*/out/'
   ],

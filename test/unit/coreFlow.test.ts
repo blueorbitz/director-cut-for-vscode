@@ -21,7 +21,7 @@ describe('core flow: brief to final cut, with reloads', () => {
     for (const sc of ['s1', 's2', 's3']) {
       await store.setSceneStatus(job.id, sc, 'building', 'orchestrator');
       const b = await store.beginSceneBuild(job.id, sc);
-      await fsp.writeFile(path.join(b.tmpDir, 'Scene.tsx'), `// ${sc}`);
+      await fsp.writeFile(path.join(b.tmpDir, 'scene.html'), `// ${sc}`);
       await store.commitSceneBuild(job.id, sc);
       await store.setSceneStatus(job.id, sc, 'ready', 'orchestrator');
     }

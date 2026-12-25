@@ -270,7 +270,10 @@ export class ReviewService {
     const checks = await latestChecksText(dir);
     const storyboardScene = (await ctx.store.getStoryboard(jobId, job.storyboardVersion))?.scenes.find((s) => s.id === sceneId);
     const narration = (await this.read(path.join(dir, 'narration.txt'))).trim();
-    const code = who.mode === 'text' ? (await this.read(path.join(dir, 'Scene.tsx'))).slice(0, MAX_CODE_CHARS) : '';
+    const code =
+      who.mode === 'text'
+        ? [await this.read(path.join(dir, 'scene.html')), await this.read(path.join(dir, 'scene.js'))].filter((s) => s.trim()).join('\n\n// scene.js\n').slice(0, MAX_CODE_CHARS)
+        : '';
     const system = criticPromptFor(who.mode);
     const task = [
       `Scene "${storyboardScene?.title ?? sceneId}", kind ${storyboardScene?.kind ?? 'unknown'}, ${storyboardScene?.seconds ?? '?'} seconds.`,
@@ -329,7 +332,7 @@ export class ReviewService {
     const folder = path.join(dir, 'check');
     const have = (await fsp.readdir(folder).catch(() => [] as string[])).filter((f) => f.endsWith('.jpg')).sort();
     if (have.length > 0) return pick3(have).map((f) => path.join(folder, f));
-    if (!(await pathExists(path.join(dir, 'Scene.tsx')))) return [];
+    if (!(await pathExists(path.join(dir, 'scene.html')))) return [];
     const props = (await readJsonFile(path.join(dir, 'props.json')).catch(() => undefined)) as { durationInFrames?: number } | undefined;
     const total = Math.max(1, props?.durationInFrames ?? 1);
     const jobs = [25, 50, 90].map((p) => ({ frame: Math.min(total - 1, Math.round(((total - 1) * p) / 100)), jpeg: true }));

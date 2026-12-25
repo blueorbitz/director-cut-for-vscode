@@ -50,10 +50,10 @@ Each spike lives in `spikes/hyperframes/` (not shipped) with a `RESULT.md` that 
 
 ## M5. Extension: final cut, setup, installer
 
-- [ ] **T5.1** `src/app/finalCut.ts`: read `index.html` and `props.json`; send `dir` in the manifest; add the cache path per scene version; refuse with the list of scenes that hold only `Scene.tsx`. Tests. [R4.1, R6.4]
-- [ ] **T5.2** Setting `directorCut.ffmpegPath` in `package.json` and `src/core/config.ts`; `src/infra/processRunner.ts` puts its folder first on the child `PATH`. [R5.3]
-- [ ] **T5.3** `src/infra/setupCheck.ts`: rows for Node (22.19), FFmpeg, FFprobe, HyperFrames Chrome, runtime install and Playwright browser, each with ok or the fix and the platform install hint. Tests with a fake `ffmpeg` and old and new Node versions. [R5.2, R5.3, R5.5]
-- [ ] **T5.4** `src/infra/runtimeInstaller.ts`: copy `runtime/`, hash `dist/` and `lib/`, detect an old runtime (`node_modules/remotion` or the old package name), say so, remove `node_modules` and reinstall. Tests with a fake old runtime. [R5.1, R6.5]
+- [x] **T5.1** `src/app/finalCut.ts`: read `index.html` and `props.json`; send `dir` in the manifest; add the cache path per scene version; refuse with the list of scenes that hold only `Scene.tsx`. Tests. [R4.1, R6.4]
+- [x] **T5.2** Setting `directorCut.ffmpegPath` in `package.json` and `src/core/config.ts`; `src/infra/processRunner.ts` puts its folder first on the child `PATH`. [R5.3] (The settings `directorsCut.ffmpegPath` and `ffprobePath` already existed; `scriptEnv` in `src/infra/scriptHost.ts` puts their folders first on `PATH` for every runtime script.)
+- [x] **T5.3** `src/infra/setupCheck.ts`: rows for Node (22.19), FFmpeg, FFprobe, HyperFrames Chrome, runtime install and Playwright browser, each with ok or the fix and the platform install hint. Tests with a fake `ffmpeg` and old and new Node versions. [R5.2, R5.3, R5.5]
+- [x] **T5.4** `src/infra/runtimeInstaller.ts`: copy `runtime/`, hash `dist/` and `lib/`, detect an old runtime (`node_modules/remotion` or the old package name), say so, remove `node_modules` and reinstall. Tests with a fake old runtime. [R5.1, R6.5]
 
 ## M6. Old jobs
 

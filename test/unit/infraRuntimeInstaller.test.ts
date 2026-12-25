@@ -16,6 +16,10 @@ function makeExtension(lock = '{"lockfileVersion":3}'): string {
   const ext = makeTempDir('dc-ext-');
   const r = path.join(ext, 'runtime');
   mkdirSync(path.join(r, 'src', 'kit'), { recursive: true });
+  mkdirSync(path.join(r, 'dist'), { recursive: true });
+  mkdirSync(path.join(r, 'lib'), { recursive: true });
+  writeFileSync(path.join(r, 'dist', 'dc-kit.js'), '//');
+  writeFileSync(path.join(r, 'lib', 'stage.mjs'), '//');
   mkdirSync(path.join(r, 'test'), { recursive: true });
   mkdirSync(path.join(r, 'node_modules', 'x'), { recursive: true });
   writeFileSync(path.join(ext, 'package.json'), '{"version":"1.2.3"}');
@@ -34,8 +38,8 @@ class FakeRunner {
     this.calls.push(spec);
     const joined = spec.args.join(' ');
     if (/\bci$/.test(joined) && spec.cwd) {
-      mkdirSync(path.join(spec.cwd, 'node_modules', 'remotion'), { recursive: true });
-      writeFileSync(path.join(spec.cwd, 'node_modules', 'remotion', 'package.json'), '{}');
+      mkdirSync(path.join(spec.cwd, 'node_modules', 'hyperframes'), { recursive: true });
+      writeFileSync(path.join(spec.cwd, 'node_modules', 'hyperframes', 'package.json'), '{}');
     }
     return Promise.resolve({ code: 0, stdoutTail: '', stderrTail: '', aborted: false });
   }
@@ -77,6 +81,8 @@ describe('RuntimeInstaller.installRuntime', () => {
     await inst.installRuntime(noProgress, sig());
     expect(existsSync(path.join(root, 'src', 'kit', 'a.ts'))).toBe(true);
     expect(existsSync(path.join(root, 'render.mjs'))).toBe(true);
+    expect(existsSync(path.join(root, 'dist', 'dc-kit.js'))).toBe(true);
+    expect(existsSync(path.join(root, 'lib', 'stage.mjs'))).toBe(true);
     expect(existsSync(path.join(root, 'package-lock.json'))).toBe(true);
     expect(existsSync(path.join(root, 'test'))).toBe(false);
     expect(existsSync(path.join(root, 'node_modules', 'x'))).toBe(false);
@@ -99,6 +105,25 @@ describe('RuntimeInstaller.installRuntime', () => {
     writeFileSync(path.join(ext, 'runtime', 'package-lock.json'), '{"lockfileVersion":3,"changed":true}');
     await inst.installRuntime(noProgress, sig());
     expect(runner.calls.length).toBe(4);
+  });
+
+  it('replaces an old Remotion runtime: its packages go and npm ci runs again', async () => {
+    const { inst, runner, root } = setup();
+    await inst.installRuntime(noProgress, sig());
+    expect(runner.calls.length).toBe(2);
+    // The folder now looks like the runtime of the Remotion version.
+    mkdirSync(path.join(root, 'node_modules', 'remotion'), { recursive: true });
+    writeFileSync(path.join(root, 'node_modules', 'remotion', 'package.json'), '{}');
+    writeFileSync(path.join(root, 'bundle-scene.mjs'), '//');
+    expect(await inst.isOldRemotionRuntime()).toBe(true);
+    expect(await inst.isCurrent()).toBe(false);
+    const labels: string[] = [];
+    await inst.installRuntime((p) => p.label && labels.push(p.label), sig());
+    expect(labels[0]).toBe('Replacing the old Remotion runtime with HyperFrames');
+    expect(runner.calls.length).toBe(4);
+    expect(existsSync(path.join(root, 'node_modules', 'remotion'))).toBe(false);
+    expect(existsSync(path.join(root, 'bundle-scene.mjs'))).toBe(false);
+    expect(await inst.isOldRemotionRuntime()).toBe(false);
   });
 
   it('is blocked in an untrusted workspace and writes nothing', async () => {

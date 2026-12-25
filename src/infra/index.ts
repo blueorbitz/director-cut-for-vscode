@@ -42,7 +42,14 @@ export function createInfra(opts: InfraOptions): Ports {
   const runner = new ProcessRunner(opts.log);
   const renderLock = new Semaphore(1);
   const browserLock = new Semaphore(1);
-  const base = { runtimeRoot: opts.runtimeRoot, runner, isTrusted: opts.isTrusted, ...(opts.nodePath ? { nodePath: opts.nodePath } : {}) };
+  const base = {
+    runtimeRoot: opts.runtimeRoot,
+    runner,
+    isTrusted: opts.isTrusted,
+    ...(opts.nodePath ? { nodePath: opts.nodePath } : {}),
+    ...(opts.ffmpegPath ? { ffmpegPath: opts.ffmpegPath } : {}),
+    ...(opts.ffprobePath ? { ffprobePath: opts.ffprobePath } : {})
+  };
 
   const installer = new RuntimeInstaller({
     workspaceRoot: opts.workspaceRoot,

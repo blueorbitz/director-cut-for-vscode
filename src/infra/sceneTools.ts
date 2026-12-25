@@ -3,11 +3,13 @@ import path from 'node:path';
 import { PortError, type CheckedFrame, type ProgressFn, type ScenePort, type TypeIssue } from '../core/ports';
 import { redact } from '../core/redact';
 import type { ProcessRunner } from './processRunner';
-import { ErrorCollector, prepareScript, resolveScript } from './scriptHost';
-import { browsersDir } from './runtimePaths';
+import { ErrorCollector, prepareScript, resolveScript, scriptEnv } from './scriptHost';
 import type { Semaphore } from './semaphore';
 
 export interface SceneToolsOptions {
+  /** From the settings directorsCut.ffmpegPath and ffprobePath: their folders go first on PATH (scriptHost.scriptEnv). */
+  ffmpegPath?: string;
+  ffprobePath?: string;
   runtimeRoot: string;
   /** Workspace Trust. Nothing runs while this returns false. */
   isTrusted?: () => boolean;
@@ -44,7 +46,7 @@ export class SceneTools implements ScenePort {
     const res = await this.o.runner.run({
       cmd: node,
       args: [scriptPath, path.resolve(sceneDir), ...args],
-      env: { PLAYWRIGHT_BROWSERS_PATH: browsersDir(this.o.runtimeRoot) },
+      env: scriptEnv(this.o),
       cwd: this.o.runtimeRoot,
       signal,
       label,

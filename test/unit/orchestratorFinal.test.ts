@@ -21,6 +21,18 @@ async function allAccepted(over: (c: ReturnType<typeof makeHarness>['deps']['con
 }
 
 describe('final cut', () => {
+  it('refuses a job with scenes in the old video format and names every one of them (R6.4)', async () => {
+    const { h, id } = await allAccepted();
+    for (const s of ['s1', 's3']) {
+      const dir = h.store.sceneDir(id, s, 1);
+      await fsp.rm(path.join(dir, 'scene.html'));
+      await fsp.writeFile(path.join(dir, 'Scene.tsx'), 'export default () => null;');
+    }
+    const state = await h.store.get(id);
+    const sb = await h.store.getStoryboard(id);
+    await expect(collect(h.store, id, state, sb!)).rejects.toThrow(/old video format and must be rebuilt first: s1 \(.*\), s3 \(.*\)\./);
+  });
+
   it('collects accepted versions, builds the manifest and shifts cues by scene length', async () => {
     const { h, id } = await allAccepted();
     const state = await h.store.get(id);

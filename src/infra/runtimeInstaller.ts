@@ -43,7 +43,10 @@ export interface RuntimeInstallerOptions {
 }
 
 /** Everything installRuntime and installPiper put in the runtime folder, besides the copied payload files. */
-const RUNTIME_CHILDREN = ['node_modules', 'browsers', 'piper', 'tmp', '.npm-cache', 'src', 'runtime.json', '.director-cut-runtime'];
+const RUNTIME_CHILDREN = ['node_modules', 'browsers', 'piper', 'tmp', '.npm-cache', 'src', 'dist', 'lib', 'runtime.json', '.director-cut-runtime'];
+
+/** Folders of the payload the installer copies: the kit source (render.mjs reads src/ducking.ts), the built scene bundle and the shared script code. */
+const PAYLOAD_DIRS = ['src', 'dist', 'lib'];
 
 /** Marks a folder as one this installer created, so removeRuntime never deletes anything else. */
 const MARKER = '.director-cut-runtime';
@@ -54,7 +57,7 @@ export async function lockfileHashOf(extensionPath: string): Promise<string> {
 }
 
 /**
- * Hash of the runtime files the installer copies (runtime/src and the top-level scripts), so a runtime whose kit is older
+ * Hash of the runtime files the installer copies (runtime/src, dist, lib and the top-level scripts), so a runtime whose kit is older
  * than the extension is found even when the package lockfile did not change.
  */
 /** The installed extension's files do not change while it runs, so each folder is hashed once. */
@@ -85,7 +88,7 @@ async function computePayloadHash(extensionPath: string): Promise<string> {
       if (e.name === 'node_modules' || e.name === 'test' || e.name.startsWith('.')) continue;
       const r = rel ? `${rel}/${e.name}` : e.name;
       if (e.isDirectory()) {
-        if (rel || e.name === 'src') await walk(path.join(dir, e.name), r);
+        if (rel || PAYLOAD_DIRS.includes(e.name)) await walk(path.join(dir, e.name), r);
       } else if (e.isFile()) {
         h.update(r).update('\0').update(await fsp.readFile(path.join(dir, e.name))).update('\0');
       }
@@ -160,7 +163,7 @@ export class RuntimeInstaller {
 
   private nodeAndNpm(): { node: string; npm: { cmd: string; prefix: string[] } } {
     const node = resolveNode(this.o.nodePath);
-    if (!node) throw new PortError('NODE_MISSING', 'Node.js 18 or newer was not found. Install it from https://nodejs.org');
+    if (!node) throw new PortError('NODE_MISSING', 'Node.js 22.19 or newer was not found. Install it from https://nodejs.org');
     const npm = resolveNpm(node);
     if (!npm) throw new PortError('NPM_MISSING', `npm was not found next to ${node}. Reinstall Node.js.`);
     return { node, npm };
@@ -174,7 +177,19 @@ export class RuntimeInstaller {
     if (!info) return false;
     // Packages only: the copied kit files are refreshed on every Install, and the setup check reports them when stale.
     if (info.lockfileHash !== (await lockfileHashOf(this.o.extensionPath))) return false;
-    return pathExists(path.join(this.o.runtimeRoot, 'node_modules', 'remotion', 'package.json'));
+    if (await this.isOldRemotionRuntime()) return false;
+    return pathExists(path.join(this.o.runtimeRoot, 'node_modules', 'hyperframes', 'package.json'));
+  }
+
+  /** True when the runtime folder still holds the runtime of an older version that rendered with Remotion. */
+  async isOldRemotionRuntime(): Promise<boolean> {
+    if (await pathExists(path.join(this.o.runtimeRoot, 'node_modules', 'remotion', 'package.json'))) return true;
+    try {
+      const pkg = JSON.parse(await fsp.readFile(path.join(this.o.runtimeRoot, 'package.json'), 'utf8')) as { name?: string };
+      return pkg.name === 'director-cut-remotion';
+    } catch {
+      return false;
+    }
   }
 
   async installRuntime(onProgress: ProgressFn, signal: AbortSignal): Promise<void> {
@@ -187,7 +202,14 @@ export class RuntimeInstaller {
     const hash = await lockfileHashOf(this.o.extensionPath);
     const version = await extensionVersionOf(this.o.extensionPath);
     const current = await this.isCurrent();
+    const old = await this.isOldRemotionRuntime();
 
+    if (old) {
+      // The Remotion packages and their browser go; npm ci then installs the HyperFrames runtime in their place.
+      onProgress({ percent: 1, label: 'Replacing the old Remotion runtime with HyperFrames' });
+      this.o.log.info(`Replacing the Remotion runtime in ${root} with the HyperFrames runtime.`);
+      await fsp.rm(this.inside('node_modules'), { recursive: true, force: true });
+    }
     onProgress({ percent: 1, label: 'Copying runtime files' });
     await this.claimRoot();
     await fsp.writeFile(this.inside(MARKER), 'Created by Director\'s Cut. Safe to delete with the command "Remove Runtime".\n');
@@ -228,7 +250,7 @@ export class RuntimeInstaller {
     if (signal.aborted || res.aborted) throw this.aborted(signal);
     if (res.code !== 0) throw new PortError('INSTALL_FAILED', `npm ci failed (exit ${String(res.code)}): ${redact((res.stderrTail || res.stdoutTail).slice(-600))}`);
 
-    onProgress({ percent: 65, label: 'Downloading the render browser' });
+    onProgress({ percent: 65, label: 'Downloading the render browser (HyperFrames Chrome)' });
     const br = await this.o.runner.run({ cmd: node, args: ['ensure-browser.mjs'], cwd: root, signal, label: 'ensure-browser' });
     if (signal.aborted || br.aborted) throw this.aborted(signal);
     if (br.code !== 0) throw new PortError('INSTALL_FAILED', `Downloading the render browser failed (exit ${String(br.code)}): ${redact((br.stderrTail || br.stdoutTail).slice(-600))}`);
@@ -238,15 +260,17 @@ export class RuntimeInstaller {
     onProgress({ percent: 100, label: 'Runtime installed' });
   }
 
-  /** Copies src/, scripts, package.json, package-lock.json and docs. Never node_modules or test. */
+  /** Copies src/, dist/, lib/, scripts, package.json, package-lock.json and docs. Never node_modules or test. */
   private async copyPayload(srcRoot: string): Promise<void> {
     const entries = await fsp.readdir(srcRoot, { withFileTypes: true });
-    await fsp.rm(this.inside('src'), { recursive: true, force: true });
+    for (const d of PAYLOAD_DIRS) await fsp.rm(this.inside(d), { recursive: true, force: true });
+    // Scripts of the Remotion runtime that the HyperFrames runtime does not have.
+    for (const f of ['bundle-scene.mjs', 'tsconfig.json']) await fsp.rm(this.inside(f), { force: true });
     for (const e of entries) {
       if (e.name === 'node_modules' || e.name === 'test' || e.name.startsWith('.')) continue;
       const to = this.inside(e.name);
       if (e.isDirectory()) {
-        if (e.name !== 'src') continue;
+        if (!PAYLOAD_DIRS.includes(e.name)) continue;
         await fsp.cp(path.join(srcRoot, e.name), to, { recursive: true });
       } else if (e.isFile()) {
         await fsp.copyFile(path.join(srcRoot, e.name), to);

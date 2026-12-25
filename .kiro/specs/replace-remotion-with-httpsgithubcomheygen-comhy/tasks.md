@@ -63,10 +63,10 @@ Each spike lives in `spikes/hyperframes/` (not shipped) with a `RESULT.md` that 
 
 ## M7. Model guidance
 
-- [ ] **T7.1** Rewrite `src/agent/prompts/kit-api.md`: `dc-*` and `ss-*` tags, attributes, `DC.props`, `DC.h`, `DC.timeline`, one example per kind, the clock rule. No React props. [R2.6, R7.1]
-- [ ] **T7.2** Rewrite `scene-builder.md` and `scene-builder-card.md` for the new `write_scene` fields. Keep the card prompt short. [R7.1]
-- [ ] **T7.3** Convert `src/agent/prompts/examples.ts` to HTML; add a test that every example passes `sceneScan`, `sceneLint` and `check-scene`. [R7.1, R7.3]
-- [ ] **T7.4** Update the `scene-builder` and `stageshow` skills under `skills/` and any mention in `chat.md`, `director.md`, `critic*.md`. Grep shows no `Remotion`, `Scene.tsx`, `React` in prompts and skills. [R7.1, R8.1]
+- [x] **T7.1** Rewrite `src/agent/prompts/kit-api.md`: `dc-*` and `ss-*` tags, attributes, `DC.props`, `DC.h`, `DC.timeline`, one example per kind, the clock rule. No React props. [R2.6, R7.1]
+- [x] **T7.2** Rewrite `scene-builder.md` and `scene-builder-card.md` for the new `write_scene` fields. Keep the card prompt short. [R7.1]
+- [x] **T7.3** Convert `src/agent/prompts/examples.ts` to HTML; add a test that every example passes `sceneScan`, `sceneLint` and `check-scene`. [R7.1, R7.3]
+- [x] **T7.4** Update the `scene-builder` and `stageshow` skills under `skills/` and any mention in `chat.md`, `director.md`, `critic*.md`. Grep shows no `Remotion`, `Scene.tsx`, `React` in prompts and skills. [R7.1, R8.1]
 
 ## M8. Cleanup and docs
 

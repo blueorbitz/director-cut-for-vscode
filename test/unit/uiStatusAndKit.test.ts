@@ -20,7 +20,7 @@ describe('status bar is short', () => {
 
 describe('scene builder gets the kit reference', () => {
   it('lists the exact props of the parts it uses most', () => {
-    for (const name of ['<SceneFrame> props:', '<StageSurface> props:', '<FauxCursor> props:', '<Window> props:', '<Row> props:', '<Button> props:']) expect(KIT_API).toContain(name);
+    for (const name of ['<dc-scene-frame> (DC.kit.SceneFrame) attributes:', '<dc-stage-surface> (DC.kit.StageSurface) attributes:', '<dc-faux-cursor> (DC.kit.FauxCursor) attributes:', '<ss-window> (DC.stageshow.Window) attributes:', '<ss-row> (DC.stageshow.Row) attributes:', '<ss-button> (DC.stageshow.Button) attributes:']) expect(KIT_API).toContain(name);
     expect(KIT_API).toContain('path: CursorKey[]');
     expect(rolePromptFor('scene-builder')).toContain('# Kit reference');
     expect(rolePromptFor('director')).not.toContain('# Kit reference');

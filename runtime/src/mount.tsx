@@ -6,12 +6,13 @@
 //   <x-my-part></x-my-part>                         a part the scene defined in scene.js with DC.component
 // Attributes become props: `focus-x` is `focusX`; a value that parses as JSON (`[960,540]`, `1.4`, `true`, `{"a":1}`)
 // is that value, else the string. `$scene.cues` or `$data.rows` reads a value from the scene props or the scene data.
-// Plain HTML elements, text, `class` and `style` are kept as they are.
+// Plain HTML elements, text, `class` and `style` are kept as they are. An `x-*` part gets `scene` (the SceneProps).
 //
 // DC.mount(root) reads the markup once, renders it with React for frame 0 and returns one paused GSAP timeline that
 // HyperFrames seeks. Every seek renders the frame it lands on, so a frame always draws the same pixels. The page template
 // registers the timeline: window.__timelines[id] = DC.mount("#stage").
 import React from "react";
+import htm from "htm";
 import { flushSync } from "react-dom";
 import { createRoot, type Root } from "react-dom/client";
 import * as Kit from "./kit";
@@ -121,6 +122,8 @@ function sceneDefaults(name: string, scene: SceneProps): AnyProps {
       return { cues: scene.cues };
     case "RecordedClip":
       return { src: scene.clip ?? "", maskRegions: scene.maskRegions ?? [] };
+    case "__custom":
+      return { scene };
     case "AutoCamera":
     case "CursorTrail":
     case "ClickRipple":
@@ -140,12 +143,13 @@ export function toTree(node: Node, scene: SceneProps, data: AnyProps, key?: numb
   if ((tag === "audio" || tag === "video") && el.classList.contains("clip") && !el.closest("[data-dc-tree]")) return null;
   const type = resolveTag(tag);
   const isPart = typeof type !== "string";
-  const props: AnyProps = isPart ? sceneDefaults(pascal(tag.replace(/^(dc|ss|x)-/, "")), scene) : {};
+  const props: AnyProps = isPart ? sceneDefaults(tag.startsWith("x-") ? "__custom" : pascal(tag.replace(/^(dc|ss)-/, "")), scene) : {};
   if (key !== undefined) props.key = key;
   for (const attr of Array.from(el.attributes)) {
     const n = attr.name;
     if (n === "class") props.className = attr.value;
-    else if (n === "style") props.style = styleObject(attr.value);
+    // `style` is CSS, except on a part where it holds a plain word (dc-auto-camera style="calm").
+    else if (n === "style") props.style = isPart && !attr.value.includes(":") ? attr.value.trim() : styleObject(attr.value);
     else if (n.startsWith("data-") || n.startsWith("aria-")) props[n] = attr.value;
     else if (!isPart) props[n === "for" ? "htmlFor" : camel(n)] = attr.value;
     else props[camel(n)] = parseValue(attr.value, scene, data);
@@ -255,6 +259,8 @@ export const api = {
   probe,
   tags,
   h: React.createElement,
+  /** JSX-like markup in plain JavaScript, no build step: html`<${Window} title="Acme">...</${Window}>`. */
+  html: htm.bind(React.createElement),
   React,
   kit: Kit,
   stageshow: Stageshow,

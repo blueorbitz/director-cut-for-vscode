@@ -103,6 +103,11 @@ export function pageHtml(markup, props, { audio, clip, hasScript, forLint = fals
     `<div id="stage" data-composition-id="${COMPOSITION_ID}" data-start="0" data-duration="${duration}" data-width="${w}" data-height="${h}">`,
   ];
   const tail = [];
+  // The clip is in the static page, so every HyperFrames tool finds it (the snapshot tool only sees media that is there
+  // when the page loads). RecordedClip moves this element into its box, under the camera and the masks.
+  if (clip) {
+    tail.push(`<video id="dc-clip" class="clip" muted playsinline data-start="0" data-duration="${duration}" data-track-index="0" src="${esc(clip)}" style="width:100%;height:100%;object-fit:contain;position:absolute;left:0;top:0"></video>`);
+  }
   if (audio) {
     const audioSecs = Math.min(duration, Number(props.audioSeconds) > 0 ? Number(props.audioSeconds) : duration);
     tail.push(`<audio id="dc-voice" class="clip" data-start="0" data-duration="${audioSecs}" data-track-index="2" data-has-audio="true" src="${esc(audio)}"></audio>`);

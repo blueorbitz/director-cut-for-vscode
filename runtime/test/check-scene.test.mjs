@@ -6,20 +6,22 @@ import path from "node:path";
 import { spawn } from "node:child_process";
 import { RUNTIME, NO_FFMPEG, copyFixture, ensureBundle, hasFfmpeg } from "./helpers/env.mjs";
 import { run, runFrames } from "../check-scene.mjs";
+import { stageScene } from "../lib/stage.mjs";
 
 ensureBundle();
 
 test("a good scene passes lint and gets a still", async () => {
   assert.ok(hasFfmpeg(), NO_FFMPEG);
   const dir = copyFixture("good");
-  const stages = () => (fs.existsSync(path.join(RUNTIME, "tmp")) ? fs.readdirSync(path.join(RUNTIME, "tmp")).filter((f) => f.startsWith("stage-")).length : 0);
-  const before = stages();
   const res = await run(dir);
   assert.equal(res.ok, true, JSON.stringify(res));
   assert.equal(res.durationInFrames, 90);
   assert.deepEqual(res.warnings, []);
   assert.ok(fs.statSync(res.still).size > 5000);
-  assert.equal(stages(), before, "the temp folder is removed");
+  const staged = stageScene(dir);
+  assert.ok(fs.existsSync(path.join(staged.dir, "index.html")));
+  staged.cleanup();
+  assert.equal(fs.existsSync(staged.dir), false, "the temp folder is removed");
 });
 
 test("a lint error fails with the line in scene.html", async () => {

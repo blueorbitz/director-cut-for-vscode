@@ -48,3 +48,22 @@ export function pixelAt(file, t, x, y) {
   const buf = execFileSync("ffmpeg", ["-v", "error", "-ss", String(t), "-i", file, "-frames:v", "1", "-vf", `crop=1:1:${x}:${y},format=rgb24`, "-f", "rawvideo", "-"]);
   return [...buf.subarray(0, 3)];
 }
+
+/** JSON for an HTML attribute written in single quotes. */
+export const attr = (v) => JSON.stringify(v).replace(/'/g, "&#39;");
+
+/**
+ * Writes a scene (markup, props, optional scene.js) to a temp folder and renders the still of `frame` with check-scene.
+ * Returns { png, file } (png from helpers/png.mjs).
+ */
+export async function stillOf(markup, props, frame, js) {
+  const { run } = await import("../../check-scene.mjs");
+  const { readPng } = await import("./png.mjs");
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dc-still-"));
+  fs.writeFileSync(path.join(dir, "scene.html"), markup);
+  fs.writeFileSync(path.join(dir, "props.json"), JSON.stringify(props));
+  if (js) fs.writeFileSync(path.join(dir, "scene.js"), js);
+  const res = await run(dir, { still: true, frame });
+  if (!res.ok) throw new Error(JSON.stringify(res));
+  return { png: readPng(res.still), file: res.still, dir };
+}

@@ -99,6 +99,28 @@ test("a scene cache is written and reused", async () => {
   assert.ok(fs.statSync(out).size > 1000);
 });
 
+test("a recorded clip shows in the still and in the render at the right time", { timeout: 300000 }, async () => {
+  assert.ok(hasFfmpeg(), NO_FFMPEG);
+  const dir = tmp();
+  // Red for the first second, blue after: a frame shows which second of the clip is on screen.
+  execFileSync("ffmpeg", ["-v", "error", "-y", "-f", "lavfi", "-i", "color=c=red:s=640x360:r=25:d=1", "-f", "lavfi", "-i", "color=c=blue:s=640x360:r=25:d=2", "-filter_complex", "[0][1]concat=n=2:v=1", "-c:v", "libvpx", "-b:v", "1M", path.join(dir, "clip.webm")]);
+  fs.writeFileSync(path.join(dir, "scene.html"), `<dc-scene-frame captions="false"><dc-recorded-clip></dc-recorded-clip></dc-scene-frame>`);
+  fs.writeFileSync(path.join(dir, "props.json"), JSON.stringify({ id: "r", title: "R", brand: { name: "A", color: "#000" }, fps: 30, width: 640, height: 360, audioSeconds: 0, padding: 0, durationInFrames: 75, audio: "", clip: "clip.webm", cues: [] }));
+  const { run } = await import("../check-scene.mjs");
+  const { readPng } = await import("./helpers/png.mjs");
+  const early = await run(dir, { frame: 15 });
+  assert.equal(early.ok, true, JSON.stringify(early));
+  const png = readPng(early.still);
+  const i = (180 * png.width + 320) * png.channels;
+  assert.ok(png.data[i] > 200 && png.data[i + 2] < 60, `still at 0.5 s is red (${png.data.slice(i, i + 3).join(",")})`);
+  const out = path.join(tmp(), "p.mp4");
+  const input = path.join(tmp(), "in.json");
+  fs.writeFileSync(input, JSON.stringify({ sceneDir: dir, output: out }));
+  await preview(input);
+  assert.ok(pixelAt(out, 0.5, 320, 180)[0] > 200, "red at 0.5 s");
+  assert.ok(pixelAt(out, 2, 320, 180)[2] > 200, "blue at 2 s");
+});
+
 test("a scene that cannot be staged names the scene", async () => {
   await assert.rejects(
     render({ output: path.join(tmp(), "x.mp4"), fps: 30, width: 640, height: 360, scenes: [{ id: "s9", dir: tmp(), props: { fps: 30, width: 640, height: 360, durationInFrames: 30 } }] }),

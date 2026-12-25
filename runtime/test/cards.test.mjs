@@ -1,10 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import os from "node:os";
 import path from "node:path";
-import { run } from "../bundle-scene.mjs";
-import { readPng, lumaSpread, darkPixels, alphaAt } from "./helpers/png.mjs";
+import { NO_FFMPEG, attr, ensureBundle, hasFfmpeg, stillOf } from "./helpers/env.mjs";
+import { lumaSpread, darkPixels, alphaAt } from "./helpers/png.mjs";
+
+ensureBundle();
 
 const PROPS = {
   id: "card", title: "Card", brand: { name: "Acme", color: "#2563eb" },
@@ -15,42 +16,27 @@ const PROPS = {
 const LONG = "A very long line of text that keeps going well past any sensible limit so that the layout has to cut it with an ellipsis and keep it inside the safe margin of the frame";
 
 const LAYOUTS = {
-  title: `<TitleCard eyebrow="Acme Console" title="${LONG}" subtitle="${LONG}" />`,
-  stat: `<StatCard value="87%" label="Builds that pass on the first try" delta="+12 points" note="${LONG}" />`,
-  statSpark: `<StatCard value="1,284" label="Packages published" delta="+9%" note="Since January" />`,
-  list: `<ListCard title="${LONG}" items={[{ icon: "check", text: "${LONG}" }, { icon: "bolt", text: "Fast" }, { icon: "lock", text: "Safe" }, { icon: "star", text: "Loved" }, { icon: "mail", text: "Simple" }]} />`,
-  quote: `<QuoteCard quote="${LONG} ${LONG}" by="Ada Example" role="Head of Platform, Example Corp" />`,
+  title: `<dc-title-card eyebrow="Acme Console" title="${LONG}" subtitle="${LONG}"></dc-title-card>`,
+  stat: `<dc-stat-card value="87%" label="Builds that pass on the first try" delta="+12 points" note="${LONG}"></dc-stat-card>`,
+  statSpark: `<dc-stat-card value="1,284" label="Packages published" delta="+9%" note="Since January"></dc-stat-card>`,
+  list: `<dc-list-card title="${LONG}" items='${attr([{ icon: "check", text: LONG }, { icon: "bolt", text: "Fast" }, { icon: "lock", text: "Safe" }, { icon: "star", text: "Loved" }, { icon: "mail", text: "Simple" }])}'></dc-list-card>`,
+  quote: `<dc-quote-card quote="${LONG} ${LONG}" by="Ada Example" role="Head of Platform, Example Corp"></dc-quote-card>`,
 };
 
-function sceneSource(inner) {
-  return `import React from "react";
-import { SceneFrame, CardStage, TitleCard, StatCard, ListCard, QuoteCard, type SceneProps } from "@dc/kit";
-export default function Scene(props: SceneProps) {
-  return (
-    <SceneFrame scene={props} captions={false}>
-      <CardStage brand={props.brand}>
-        ${inner}
-      </CardStage>
-    </SceneFrame>
-  );
-}
-`;
-}
+const sceneOf = (inner) => `<dc-scene-frame captions="false">
+  <dc-card-stage brand="$scene.brand">
+    ${inner}
+  </dc-card-stage>
+</dc-scene-frame>`;
 
-async function still(inner, frame, source = sceneSource(inner)) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dc-card-"));
-  fs.writeFileSync(path.join(dir, "Scene.tsx"), source);
-  fs.writeFileSync(path.join(dir, "props.json"), JSON.stringify(PROPS));
-  const res = await run(dir, { still: true, frame });
-  if (!res.ok && /browser|chrom/i.test(JSON.stringify(res))) return { skip: true };
-  assert.equal(res.ok, true, JSON.stringify(res));
-  return { png: readPng(res.still), file: res.still };
+async function still(inner, frame, markup = sceneOf(inner)) {
+  assert.ok(hasFfmpeg(), NO_FFMPEG);
+  return stillOf(markup, PROPS, frame);
 }
 
 for (const [name, inner] of Object.entries(LAYOUTS)) {
-  test(`card layout ${name}: not blank, text stays inside the 96 px margin`, { timeout: 240000 }, async (t) => {
+  test(`card layout ${name}: not blank, text stays inside the 96 px margin`, { timeout: 240000 }, async () => {
     const r = await still(inner, 70);
-    if (r.skip) return t.skip("Remotion browser missing");
     const { png } = r;
     assert.equal(png.width, 1920);
     assert.ok(lumaSpread(png) > 8, "the frame is blank");
@@ -67,46 +53,22 @@ for (const [name, inner] of Object.entries(LAYOUTS)) {
   });
 }
 
-test("a card is empty at frame 0 and full at the hold", { timeout: 240000 }, async (t) => {
+test("a card is empty at frame 0 and full at the hold", { timeout: 240000 }, async () => {
   const first = await still(LAYOUTS.title, 0);
-  if (first.skip) return t.skip("Remotion browser missing");
   const hold = await still(LAYOUTS.title, 60);
   assert.ok(darkPixels(first.png, [0, 0, 1920, 1080], 120) < darkPixels(hold.png, [0, 0, 1920, 1080], 120) / 10, "text is visible before the enter finished");
   assert.ok(darkPixels(hold.png, [0, 0, 1920, 1080], 120) > 2000, "no text at the hold");
 });
 
-test("the example in the card skill type-checks and renders", { timeout: 240000 }, async (t) => {
+test("the example in the card skill renders", { timeout: 240000 }, async () => {
   const md = fs.readFileSync(new URL("../../skills/scene-builder/CARD.md", import.meta.url), "utf8");
-  const code = /```tsx\n([\s\S]*?)```/.exec(md)?.[1];
-  assert.ok(code, "CARD.md has no tsx example");
-  const r = await still("", 70, code);
-  if (r.skip) return t.skip("Remotion browser missing");
+  const markup = /```html\n([\s\S]*?)```/.exec(md)?.[1];
+  assert.ok(markup, "CARD.md has no html example");
+  const r = await still("", 70, markup);
   assert.ok(lumaSpread(r.png) > 8);
 });
 
-test("an existing card scene made with the plain Card still builds and renders", { timeout: 240000 }, async (t) => {
-  const old = `import React from "react";
-import { SceneFrame, Card, type SceneProps } from "@dc/kit";
-export default function Scene(props: SceneProps) {
-  return (<SceneFrame scene={props}><Card title="Welcome" subtitle="Old style" brand={props.brand} /></SceneFrame>);
-}`;
-  const r = await still("", 60, old);
-  if (r.skip) return t.skip("Remotion browser missing");
+test("a scene made with the plain dc-card still renders", { timeout: 240000 }, async () => {
+  const r = await still("", 60, `<dc-scene-frame><dc-card title="Welcome" subtitle="Old style" brand="$scene.brand"></dc-card></dc-scene-frame>`);
   assert.ok(lumaSpread(r.png) > 8);
-});
-
-test("a list of two or six items is a type error", { timeout: 240000 }, async () => {
-  const two = `<ListCard title="T" items={[{ icon: "check", text: "a" }, { icon: "bolt", text: "b" }]} />`;
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dc-card-"));
-  fs.writeFileSync(path.join(dir, "Scene.tsx"), sceneSource(two));
-  fs.writeFileSync(path.join(dir, "props.json"), JSON.stringify(PROPS));
-  const res = await run(dir, { still: false });
-  assert.equal(res.ok, false);
-  assert.equal(res.stage, "typecheck");
-  const item = (n) => `{ icon: "check", text: "${n}" }`;
-  const six = `<ListCard title="T" items={[${[1, 2, 3, 4, 5, 6].map(item).join(",")}]} />`;
-  fs.writeFileSync(path.join(dir, "Scene.tsx"), sceneSource(six));
-  const res6 = await run(dir, { still: false });
-  assert.equal(res6.ok, false);
-  assert.equal(res6.stage, "typecheck");
 });

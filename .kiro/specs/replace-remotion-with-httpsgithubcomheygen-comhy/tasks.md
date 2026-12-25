@@ -35,9 +35,9 @@ Each spike lives in `spikes/hyperframes/` (not shipped) with a `RESULT.md` that 
 
 ## M3. Scene sample set and tests
 
-- [ ] **T3.1** Convert the runtime test fixtures and the four sample scenes (card, faux screen, recorded clip, camera move) to the HTML scene contract. They render without a model. [R9.1, R9.2]
-- [ ] **T3.2** A test run script writes the sample stills to `runtime/test/out/stills/` and prints the list, so the user can review the look by eye. List differences found in `docs/HYPERFRAMES-NOTES.md`. [R2.4, R9.3] [needs FFmpeg]
-- [ ] **T3.3** Replace `runtime/test/bundle-scene`, `final`, `examples` tests with the tests in design section 10; keep the pure-logic tests (`camera`, `cards`, `live`, `frames` logic) running on `@dc/frame`. [R2.3, R8.4]
+- [x] **T3.1** Convert the runtime test fixtures and the four sample scenes (card, faux screen, recorded clip, camera move) to the HTML scene contract. They render without a model. [R9.1, R9.2]
+- [x] **T3.2** A test run script writes the sample stills to `runtime/test/out/stills/` and prints the list, so the user can review the look by eye. List differences found in `docs/HYPERFRAMES-NOTES.md`. [R2.4, R9.3] [needs FFmpeg]
+- [x] **T3.3** Replace `runtime/test/bundle-scene`, `final`, `examples` tests with the tests in design section 10; keep the pure-logic tests (`camera`, `cards`, `live`, `frames` logic) running on `@dc/frame`. [R2.3, R8.4]
 
 ## M4. Extension: scene tooling
 

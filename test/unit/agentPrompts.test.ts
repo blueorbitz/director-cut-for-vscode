@@ -36,7 +36,7 @@ describe('prompts and skills', () => {
     expect(card.startsWith('ROLE: scene-builder\n')).toBe(true);
     expect(card.length).toBeLessThan(4096);
     expect(card).toContain('# Skill: card');
-    expect(card).toContain('StatCard');
+    expect(card).toContain('dc-stat-card');
     expect(card).not.toContain('Kit reference');
     expect(card).not.toContain('# Skill: stageshow');
     expect(card).not.toMatch(/^name: /m);

@@ -4,24 +4,26 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
+import { NO_FFMPEG, RUNTIME, ensureBundle, hasFfmpeg } from "./helpers/env.mjs";
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const EXAMPLE = path.join(ROOT, "..", "skills", "scene-builder", "examples", "faux-table.tsx.txt");
+ensureBundle();
+
+const EXAMPLES = path.join(RUNTIME, "..", "skills", "scene-builder", "examples");
 const PROPS = {
   id: "ex", title: "Example", brand: { name: "Acme", color: "#2563eb" },
   fps: 30, width: 1920, height: 1080, audioSeconds: 0, padding: 0.6,
   durationInFrames: 270, audio: "", cues: [],
 };
 
-test("--frames renders PNGs, a JPEG on request, and a probe with the text, the window and the live marks", { timeout: 600000 }, (t) => {
+test("--frames renders PNGs, a JPEG on request, and a probe with the text, the window and the live marks", { timeout: 600000 }, () => {
+  assert.ok(hasFfmpeg(), NO_FFMPEG);
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dc-frames-"));
-  fs.copyFileSync(EXAMPLE, path.join(dir, "Scene.tsx"));
+  fs.copyFileSync(path.join(EXAMPLES, "faux-table.html.txt"), path.join(dir, "scene.html"));
+  fs.copyFileSync(path.join(EXAMPLES, "faux-table.js.txt"), path.join(dir, "scene.js"));
   fs.writeFileSync(path.join(dir, "props.json"), JSON.stringify(PROPS));
-  const res = spawnSync(process.execPath, [path.join(ROOT, "bundle-scene.mjs"), dir, "--frames", "15,100:j,190"], { encoding: "utf8", cwd: ROOT, env: { ...process.env } });
+  const res = spawnSync(process.execPath, [path.join(RUNTIME, "check-scene.mjs"), dir, "--frames", "15,100:j,190"], { encoding: "utf8", cwd: RUNTIME, env: { ...process.env } });
   const line = res.stdout.trim().split("\n").pop() ?? "";
   const out = JSON.parse(line);
-  if (!out.ok && /browser|chrom/i.test(JSON.stringify(out))) return t.skip("Remotion browser missing");
   assert.equal(out.ok, true, line);
   assert.deepEqual(out.frames.map((f) => f.frame), [15, 100, 190]);
   for (const f of out.frames) assert.ok(fs.statSync(f.png).size > 1000, "png " + f.frame);

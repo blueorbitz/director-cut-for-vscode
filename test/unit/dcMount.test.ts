@@ -93,6 +93,16 @@ DC.props("#a", { fn: function () { return "fn"; } });`;
     expect(w.document.querySelector('i')?.textContent).toBe(JSON.stringify([1.5, [1, 2], 'from data', 'fn']));
   });
 
+  it('builds parts with DC.html and kit hooks, and gives an x- part the scene', () => {
+    const js = `const { html, kit } = DC;
+DC.component("Typed", function Typed(p) { const s = kit.useTyped("billing", 0, 10); return html\`<p class="q">\${p.scene.title}:\${s}</p>\`; });`;
+    const w = page('<x-typed></x-typed>', js);
+    const tl = w.DC.mount('#stage');
+    expect(w.document.querySelector('p.q')?.textContent).toBe('T:');
+    tl.seek(0.5);
+    expect(w.document.querySelector('p.q')?.textContent).toBe('T:billi');
+  });
+
   it('names an unknown tag', () => {
     const w = page('<dc-no-such-part></dc-no-such-part>');
     expect(() => w.DC.mount('#stage')).toThrow(/Unknown tag <dc-no-such-part>/);

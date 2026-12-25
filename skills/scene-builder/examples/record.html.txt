@@ -1,0 +1,12 @@
+<!-- dc-auto-camera wraps the whole clip, so the mask boxes and the overlays move with the picture.
+     The clip, its mask regions and its events come from the scene: no attribute is needed for them. -->
+<dc-scene-frame>
+  <dc-auto-camera style="calm">
+    <dc-recorded-clip>
+      <dc-click-ripple color="$scene.brand.color"></dc-click-ripple>
+      <dc-step-badge n="1" at="click:1" events="$scene.events" color="$scene.brand.color"></dc-step-badge>
+      <x-first-click-callout></x-first-click-callout>
+      <x-typing-badge></x-typing-badge>
+    </dc-recorded-clip>
+  </dc-auto-camera>
+</dc-scene-frame>

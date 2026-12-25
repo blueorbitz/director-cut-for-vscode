@@ -21,7 +21,7 @@ const production = process.argv.includes('--production');
 const rootModules = {
   name: 'root-modules',
   setup(build) {
-    build.onResolve({ filter: /^(react|react-dom|scheduler|lucide-react)(\/.*)?$/ }, (args) => ({ path: require.resolve(args.path) }));
+    build.onResolve({ filter: /^(react|react-dom|scheduler|lucide-react|htm)(\/.*)?$/ }, (args) => ({ path: require.resolve(args.path) }));
   }
 };
 

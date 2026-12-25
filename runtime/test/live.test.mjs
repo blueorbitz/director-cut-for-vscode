@@ -1,10 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
-import { run } from "../bundle-scene.mjs";
-import { readPng, lumaAt, alphaAt } from "./helpers/png.mjs";
+import { NO_FFMPEG, ensureBundle, hasFfmpeg, stillOf } from "./helpers/env.mjs";
+import { lumaAt, alphaAt } from "./helpers/png.mjs";
+
+ensureBundle();
 
 const PROPS = {
   id: "live", title: "Live", brand: { name: "Acme", color: "#2563eb" },
@@ -14,42 +13,36 @@ const PROPS = {
 
 // Skeleton until 1 s, then three rows that stagger in, text typed from 1.5 s with a caret, a toast from 2.5 s to 4.5 s,
 // a button that is pressed at 2 s.
-const SCENE = `import React from "react";
-import { AbsoluteFill } from "remotion";
-import { SceneFrame, Skeleton, Stagger, TextCaret, ToastIn, useLoaded, usePress, useTyped, typingEnd, type SceneProps } from "@dc/kit";
-export default function Scene(props: SceneProps) {
+const MARKUP = `<dc-scene-frame captions="false">
+  <x-live-screen></x-live-screen>
+  <dc-toast-in from="2.5" to="4.5">Saved</dc-toast-in>
+</dc-scene-frame>`;
+const JS = `const { html, kit } = DC;
+const { Skeleton, Stagger, TextCaret, useLoaded, usePress, useTyped, typingEnd } = kit;
+DC.component("LiveScreen", function LiveScreen() {
   const { loading } = useLoaded(1);
   const typed = useTyped("billing", 1.5);
   const press = usePress(2);
-  return (
-    <SceneFrame scene={props} captions={false}>
-      <AbsoluteFill style={{ background: "#ffffff", color: "#000000", fontSize: 48, padding: 120 }}>
-        <div style={{ height: 80 }}>{typed}<TextCaret typingUntil={typingEnd(1.5, 16, 7)} /></div>
-        <div data-testid="rows" style={{ width: 1200 }}>
-          {loading ? <Skeleton rows={3} rowHeight={40} /> : (
-            <Stagger from={1}>
-              <div style={{ height: 70, fontWeight: 700 }}>checkout-web</div>
-              <div style={{ height: 70, fontWeight: 700 }}>billing-service</div>
-              <div style={{ height: 70, fontWeight: 700 }}>notifications</div>
-            </Stagger>
-          )}
-        </div>
-        <div style={{ position: "absolute", left: 120, top: 700, width: 300, height: 90, background: "#2563eb", transform: "scale(" + (1 - 0.1 * press) + ")" }} />
-      </AbsoluteFill>
-      <ToastIn from={2.5} to={4.5}>Saved</ToastIn>
-    </SceneFrame>
-  );
-}
+  const row = { height: 70, fontWeight: 700 };
+  return html\`
+    <div style=\${{ position: "absolute", inset: 0, background: "#ffffff", color: "#000000", fontSize: 48, padding: 120 }}>
+      <div style=\${{ height: 80 }}>\${typed}<\${TextCaret} typingUntil=\${typingEnd(1.5, 16, 7)} /></div>
+      <div style=\${{ width: 1200 }}>
+        \${loading ? html\`<\${Skeleton} rows=\${3} rowHeight=\${40} />\` : html\`
+          <\${Stagger} from=\${1}>
+            <div style=\${row}>checkout-web</div>
+            <div style=\${row}>billing-service</div>
+            <div style=\${row}>notifications</div>
+          <//>\`}
+      </div>
+      <div style=\${{ position: "absolute", left: 120, top: 700, width: 300, height: 90, background: "#2563eb", transform: "scale(" + (1 - 0.1 * press) + ")" }} />
+    </div>\`;
+});
 `;
 
 async function still(frame) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dc-live-"));
-  fs.writeFileSync(path.join(dir, "Scene.tsx"), SCENE);
-  fs.writeFileSync(path.join(dir, "props.json"), JSON.stringify(PROPS));
-  const res = await run(dir, { still: true, frame });
-  if (!res.ok && /browser|chrom/i.test(JSON.stringify(res))) return null;
-  assert.equal(res.ok, true, JSON.stringify(res));
-  return readPng(res.still);
+  assert.ok(hasFfmpeg(), NO_FFMPEG);
+  return (await stillOf(MARKUP, PROPS, frame, JS)).png;
 }
 
 const dark = (png, [x0, y0, w, h], max = 60) => {
@@ -66,9 +59,8 @@ const grey = (png, [x0, y0, w, h]) => {
   return n;
 };
 
-test("loading shows a skeleton and no text; later the rows, the typed text and the toast are there", { timeout: 400000 }, async (t) => {
+test("loading shows a skeleton and no text; later the rows, the typed text and the toast are there", { timeout: 400000 }, async () => {
   const early = await still(15); // 0.5 s
-  if (!early) return t.skip("Remotion browser missing");
   assert.ok(grey(early, [120, 200, 1200, 260]) > 8000, "no skeleton while loading");
   assert.equal(dark(early, [120, 200, 1200, 260]), 0, "text before the data is there");
   assert.equal(dark(early, [135, 100, 600, 80]), 0, "typed text before typing starts (the caret itself is at x 120)");
@@ -81,7 +73,7 @@ test("loading shows a skeleton and no text; later the rows, the typed text and t
   assert.equal(dark(early, [1300, 800, 520, 200], 40), 0, "toast too early");
 });
 
-test("a button shrinks while it is pressed and is back to full size after", { timeout: 400000 }, async (t) => {
+test("a button shrinks while it is pressed and is back to full size after", { timeout: 400000 }, async () => {
   const blue = (png) => {
     let n = 0;
     for (let y = 600; y < 900; y++) for (let x = 100; x < 450; x++) {
@@ -91,7 +83,6 @@ test("a button shrinks while it is pressed and is back to full size after", { ti
     return n;
   };
   const before = await still(30); // 1 s
-  if (!before) return t.skip("Remotion browser missing");
   const pressed = await still(66); // 2.2 s: 6 frames after the press started at frame 60, the deepest point
   const after = await still(90);
   assert.ok(Math.abs(blue(before) - 300 * 90) < 400, `before ${blue(before)}`);

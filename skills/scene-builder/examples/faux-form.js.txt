@@ -1,0 +1,64 @@
+// A staged form: the name and email are typed, the plan is picked, Create is pressed, a toast confirms.
+// The app is drawn at 1280 x 720 and scaled up to fill 86% of the frame, so the text ends up at 24 px or more.
+const { html, kit, stageshow } = DC;
+const { FauxCursor, StageSurface, TextCaret, ToastIn, usePress, useTyped } = kit;
+const { Badge, Button, Icon, Window } = stageshow;
+
+const S = 1.29;
+const APP = { w: 1280, h: 720 };
+const PLANS = ["Starter", "Team", "Enterprise"];
+const NAME = "Northwind Demo";
+const EMAIL = "billing@example.com";
+
+/** A text input: label, box, typed value and a caret that stays on while typing. */
+function Input({ label, value, typing, valid }) {
+  return html`
+    <div>
+      <div style=${{ marginBottom: 8, color: "var(--ss-text)" }}>${label}</div>
+      <div style=${{ display: "flex", alignItems: "center", padding: "12px 16px", borderRadius: 10, background: "var(--ss-surface)", boxShadow: typing ? "0 0 0 2px var(--ss-accent)" : "var(--ss-shadow-window)" }}>
+        <span style=${{ flex: 1 }}>${value}${typing ? html`<${TextCaret} />` : null}</span>
+        ${valid ? html`<${Icon} name="check" size=${20} style=${{ color: "var(--ss-success)" }} />` : null}
+      </div>
+    </div>`;
+}
+
+DC.component("FormScreen", function FormScreen({ scene }) {
+  const name = useTyped(NAME, 1.4);
+  const email = useTyped(EMAIL, 3.2);
+  const press = usePress(5.8);
+  const plan = email.length > 0 ? "Team" : "Starter"; // the plan flips as soon as the email starts
+  const left = (1920 - APP.w * S) / 2;
+  const top = (1080 - APP.h * S) / 2;
+
+  return html`
+    <${StageSurface} accent=${scene.brand.color} width=${1920} height=${1080}>
+      <div style=${{ position: "absolute", left, top, width: APP.w, height: APP.h, transform: `scale(${S})`, transformOrigin: "0 0", fontSize: 19 }}>
+        <${Window} title="New customer" style=${{ width: APP.w, height: APP.h }}>
+          <div style=${{ padding: "40px 64px", color: "var(--ss-text-strong)", display: "flex", flexDirection: "column", gap: 26, maxWidth: 760 }}>
+            <h1 style=${{ margin: 0, fontSize: 34 }}>Create a customer</h1>
+            <${Input} label="Company name" value=${name} typing=${name.length > 0 && name.length < NAME.length} />
+            <${Input} label="Billing email" value=${email} typing=${email.length > 0 && email.length < EMAIL.length} valid=${email === EMAIL} />
+            <div>
+              <div style=${{ marginBottom: 10, color: "var(--ss-text)" }}>Plan</div>
+              <div style=${{ display: "flex", gap: 12 }}>
+                ${PLANS.map((p) => html`<${Badge} key=${p} tone=${p === plan ? "accent" : "neutral"} dot=${p === plan}>${p}<//>`)}
+              </div>
+            </div>
+            <div style=${{ display: "flex", gap: 14, marginTop: 8 }}>
+              <${Button} variant="secondary" size="large">Cancel<//>
+              <${Button} variant="primary" size="large" style=${{ transform: `scale(${1 - 0.06 * press})` }}>Create customer<//>
+            </div>
+          </div>
+        <//>
+      </div>
+      <${FauxCursor}
+        path=${[
+          { t: 0.6, x: 1500, y: 900 },
+          { t: 1.3, x: 700, y: 330, click: true },
+          { t: 3.1, x: 700, y: 470, click: true },
+          { t: 5.7, x: 1050, y: 760, click: true },
+        ]}
+      />
+      <${ToastIn} from=${5.9} to=${8}>Customer created<//>
+    <//>`;
+});

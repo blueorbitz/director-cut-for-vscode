@@ -5,39 +5,34 @@ description: Write a short card scene (title, one number, a short list or a quot
 
 # Card scenes
 
-A card is a short opening, closing or one-idea scene. You do not place anything by pixel. You pick one layout by name, fill its props from the narration, and wrap it in `CardStage`. The layout draws the type, the icon or ring, and the motion.
+A card is a short opening, closing or one-idea scene. You do not place anything by pixel. You pick one layout by name, fill its attributes from the narration, and wrap it in `dc-card-stage`. The layout draws the type, the icon or ring, and the motion.
 
-## The file
+## The scene
 
-```tsx
-import React from "react";
-import { SceneFrame, CardStage, StatCard, type SceneProps } from "@dc/kit";
+`scene.html`:
 
-export default function Scene(props: SceneProps) {
-  return (
-    <SceneFrame scene={props}>
-      <CardStage brand={props.brand}>
-        <StatCard value="87%" label="Builds that pass first try" delta="+12 points" note="Across the last 30 days" />
-      </CardStage>
-    </SceneFrame>
-  );
-}
+```html
+<dc-scene-frame>
+  <dc-card-stage brand="$scene.brand">
+    <dc-stat-card value="87%" label="Builds that pass first try" delta="+12 points" note="Across the last 30 days"></dc-stat-card>
+  </dc-card-stage>
+</dc-scene-frame>
 ```
 
-Import only from `react`, `remotion`, `@dc/kit`. Use exactly one layout per scene.
+A card needs no `scene.js`. Use exactly one layout per scene. Attribute values that are lists are JSON in single quotes.
 
-## Layouts and props
+## Layouts and attributes
 
-- `TitleCard`: `{ title: string; subtitle?: string; eyebrow?: string }`. Opening or closing. Title up to 60 characters, subtitle up to 90.
-- `StatCard`: `{ value: string; label: string; delta?: string; note?: string }`. One big number. A value like `"87%"` draws a ring, any other value draws a rising line. Label up to 40 characters.
-- `ListCard`: `{ title: string; items: Array<{ icon: IconName; text: string }> }`. Three to five items, one short line each (up to 60 characters). `icon` is one of: `check`, `bolt`, `lock`, `star`, `heart`, `bell`, `mail`, `send`, `user`, `file`, `globe`, `calendar`, `clock`, `search`, `gear`, `home`, `play`, `wifi`, `archive`, `card`, `arrow`, `plus`.
-- `QuoteCard`: `{ quote: string; by: string; role?: string }`. Quote up to 160 characters.
+- `dc-title-card`: `title`, `subtitle`, `eyebrow`. Opening or closing. Title up to 60 characters, subtitle up to 90.
+- `dc-stat-card`: `value`, `label`, `delta`, `note`. One big number. A value like `"87%"` draws a ring, any other value draws a rising line. Label up to 40 characters.
+- `dc-list-card`: `title`, `items='[{"icon":"check","text":"Fast"}, ...]'`. Three to five items, one short line each (up to 60 characters). `icon` is one of: `check`, `bolt`, `lock`, `star`, `heart`, `bell`, `mail`, `send`, `user`, `file`, `globe`, `calendar`, `clock`, `search`, `gear`, `home`, `play`, `wifi`, `archive`, `card`, `arrow`, `plus`.
+- `dc-quote-card`: `quote`, `by`, `role`. Quote up to 160 characters.
 
-`CardStage` takes `look="dark"` for a dark card. Default is light. Text longer than the limit is cut with an ellipsis, so write short lines.
+`dc-card-stage` takes `look="dark"` for a dark card. Default is light. Text longer than the limit is cut with an ellipsis, so write short lines.
 
 ## Rules
 
-- Do not use the plain `Card`. Do not add your own text or boxes around the layout.
-- Use real facts from the brief, the narration or `props.data`. Never invent numbers; if the storyboard gives none, use a `TitleCard`.
-- Never put a real name, email, key or token in a card. A `QuoteCard` needs a quote from the brief or the product; if there is none, do not use it.
-- Call `get_job` for the scene and narration, write the whole file, call `write_scene`. Fix exactly the errors it returns.
+- Do not use the plain `dc-card`. Do not add your own text or boxes around the layout.
+- Use real facts from the brief, the narration or the scene data (`$data.name`). Never invent numbers; if the storyboard gives none, use a `dc-title-card`.
+- Never put a real name, email, key or token in a card. A `dc-quote-card` needs a quote from the brief or the product; if there is none, do not use it.
+- Call `get_job` for the scene and narration, write the whole scene, call `write_scene`. Fix exactly the errors it returns.

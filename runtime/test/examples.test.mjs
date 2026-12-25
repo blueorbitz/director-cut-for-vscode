@@ -1,10 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import os from "node:os";
-import path from "node:path";
-import { run } from "../bundle-scene.mjs";
-import { readPng, lumaSpread, alphaAt, lumaAt } from "./helpers/png.mjs";
+import { NO_FFMPEG, ensureBundle, hasFfmpeg, stillOf } from "./helpers/env.mjs";
+import { lumaSpread, alphaAt, lumaAt } from "./helpers/png.mjs";
+
+ensureBundle();
 
 const EXAMPLES = new URL("../../skills/scene-builder/examples/", import.meta.url);
 const PROPS = {
@@ -13,14 +13,11 @@ const PROPS = {
   durationInFrames: 300, audio: "", cues: [],
 };
 
+const read = (f) => fs.readFileSync(new URL(f, EXAMPLES), "utf8");
+
 async function still(name, frame) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dc-ex-"));
-  fs.copyFileSync(new URL(`${name}.tsx.txt`, EXAMPLES), path.join(dir, "Scene.tsx"));
-  fs.writeFileSync(path.join(dir, "props.json"), JSON.stringify(PROPS));
-  const res = await run(dir, { still: true, frame });
-  if (!res.ok && /browser|chrom/i.test(JSON.stringify(res))) return null;
-  assert.equal(res.ok, true, JSON.stringify(res));
-  return readPng(res.still);
+  assert.ok(hasFfmpeg(), NO_FFMPEG);
+  return (await stillOf(read(`${name}.html.txt`), PROPS, frame, read(`${name}.js.txt`))).png;
 }
 
 // pixels that differ clearly between two stills of the same size
@@ -31,9 +28,8 @@ function changed(a, b) {
 }
 
 for (const name of ["faux-table", "faux-form", "faux-dashboard"]) {
-  test(`${name}: type-checks, paints every pixel, and changes between 0.7 s and 6.3 s`, { timeout: 600000 }, async (t) => {
+  test(`${name}: passes lint, paints every pixel, and changes between 0.7 s and 6.3 s`, { timeout: 600000 }, async () => {
     const early = await still(name, 21);
-    if (!early) return t.skip("Remotion browser missing");
     const late = await still(name, 190);
     assert.ok(lumaSpread(early) > 10 && lumaSpread(late) > 10, "blank frame");
     for (const png of [early, late]) for (const [x, y] of [[0, 0], [1919, 0], [0, 1079], [1919, 1079]]) assert.equal(alphaAt(png, x, y), 255);

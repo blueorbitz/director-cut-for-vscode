@@ -5,10 +5,13 @@
   "type": "module",
   "description": "Director's Cut runtime: scene checks, previews and the final cut with HyperFrames, and Playwright capture.",
   "license": "MIT",
-  "engines": { "node": ">=22.19" },
+  "engines": {
+    "node": ">=22.19"
+  },
   "scripts": {
     "test": "node --test \"test/*.test.mjs\"",
-    "ensure-browser": "node ensure-browser.mjs"
+    "ensure-browser": "node ensure-browser.mjs",
+    "sample-stills": "node test/sample-stills.mjs"
   },
   "dependencies": {
     "@hyperframes/lint": "0.10.70",

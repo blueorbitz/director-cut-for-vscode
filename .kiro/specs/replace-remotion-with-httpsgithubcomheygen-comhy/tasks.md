@@ -71,7 +71,7 @@ Each spike lives in `spikes/hyperframes/` (not shipped) with a `RESULT.md` that 
 ## M8. Cleanup and docs
 
 - [x] **T8.1** Grep the whole repo for `remotion`, `Remotion`, `Scene.tsx`, `bundle-scene`, `staticFile`. Fix each hit except the migration note and the old-job handling. Update comments in `src/core/pngStats.ts`, `src/core/config.ts` and the status text. [R8.1]
-- [ ] **T8.2** `NOTICE.md` and licenses: add HyperFrames (Apache 2.0) and GSAP's license terms; keep the Stageshow and brand-icon notices. [R8.3]
+- [x] **T8.2** `NOTICE.md` and licenses: add HyperFrames (Apache 2.0) and GSAP's license terms; keep the Stageshow and brand-icon notices. [R8.3]
 - [ ] **T8.3** `README.md`: setup now needs Node 22.19 and FFmpeg; one migration note about Remotion. [R8.1]
 - [ ] **T8.4** Remove the Remotion packages from every lockfile; run `npm ls` in the extension and the runtime and confirm none remain. [R5.1, R8.1]
 

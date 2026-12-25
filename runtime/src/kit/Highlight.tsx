@@ -1,5 +1,5 @@
 import React from "react";
-import { useCurrentFrame, useVideoConfig } from "remotion";
+import { useCurrentFrame, useVideoConfig } from "../frame";
 import { HIGHLIGHT } from "./theme";
 import { windowOpacity } from "./Callout";
 

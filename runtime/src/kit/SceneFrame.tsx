@@ -1,11 +1,13 @@
 import React from "react";
-import { AbsoluteFill, Audio, Sequence } from "remotion";
+import { AbsoluteFill } from "../frame";
 import { Captions } from "./Captions";
-import { Probe } from "./Probe";
 import { FONT } from "./theme";
 import type { SceneProps } from "./types";
 
-/** Wraps every scene: voice audio, captions, and the font. */
+/**
+ * Wraps every scene: captions and the font. The voice-over is a timed <audio> clip that the scene page template places
+ * outside the kit, so HyperFrames mixes it.
+ */
 export const SceneFrame: React.FC<{ scene: SceneProps; children: React.ReactNode; captions?: boolean }> = ({
   scene,
   children,
@@ -13,12 +15,6 @@ export const SceneFrame: React.FC<{ scene: SceneProps; children: React.ReactNode
 }) => (
   <AbsoluteFill style={{ fontFamily: FONT }}>
     {children}
-    {scene.audio ? (
-      <Sequence from={0}>
-        <Audio src={scene.audio} />
-      </Sequence>
-    ) : null}
     {captions ? <Captions cues={scene.cues} /> : null}
-    {scene.probe ? <Probe /> : null}
   </AbsoluteFill>
 );

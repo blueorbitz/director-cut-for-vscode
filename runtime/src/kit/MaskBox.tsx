@@ -1,5 +1,5 @@
 import React from "react";
-import { useCurrentFrame, useVideoConfig } from "remotion";
+import { useCurrentFrame, useVideoConfig } from "../frame";
 import type { MaskRegion } from "./types";
 
 /** Selectors that are always masked in a recorded clip (R4.8). */

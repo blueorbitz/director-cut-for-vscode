@@ -1,5 +1,4 @@
-import { useEffect } from "react";
-import { continueRender, delayRender } from "remotion";
+// The layout checks read this from the page: check-scene.mjs seeks the scene timeline in a browser and calls DC.probe().
 
 export interface ProbeText {
   /** the text, at most 80 characters */
@@ -69,22 +68,3 @@ export function collectProbe(): ProbeData {
   });
   return data;
 }
-
-/**
- * Mounted by SceneFrame when props.probe is true (only the layout checks set it). After the page has settled it logs one
- * line, `DCPROBE {json}`, which the check script reads from the browser console. It draws nothing.
- */
-export const Probe: React.FC = () => {
-  useEffect(() => {
-    const handle = delayRender("probe");
-    const id = setTimeout(() => {
-      try {
-        console.log("DCPROBE " + JSON.stringify(collectProbe()));
-      } finally {
-        continueRender(handle);
-      }
-    }, 80);
-    return () => clearTimeout(id);
-  }, []);
-  return null;
-};

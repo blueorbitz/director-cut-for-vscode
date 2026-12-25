@@ -17,3 +17,5 @@ export type { StageSurfaceProps } from "./StageSurface";
 export * from "./cards";
 export * from "./camera";
 export * from "./live";
+export { collectProbe } from "./Probe";
+export type { ProbeData, ProbeText } from "./Probe";

@@ -1,5 +1,5 @@
 import React from "react";
-import { useVideoConfig } from "remotion";
+import { useVideoConfig } from "../../frame";
 import type { ClipEvent } from "../types";
 import { Camera } from "./Camera";
 import { planMoves, type CameraStyle, type Move } from "./cameraLogic";

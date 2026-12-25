@@ -1,5 +1,5 @@
 import React from "react";
-import { interpolate, useCurrentFrame, useVideoConfig } from "remotion";
+import { interpolate, useCurrentFrame, useVideoConfig } from "../frame";
 
 export interface ZoomProps {
   /** target point: fractions of the frame (0 to 1) or pixels in the frame (any value above 1) */

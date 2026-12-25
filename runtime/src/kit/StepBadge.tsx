@@ -1,5 +1,5 @@
 import React from "react";
-import { useCurrentFrame, useVideoConfig } from "remotion";
+import { useCurrentFrame, useVideoConfig } from "../frame";
 import { FONT, onColor } from "./theme";
 import { windowOpacity } from "./Callout";
 import { badgePlacement, type EventRef } from "./camera/cameraLogic";

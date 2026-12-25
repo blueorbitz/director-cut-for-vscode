@@ -1,5 +1,5 @@
 import React from "react";
-import { useCurrentFrame, useVideoConfig } from "remotion";
+import { useCurrentFrame, useVideoConfig } from "../../frame";
 import { Icon, type IconName } from "../../stageshow/kit/parts";
 import { useCardMotion } from "./CardStage";
 import { CARD_LIMITS, CARD_TYPE, clipText, initials, percentOf, rowEnter, sparkline } from "./cardLogic";

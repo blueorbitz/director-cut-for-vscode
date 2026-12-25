@@ -1,5 +1,5 @@
 import React from "react";
-import { useCurrentFrame, useVideoConfig } from "remotion";
+import { useCurrentFrame, useVideoConfig } from "../../frame";
 import { StageSurface } from "../StageSurface";
 import { FONT } from "../theme";
 import type { Brand } from "../types";

@@ -1,5 +1,5 @@
 import React from "react";
-import { interpolate, useCurrentFrame, useVideoConfig } from "remotion";
+import { interpolate, useCurrentFrame, useVideoConfig } from "../frame";
 import { FONT, onColor } from "./theme";
 
 export interface CalloutProps {

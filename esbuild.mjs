@@ -1,6 +1,7 @@
 // Builds the extension (Node, CJS) and, when it exists, the webview app (browser, ESM).
 import { existsSync } from 'node:fs';
 import * as esbuild from 'esbuild';
+import { buildRuntime } from './scripts/build-runtime.mjs';
 
 const watch = process.argv.includes('--watch');
 const production = process.argv.includes('--production');
@@ -41,5 +42,5 @@ if (watch) {
   await Promise.all(contexts.map((c) => c.watch()));
   console.log('watching...');
 } else {
-  await Promise.all(configs.map((c) => esbuild.build(c)));
+  await Promise.all([...configs.map((c) => esbuild.build(c)), buildRuntime({ minify: production })]);
 }

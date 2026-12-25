@@ -20,3 +20,4 @@ test/integration/screens/
 test/e2e/screens/
 .director-cut/
 .commandcode/skills
+runtime/dist/

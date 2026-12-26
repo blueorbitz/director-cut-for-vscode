@@ -379,7 +379,7 @@ describe('chat tab (T9.3)', () => {
     expect(html).toContain('Make the card scene shorter');
     expect(html).toContain('Updated to v4.');
     expect(html).toContain('<details class="chat-run chat-run-done">');
-    expect(html).toContain('<details class="chat-run chat-run-running">');
+    expect(html).toContain('<details class="chat-run chat-run-running"');
     expect(html).toContain('Claude Sonnet (own key)');
     expect(html).toContain('role="log"');
   });

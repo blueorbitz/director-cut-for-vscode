@@ -172,6 +172,11 @@ export function createAppContext(deps: JobServiceDeps, options: ServiceOptions =
     log: deps.log,
     redact: (t) => redactor.redact(t),
     clock,
+    onActivity: (jobId, line) => {
+      // The same line goes to the Output channel, so what runs at the back is visible there too.
+      deps.log.info(`[${jobId}${line.sceneId ? `/${line.sceneId}` : ''}] ${line.role}: ${line.text}`);
+      void deps.store.appendLog(jobId, 'activity.jsonl', { at: clock.iso(), ...line }).catch(() => undefined);
+    },
     onRow: (row) => {
       void chat.appendRun(row).catch((err: Error) => deps.log.warn(`Could not write a chat row: ${err.message}`));
     },

@@ -230,6 +230,8 @@ export class Orchestrator {
     if (!run) return;
     run.sceneId = sceneId;
     run.label = label;
+    this.ctx.log.info(`[${jobId}/${sceneId}] ${label}${progress !== undefined ? ` (${Math.round(progress * 100)}%)` : ''}`);
+    void this.ctx.store.appendLog(jobId, 'activity.jsonl', { at: this.ctx.clock.iso(), role: 'phase', sceneId, text: label }).catch(() => undefined);
     if (progress !== undefined) run.progress = progress;
     else delete run.progress;
     this.ctx.emit(jobId, 'progress', label);

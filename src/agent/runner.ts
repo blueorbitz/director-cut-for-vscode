@@ -39,6 +39,8 @@ export interface RunnerDeps {
   redact: (text: string) => string;
   /** Rows for the chat thread. */
   onRow?: (row: RunRow) => void;
+  /** One line for every live event of a run (a step starts, a tool call ends). Written to activity.jsonl in the job folder. */
+  onActivity?: (jobId: string, line: { runId: string; role: string; sceneId?: string; text: string }) => void;
   /** Waits `ms`, rejects when the signal aborts. Tests inject an instant version. */
   sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
   clock?: Clock;
@@ -270,7 +272,17 @@ export class AgentRunner {
       deps.onRow?.(r);
     };
     const startedAt = clock.iso();
+    /** The last few events, shown in the chat row while the run is going, so a long run is not a spinner with no news. */
+    const live: string[] = [];
+    const note = (text: string): void => {
+      const stamp = new Date().toLocaleTimeString('en-GB');
+      live.push(`${stamp} ${text}`);
+      if (live.length > 6) live.shift();
+      row('running', live.join('\n'));
+      deps.onActivity?.(req.jobId, { runId, role: req.role, ...(req.sceneId ? { sceneId: req.sceneId } : {}), text: deps.redact(text) });
+    };
     row('running');
+    note(`Started with ${req.model.name}.`)
 
     let ctxFiles: string[] = [];
     const reads = new Set<string>();
@@ -303,9 +315,11 @@ export class AgentRunner {
         fitToWindow(messages, req.model.maxInputTokens);
         repairToolPairs(messages);
         const sentAt = Date.now();
+        note(`Step ${steps} of ${maxSteps}: waiting for ${req.model.name}.`);
         const { text: stepText, calls: rawCalls } = await this.sendWithRetry(req, messages, tools);
         const stepEntry = { step: steps, modelMs: Date.now() - sentAt, tools: [] as Array<{ name: string; ok: boolean; ms: number }> };
         stepLog.push(stepEntry);
+        note(`Step ${steps}: the model answered in ${secs(stepEntry.modelMs)}${rawCalls.length ? `, asked for ${rawCalls.map((c) => c.name).join(', ')}` : ', no tool call'}.`);
         let calls = normalizeCalls(rawCalls, steps, usedCallIds);
         text = stepText;
         let cutOff: string | undefined;
@@ -354,6 +368,7 @@ export class AgentRunner {
           const toolAt = Date.now();
           const r = await deps.registry.invoke(c.name, c.input, ctx);
           stepEntry.tools.push({ name: c.name, ok: r.ok, ms: Date.now() - toolAt });
+          note(`Tool ${c.name} ${r.ok ? 'done' : 'failed'} in ${secs(Date.now() - toolAt)}.`);
           if (!r.ok) {
             toolFailures += 1;
             if (failures.length < MAX_LOGGED_FAILURES) failures.push(`${c.name}: ${r.text.replace(/\s+/g, ' ').slice(0, 300)}`);

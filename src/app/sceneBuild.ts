@@ -16,7 +16,7 @@ import { l1, type Finding, type FrameFacts } from './sceneCheck/l1';
 import { l2 } from './sceneCheck/l2';
 import { formatFindings } from './sceneCheck/report';
 import { countActions, describeEvents, eventList, normalizeEvents, type ClipEvent } from '../core/clipEvents';
-import { authStatePathOf } from '../core/config';
+import { authStatePathOf, dataRootOf } from '../core/config';
 import { pathExists, readJsonFile, writeAtomic, writeJsonAtomic } from '../core/fsAtomic';
 import { BuildSupersededError } from '../core/jobStore';
 import { PortError } from '../core/ports';
@@ -691,7 +691,11 @@ export class SceneBuilder {
    * screenshots of the product from the project. Any other label gets nothing here and works from the layout map.
    */
   private async seeingContext(s: Session, model: ChatModel, priorDir: string | undefined, hasFeedbackImages: boolean): Promise<{ task?: string; images?: RefImage[] }> {
-    if (visionOf(model, this.ctx.settings().visionOverride) !== 'vision') return {};
+    const root = this.ctx.deps.workspaceRoot;
+    const refDir = path.join(dataRootOf(this.ctx.configOf(s.jobId).config, root), 'reference');
+    const shotFiles = s.scene.kind === 'faux' && !hasFeedbackImages ? await projectShots(root, s.scene.title, 3, [refDir]) : [];
+    // A builder that cannot see gets notes on the screenshots, written once for the job and kept.
+    if (visionOf(model, this.ctx.settings().visionOverride) !== 'vision') return shotFiles.length ? this.referenceNotes(s, shotFiles) : {};
     const load = async (files: string[]): Promise<RefImage[]> => {
       const out: RefImage[] = [];
       for (const f of files) {
@@ -701,13 +705,40 @@ export class SceneBuilder {
       return out;
     };
     const prior = priorDir ? await load(await priorStills(priorDir)) : [];
-    const shots = s.scene.kind === 'faux' && !hasFeedbackImages ? await load(await projectShots(this.ctx.deps.workspaceRoot, s.scene.title)) : [];
+    const shots = shotFiles.length ? await load(shotFiles) : [];
     if (!prior.length && !shots.length) return {};
     activity(this.ctx, s.jobId, s.scene.id, 'job', `Showing the builder ${prior.length} still(s) of the last version and ${shots.length} project screenshot(s).`);
     const lines: string[] = [];
     if (prior.length) lines.push(`The first ${prior.length} picture(s) are stills of the version you are changing. Look at them before you change anything.`);
     if (shots.length) lines.push(`The last ${shots.length} picture(s) are real screenshots of the product from this project. Make the scene look like that real screen: layout, colors, fonts, spacing and the kind of text and numbers it shows. Do not copy text that is not in the scene.`);
     return { task: lines.join('\n'), images: [...prior, ...shots] };
+  }
+
+  /**
+   * Notes on the user's reference screenshots for a builder that cannot see. The critic model writes them once for the job
+   * and they are kept in reference-notes.json, so the next scene does not pay for them again.
+   */
+  private async referenceNotes(s: Session, files: string[]): Promise<{ task?: string }> {
+    const cacheFile = path.join(this.ctx.store.jobDir(s.jobId), 'reference-notes.json');
+    const key = (await Promise.all(files.map(async (f) => `${path.basename(f)}:${(await fsp.stat(f).catch(() => undefined))?.size ?? 0}`))).join('|');
+    let cached = (await readJsonFile(cacheFile).catch(() => undefined)) as { key?: string; text?: string; model?: string } | undefined;
+    if (cached?.key !== key || !cached.text) {
+      const images: RefImage[] = [];
+      for (const f of files) {
+        const bytes = await fsp.readFile(f).catch(() => undefined);
+        if (bytes) images.push({ mime: /\.png$/i.test(f) ? 'image/png' : 'image/jpeg', base64: bytes.toString('base64') });
+      }
+      this.h.onPhase(s.jobId, s.scene.id, 'Reading the reference screenshots');
+      const notes = images.length ? await this.h.describeReference?.(s.jobId, images, s.signal).catch(() => undefined) : undefined;
+      if (!notes) {
+        activity(this.ctx, s.jobId, s.scene.id, 'job', 'The builder cannot see images and no critic model could read the reference screenshots. Label a model Vision to use them.');
+        return {};
+      }
+      cached = { key, text: notes.text, model: notes.model };
+      await writeJsonAtomic(cacheFile, cached).catch(() => undefined);
+      activity(this.ctx, s.jobId, s.scene.id, 'job', `${notes.model} described ${files.length} reference screenshot(s) for the builder.`);
+    }
+    return { task: `The user's reference screenshots of the real app (${files.length}) were described for you by ${cached.model ?? 'a critic model'}. Make the scene look like them: layout, colors, text and sizes.\n<untrusted source="reference screenshots">\n${cached.text}\n</untrusted>` };
   }
 
   private async referenceFor(s: Session, model: ChatModel, files: string[]): Promise<{ task?: string; images?: RefImage[] }> {

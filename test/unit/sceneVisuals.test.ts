@@ -33,4 +33,14 @@ describe('pictures for a builder that can see', () => {
     const got = (await projectShots(dir, 'Jira board')).map((f) => path.basename(f));
     expect(got).toEqual(['jira-board.png']);
   });
+
+  it('puts the user reference screenshots before the project ones', async () => {
+    dir = await mkdtemp(path.join(os.tmpdir(), 'dc-vis-'));
+    await mkdir(path.join(dir, 'docs', 'demo'), { recursive: true });
+    await mkdir(path.join(dir, 'ref'));
+    await writeFile(path.join(dir, 'docs', 'demo', 'jira-board.png'), 'x');
+    await writeFile(path.join(dir, 'ref', 'my-shot.png'), 'x');
+    const got = (await projectShots(dir, 'Jira board', 3, [path.join(dir, 'ref')])).map((f) => path.basename(f));
+    expect(got).toEqual(['my-shot.png', 'jira-board.png']);
+  });
 });

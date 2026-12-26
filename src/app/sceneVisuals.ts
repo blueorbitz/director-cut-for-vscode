@@ -33,16 +33,18 @@ export function rankShots(files: readonly string[], title: string): string[] {
 }
 
 /** Real screenshots of the product kept in the project, at most `n`, best match for the scene title first. */
-export async function projectShots(workspaceRoot: string, title: string, n = 2): Promise<string[]> {
+export async function projectShots(workspaceRoot: string, title: string, n = 2, extraDirs: readonly string[] = []): Promise<string[]> {
   const found: string[] = [];
-  for (const rel of SHOT_DIRS) {
-    const dir = path.join(workspaceRoot, rel);
+  const own: string[] = [];
+  const dirs = [...extraDirs, ...SHOT_DIRS.map((rel) => path.join(workspaceRoot, rel))];
+  for (const [i, dir] of dirs.entries()) {
     for (const f of await fsp.readdir(dir).catch(() => [] as string[])) {
       if (!IMAGE_RE.test(f)) continue;
       const full = path.join(dir, f);
       const st = await fsp.stat(full).catch(() => undefined);
-      if (st?.isFile() && st.size <= MAX_SHOT_BYTES) found.push(full);
+      if (st?.isFile() && st.size <= MAX_SHOT_BYTES) (i < extraDirs.length ? own : found).push(full);
     }
   }
-  return rankShots(found, title).slice(0, n);
+  // Screenshots the user put in the reference folder come first: they chose them for this video.
+  return [...own.sort((a, b) => a.localeCompare(b)), ...rankShots(found, title)].slice(0, n);
 }

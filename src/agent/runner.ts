@@ -144,6 +144,15 @@ function said(text: string): string {
   return t.length > 160 ? `${t.slice(0, 159)}…` : t;
 }
 
+/** One short phrase on what a tool call did, for the reason line of the next round. */
+function outcomeOf(c: { name: string; input: Record<string, unknown> }, r: { ok: boolean; text: string }): string {
+  const target = typeof c.input.path === 'string' ? c.input.path : typeof c.input.dir === 'string' ? c.input.dir : '';
+  const first = r.text.replace(/\s+/g, ' ').trim().slice(0, 220);
+  if (READ_TOOLS.has(c.name)) return `it read ${target || 'the project'}`;
+  if (c.name === 'write_scene') return r.ok ? `it saved the scene and the checks answered: ${first}` : `saving the scene was refused: ${first}`;
+  return r.ok ? `tool ${c.name} answered: ${first.slice(0, 120)}` : `tool ${c.name} failed: ${first.slice(0, 160)}`;
+}
+
 function stampNow(): string {
   return new Date().toLocaleTimeString('en-GB');
 }
@@ -301,6 +310,8 @@ export class AgentRunner {
     let toolFailures = 0;
     const failures: string[] = [];
     let text = '';
+    /** Why the next round happens, in plain words. Shown in the activity stream, so a long run does not look like a loop with no reason. */
+    let why = 'first round: the model reads the task and decides what to look at.';
     const t0 = Date.now();
     /** Timing per step, for the run log: how long the model took and each tool call. */
     const stepLog: Array<{ step: number; modelMs: number; tools: Array<{ name: string; ok: boolean; ms: number }> }> = [];
@@ -325,14 +336,14 @@ export class AgentRunner {
         fitToWindow(messages, req.model.maxInputTokens);
         repairToolPairs(messages);
         const sentAt = Date.now();
-        note(`Step ${steps} of ${maxSteps}: waiting for ${req.model.name}.`);
+        note(`Round ${steps} (a run may use up to ${maxSteps}, most finish sooner). Why: ${why} Waiting for ${req.model.name}.`);
         const { text: stepText, calls: rawCalls } = await this.sendWithRetry(req, messages, tools, (p) => {
           const what = p.chars ? `writing, ${p.chars.toLocaleString('en-US')} characters so far (${secs(p.ms)}): ...${deps.redact(p.tail)}` : `waiting for the model, ${secs(p.ms)}, nothing back yet. It may be thinking or preparing a tool call.`;
           row('running', [...live, `${stampNow()} ${what}`].join('\n'));
         });
         const stepEntry = { step: steps, modelMs: Date.now() - sentAt, tools: [] as Array<{ name: string; ok: boolean; ms: number }> };
         stepLog.push(stepEntry);
-        note(`Step ${steps}: the model answered in ${secs(stepEntry.modelMs)}${rawCalls.length ? `, asked for ${rawCalls.map((c) => c.name).join(', ')}` : ', no tool call'}${stepText.trim() ? `. It said: ${said(stepText)}` : ''}.`);
+        note(`Round ${steps}: the model answered in ${secs(stepEntry.modelMs)}${rawCalls.length ? `, asked for ${rawCalls.map((c) => c.name).join(', ')}` : ', no tool call'}${stepText.trim() ? `. It said: ${said(stepText)}` : ''}.`);
         let calls = normalizeCalls(rawCalls, steps, usedCallIds);
         text = stepText;
         let cutOff: string | undefined;
@@ -351,6 +362,7 @@ export class AgentRunner {
               nudgesLeft -= 1;
               messages.push({ role: 'assistant', parts: [{ type: 'text', text: stepText.slice(0, 400) }] });
               messages.push({ role: 'user', parts: [{ type: 'text', text: cutOffNote(cutOff) }] });
+              why = `its ${cutOff} call was cut off before the end, so it is asked to send it again, shorter if it can.`;
               continue;
             }
           }
@@ -359,6 +371,7 @@ export class AgentRunner {
             nudgesLeft -= 1;
             if (stepText) messages.push({ role: 'assistant', parts: [{ type: 'text', text: stepText }] });
             messages.push({ role: 'user', parts: [{ type: 'text', text: req.mustFinish.nudge }] });
+            why = 'the model stopped talking but the task is not done (the scene is not saved), so it is told to carry on.';
             continue;
           }
           break;
@@ -371,6 +384,7 @@ export class AgentRunner {
         messages.push({ role: 'assistant', parts: assistantParts });
 
         const resultParts: MsgPart[] = [];
+        const outcomes: string[] = [];
         for (const c of calls) {
           toolCalls += 1;
           const ctx = { actor: 'agent' as const, role: req.role, jobId: req.jobId, signal: req.signal, reads, ...(req.sceneId ? { sceneId: req.sceneId } : {}) };
@@ -380,6 +394,7 @@ export class AgentRunner {
           }
           const toolAt = Date.now();
           const r = await deps.registry.invoke(c.name, c.input, ctx);
+          outcomes.push(outcomeOf(c, r));
           stepEntry.tools.push({ name: c.name, ok: r.ok, ms: Date.now() - toolAt });
           note(`Tool ${c.name} ${r.ok ? 'done' : 'failed'} in ${secs(Date.now() - toolAt)}.`);
           if (!r.ok) {
@@ -388,6 +403,8 @@ export class AgentRunner {
           }
           resultParts.push({ type: 'toolResult', id: c.id, text: r.text });
         }
+        const doneNow = req.mustFinish ? await req.mustFinish.done() : undefined;
+        why = `${outcomes.length ? outcomes.join('; ') : 'it asked for nothing'}.${doneNow === false ? ' The task is not finished yet, so it goes another round.' : doneNow === true ? ' The work is saved. The model confirms it is finished.' : ''}`;
         // Near the step limit with the task not done: say so, so the model saves instead of exploring until it stops.
         const left = maxSteps - steps;
         const warn = req.mustFinish && left > 0 && left <= STEPS_WARNING && !(await req.mustFinish.done());

@@ -113,6 +113,9 @@ export function runReport(r: {
   reads: number;
   readBudget?: number;
   failures: readonly string[];
+  /** Time the whole run took, and the part of it spent waiting for the model. */
+  durationMs?: number;
+  modelMs?: number;
   lastText: string;
   runId: string;
 }): string {
@@ -120,6 +123,9 @@ export function runReport(r: {
   lines.push(
     `Steps ${r.steps} of ${r.maxSteps}. Tool calls ${r.toolCalls}${r.toolFailures ? `, ${r.toolFailures} failed` : ''}. Files read ${r.reads}${r.readBudget !== undefined ? ` (limit ${r.readBudget})` : ''}.`
   );
+  if (r.durationMs !== undefined) {
+    lines.push(`Took ${secs(r.durationMs)}${r.modelMs !== undefined ? `, ${secs(r.modelMs)} of it waiting for the model` : ''}.`);
+  }
   if (r.failures.length) {
     lines.push('', r.toolFailures > r.failures.length ? `Failed calls (first ${r.failures.length}):` : 'Failed calls:');
     for (const f of r.failures) lines.push(`- ${f}`);
@@ -128,6 +134,10 @@ export function runReport(r: {
   if (said) lines.push('', `Last thing it said: ${said.length > 400 ? `${said.slice(0, 399)}\u2026` : said}`);
   lines.push('', `Full log: agent-runs.jsonl, run ${r.runId}.`);
   return lines.join('\n');
+}
+
+function secs(ms: number): string {
+  return ms < 10_000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.round(ms / 1000)} s`;
 }
 
 /** Share of the model window a request may fill. The rest is for the answer. */
@@ -269,6 +279,9 @@ export class AgentRunner {
     let toolFailures = 0;
     const failures: string[] = [];
     let text = '';
+    const t0 = Date.now();
+    /** Timing per step, for the run log: how long the model took and each tool call. */
+    const stepLog: Array<{ step: number; modelMs: number; tools: Array<{ name: string; ok: boolean; ms: number }> }> = [];
     let status: RunResult['status'] | 'error' = 'done';
     let errorText: string | undefined;
     try {
@@ -289,7 +302,10 @@ export class AgentRunner {
         steps += 1;
         fitToWindow(messages, req.model.maxInputTokens);
         repairToolPairs(messages);
+        const sentAt = Date.now();
         const { text: stepText, calls: rawCalls } = await this.sendWithRetry(req, messages, tools);
+        const stepEntry = { step: steps, modelMs: Date.now() - sentAt, tools: [] as Array<{ name: string; ok: boolean; ms: number }> };
+        stepLog.push(stepEntry);
         let calls = normalizeCalls(rawCalls, steps, usedCallIds);
         text = stepText;
         let cutOff: string | undefined;
@@ -335,7 +351,9 @@ export class AgentRunner {
             resultParts.push({ type: 'toolResult', id: c.id, text: `Read limit reached (${req.readBudget} reads). Do not read more files. Do the task now with what you know.` });
             continue;
           }
+          const toolAt = Date.now();
           const r = await deps.registry.invoke(c.name, c.input, ctx);
+          stepEntry.tools.push({ name: c.name, ok: r.ok, ms: Date.now() - toolAt });
           if (!r.ok) {
             toolFailures += 1;
             if (failures.length < MAX_LOGGED_FAILURES) failures.push(`${c.name}: ${r.text.replace(/\s+/g, ' ').slice(0, 300)}`);
@@ -367,6 +385,8 @@ export class AgentRunner {
           reads: reads.size,
           ...(req.readBudget !== undefined ? { readBudget: req.readBudget } : {}),
           failures,
+          durationMs: Date.now() - t0,
+          modelMs: stepLog.reduce((n, s) => n + s.modelMs, 0),
           lastText: text,
           runId
         })
@@ -379,6 +399,10 @@ export class AgentRunner {
           role: req.role,
           sceneId: req.sceneId,
           model: { id: req.model.id, vendor: req.model.vendor },
+          imageInput: req.model.imageInput ?? null,
+          images: req.images?.length ?? 0,
+          durationMs: Date.now() - t0,
+          stepLog,
           steps,
           toolCalls,
           toolFailures,

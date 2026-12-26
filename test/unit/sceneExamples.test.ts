@@ -37,7 +37,7 @@ describe('get_example', () => {
 
   it('is for the scene builder while a scene is built', () => {
     expect(tool.roles).toEqual(['scene-builder']);
-    expect(tool.statuses).toEqual(['building']);
+    expect(tool.statuses).toEqual(['building', 'paused']);
   });
 
   it('returns both files of the named example, with the instruction to adapt it', async () => {

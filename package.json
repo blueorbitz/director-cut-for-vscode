@@ -642,6 +642,14 @@
           "default": "info",
           "description": "How much the Director's Cut log records."
         },
+        "directorsCut.model.reasoning": {
+          "type": "object",
+          "default": {},
+          "additionalProperties": {
+            "enum": ["off", "low", "medium", "high"]
+          },
+          "markdownDescription": "How much a model thinks before it answers, as `vendor/id: off, low, medium or high`. Use it for a model that has a thinking option: more thinking copies a reference screenshot more closely but is slower. Example: `{\"bedrock/moonshotai.kimi-k3\": \"high\"}`. A model with no entry gets no option. A provider that refuses the option is retried without it."
+        },
         "directorsCut.model.visionOverride": {
           "type": "object",
           "default": {},

@@ -23,7 +23,7 @@ export function captureSceneTool(env: ToolEnv): ToolDef {
     description: 'Records one `record` scene from the running app with the steps in the storyboard. Returns the result or the reason it failed.',
     inputSchema: { type: 'object', properties: { sceneId: { type: 'string' } }, additionalProperties: false },
     roles: ['capture'],
-    statuses: ['building'],
+    statuses: ['building', 'paused'],
     handler: (input, ctx) => hooks(env).capture(ctx.jobId, sceneOf(input, ctx), ctx.signal)
   };
 }
@@ -39,7 +39,7 @@ export function synthesizeSceneTool(env: ToolEnv): ToolDef {
       additionalProperties: false
     },
     roles: ['voiceover'],
-    statuses: ['building'],
+    statuses: ['building', 'paused'],
     handler: (input, ctx) => hooks(env).synthesize(ctx.jobId, sceneOf(input, ctx), env.redactor.redact(String(input.text)), ctx.signal)
   };
 }
@@ -56,7 +56,7 @@ export function getExampleTool(_env: ToolEnv): ToolDef {
       additionalProperties: false
     },
     roles: ['scene-builder'],
-    statuses: ['building'],
+    statuses: ['building', 'paused'],
     handler: async (input) => {
       const name = String(input.name);
       const text = SCENE_EXAMPLES[name];
@@ -85,7 +85,7 @@ export function writeSceneTool(env: ToolEnv): ToolDef {
       additionalProperties: false
     },
     roles: ['scene-builder'],
-    statuses: ['building'],
+    statuses: ['building', 'paused'],
     handler: (input, ctx) =>
       hooks(env).writeScene(
         ctx.jobId,

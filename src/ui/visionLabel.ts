@@ -4,6 +4,7 @@ import * as vscode from 'vscode';
 import type { ChatModel } from '../agent/modelClient';
 import { nextVisionOverride, visionKey, visionOf } from '../core/vision';
 import type { Logger } from '../core/ports';
+import { parseReasoning, type EffortChoice } from '../core/reasoning';
 import { parseVisionOverride } from './sceneSettings';
 
 let logger: Logger | undefined;
@@ -51,4 +52,27 @@ export async function askVisionIfUnknown(m: ChatModel): Promise<void> {
   const cfg = vscode.workspace.getConfiguration('directorsCut');
   await cfg.update('model.visionOverride', { ...readVisionOverrides(), [visionKey(m)]: pick === yes }, vscode.ConfigurationTarget.Global);
   logger?.info(`Model ${m.name} is now labelled: ${said(pick === yes)}.`);
+}
+
+/**
+ * The VS Code model API does not say whether a model has a thinking option, so ask once per model. More thinking copies a
+ * reference screenshot more closely but is slower. The answer is kept in directorsCut.model.reasoning. Closing the box asks again next time.
+ */
+export async function askThinkingIfNew(m: ChatModel): Promise<void> {
+  const cfg = vscode.workspace.getConfiguration('directorsCut');
+  const all = parseReasoning(cfg.get<unknown>('model.reasoning'));
+  const key = visionKey(m);
+  if (all[key] !== undefined) return;
+  const rows: Array<{ label: string; description: string; value: EffortChoice }> = [
+    { label: 'Off', description: 'No thinking option. Fastest.', value: 'off' },
+    { label: 'Low', description: 'A little thinking', value: 'low' },
+    { label: 'Medium', description: 'Balanced', value: 'medium' },
+    { label: 'High', description: 'Most thinking. Closest copy of a reference, slower.', value: 'high' }
+  ];
+  const pick = await vscode.window.showQuickPick(rows, {
+    title: `Thinking for ${m.name}`,
+    placeHolder: 'Does this model have a thinking option? Pick Off if you are not sure. Change it later in directorsCut.model.reasoning.'
+  });
+  if (!pick) return;
+  await cfg.update('model.reasoning', { ...all, [key]: pick.value }, vscode.ConfigurationTarget.Global);
 }

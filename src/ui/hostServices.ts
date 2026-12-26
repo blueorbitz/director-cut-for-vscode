@@ -7,7 +7,7 @@ import { pickInTwoSteps } from './providerPick';
 import { pickTaskByLabel } from './taskPick';
 import { isTrusted } from './trust';
 import { VISION_WORDS, visionOf } from '../core/vision';
-import { cycleVisionLabel, readVisionOverrides, VISION_BUTTON } from './visionLabel';
+import { askVisionIfUnknown, cycleVisionLabel, readVisionOverrides, VISION_BUTTON } from './visionLabel';
 
 export function mementoStore(memento: vscode.Memento): KeyValueStore {
   return {
@@ -85,5 +85,6 @@ export async function pickModelUi(models: ChatModel[]): Promise<ChatModel | unde
           model: m
         }))
   });
+  if (pick?.model) await askVisionIfUnknown(pick.model);
   return pick?.model;
 }

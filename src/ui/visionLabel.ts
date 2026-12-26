@@ -2,7 +2,7 @@
 // directorsCut.model.visionOverride, so it is the same label in every picker and in settings.
 import * as vscode from 'vscode';
 import type { ChatModel } from '../agent/modelClient';
-import { nextVisionOverride, visionKey } from '../core/vision';
+import { nextVisionOverride, visionKey, visionOf } from '../core/vision';
 import { parseVisionOverride } from './sceneSettings';
 
 export function readVisionOverrides(): Record<string, boolean> {
@@ -21,3 +21,21 @@ export async function cycleVisionLabel(m: ChatModel): Promise<void> {
 }
 
 export const VISION_BUTTON = { icon: 'eye', tooltip: 'Label this model: sees images / no vision / as the model says' } as const;
+
+/**
+ * A model that does not say whether it sees images is unknown, and the app never guesses. Ask the user once, right after
+ * the pick. Yes or No is saved as the label. "Not sure" or closing the box leaves it unknown, and the eye button can set it later.
+ */
+export async function askVisionIfUnknown(m: ChatModel): Promise<void> {
+  if (visionOf(m, readVisionOverrides()) !== 'unknown') return;
+  const yes = 'Yes, it can see images';
+  const no = 'No, text only';
+  const skip = 'Not sure, leave it unknown';
+  const pick = await vscode.window.showQuickPick([yes, no, skip], {
+    title: `${m.name} does not say whether it can see images`,
+    placeHolder: 'Can this model see images? A model that sees gets screenshots and stills when it builds a scene.'
+  });
+  if (pick !== yes && pick !== no) return;
+  const cfg = vscode.workspace.getConfiguration('directorsCut');
+  await cfg.update('model.visionOverride', { ...readVisionOverrides(), [visionKey(m)]: pick === yes }, vscode.ConfigurationTarget.Global);
+}

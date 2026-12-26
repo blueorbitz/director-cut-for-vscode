@@ -9,7 +9,7 @@ import { resolveInside } from '../core/paths';
 import type { PanelActions } from './panelRouter';
 import { pickModelUi } from './hostServices';
 import { pickInTwoSteps } from './providerPick';
-import { cycleVisionLabel, readVisionOverrides, VISION_BUTTON } from './visionLabel';
+import { askVisionIfUnknown, cycleVisionLabel, readVisionOverrides, VISION_BUTTON } from './visionLabel';
 import { readSceneSettings } from './sceneSettings';
 import { VISION_WORDS, visionOf } from '../core/vision';
 import type { ModelState } from './modelState';
@@ -285,6 +285,7 @@ export class Actions implements PanelActions {
       this.notify('warn', `${pick.model.name} is marked "no vision", so it cannot review the picture. Pick another model, or change directorsCut.model.visionOverride.`);
       return;
     }
+    await askVisionIfUnknown(pick.model);
     await this.d.api.setCriticModel(jobId, { id: pick.model.id, vendor: pick.model.vendor });
     this.notify('info', `Critic set to ${pick.model.name} for this video.`);
   }

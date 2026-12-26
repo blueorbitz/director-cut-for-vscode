@@ -28,6 +28,7 @@ import { describeModelError, runRole, trustedRunUrls, type AppContext } from './
 import { findClip, VIDEO } from './finalCut';
 import { activity, took } from './activity';
 import type { Semaphore } from './semaphore';
+import { cachedDigest, fsReader } from './uiDigest';
 
 /** Written next to preview.mp4 when it is full size. A preview without it comes from an older version. */
 export const PREVIEW_MARKER = 'preview.full';
@@ -38,7 +39,7 @@ export const MAX_TYPE_FIXES = 3;
 /** Rounds of style-rule findings (sceneLint) sent back to the builder. After them the scene is kept as it is. */
 export const MAX_LINT_ROUNDS = 2;
 /** Reads the scene builder may do before it must write. It used to read 40+ files and stop without writing. */
-export const SCENE_READ_BUDGET = 12;
+export const SCENE_READ_BUDGET = 6;
 
 /** Result of the last scene check, written next to scene.html in the build folder (so it lands in v<n>/). */
 export const TYPECHECK_FILE = 'typecheck.json';
@@ -614,6 +615,7 @@ export class SceneBuilder {
         : 'There is no layout map for this version. Read the previous scene.html and scene.js below to find the elements the feedback names.';
     }
     const history = feedback ? await this.feedbackHistory(s, priorVersion) : '';
+    const digest = await this.uiDigestText(s);
     const result = await runRole(this.ctx, {
       role: 'scene-builder',
       jobId: s.jobId,
@@ -629,6 +631,7 @@ export class SceneBuilder {
           ? 'In write_scene, set `changes` to one short line per point of the feedback: what you changed, or why you did not. The user reads these lines to check the feedback was used.'
           : '',
         history,
+        digest,
         feedbackMap,
         sceneFiles.length ? 'The previous version of the scene (scene.html, and scene.js when it has one) is included below.' : '',
         `Read at most ${SCENE_READ_BUDGET} files, then call write_scene with the whole scene. The scene is not done until write_scene says ok.`
@@ -652,6 +655,20 @@ export class SceneBuilder {
       }
     });
     s.lastWords = lastWordsOf(result.text) || (/<think>/i.test(result.text) ? '(it only thought out loud and never called write_scene)' : '');
+  }
+
+  /** The UI digest of the project, cached in the job folder. Empty when it cannot be built. Never throws. */
+  private async uiDigestText(s: Session): Promise<string> {
+    try {
+      const file = path.join(this.ctx.store.jobDir(s.jobId), 'ui-digest.txt');
+      const io = { read: (f: string) => fsp.readFile(f, 'utf8').catch(() => undefined), write: (f: string, text: string) => writeAtomic(f, text) };
+      const d = await cachedDigest(fsReader(this.ctx.deps.workspaceRoot), io, file);
+      activity(this.ctx, s.jobId, s.scene.id, 'job', `UI digest  ( UI files,  characters).`);
+      return `The real product UI, found in the project (names, colors, labels and the real file list). Use it instead of guessing paths or exploring:\n<untrusted source="ui digest">\n${this.ctx.redactor.redact(d.text)}\n</untrusted>`;
+    } catch (err) {
+      activity(this.ctx, s.jobId, s.scene.id, 'job', `UI digest skipped: ${err instanceof Error ? err.message : String(err)}`, 'warn');
+      return '';
+    }
   }
 
   /**

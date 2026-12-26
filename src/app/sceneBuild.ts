@@ -260,10 +260,21 @@ export class SceneBuilder {
     else signal.addEventListener('abort', forward, { once: true });
     const session: Session = { jobId, scene, tmpDir, signal: abort.signal, abort, typeChecks: 0, lintRounds: 0, written: false };
     this.sessions.set(jobId, session);
+    const startedAt = Date.now();
+    const timings: Array<{ phase: string; ms: number }> = [];
+    const timed = async (phase: string, fn: () => Promise<void>): Promise<void> => {
+      const t0 = Date.now();
+      try {
+        await fn();
+      } finally {
+        timings.push({ phase, ms: Date.now() - t0 });
+      }
+    };
+    let outcome = 'failed';
     try {
-      if (scene.kind === 'record') await this.captureStep(session, opts, priorDir);
-      await this.voiceStep(session, opts, priorDir);
-      await this.codeStep(session, opts, priorDir, priorVersion);
+      if (scene.kind === 'record') await timed('capture', () => this.captureStep(session, opts, priorDir));
+      await timed('voice', () => this.voiceStep(session, opts, priorDir));
+      await timed('code', () => this.codeStep(session, opts, priorDir, priorVersion));
       if (session.failure) throw new SceneFailure(session.failure);
       if (!session.written) {
         throw new SceneFailure(
@@ -274,7 +285,7 @@ export class SceneBuilder {
             : 'The scene builder did not write a scene that passes the scene check.'
         );
       }
-      await this.finishStep(session);
+      await timed('checks and render', () => this.finishStep(session));
       if (opts.feedback?.trim()) await this.writeFeedbackNote(session, opts);
       if (session.superseded) throw new BuildSupersededError(scene.id);
       // Inside the store lock: a scene edited, removed or cancelled meanwhile is not committed (B-9).
@@ -284,6 +295,7 @@ export class SceneBuilder {
       });
       await fsp.rm(path.join(store.sceneRoot(jobId, scene.id), FAILED_DIR), { recursive: true, force: true }).catch(() => undefined);
       this.setTypecheck(jobId, scene.id, { dir: store.sceneDir(jobId, scene.id, version), issues: [] });
+      outcome = 'ok';
       return version;
     } catch (err) {
       if (session.superseded || err instanceof BuildSupersededError) {
@@ -296,6 +308,22 @@ export class SceneBuilder {
     } finally {
       signal.removeEventListener('abort', forward);
       this.sessions.delete(jobId);
+      await this.logBuild(jobId, scene, opts, priorVersion, outcome, Date.now() - startedAt, timings);
+    }
+  }
+
+  /**
+   * One line in build-log.jsonl per build, and one note in the chat: how long each phase took, and what the build was (a first
+   * build, or feedback on version N). The file sits in the job folder, so it can be sent with a bug report.
+   */
+  private async logBuild(jobId: string, scene: Scene, opts: BuildOptions, priorVersion: number, outcome: string, totalMs: number, timings: ReadonlyArray<{ phase: string; ms: number }>): Promise<void> {
+    const kind = opts.feedback?.trim() ? (opts.feedbackByCritic ? 'critic feedback' : 'feedback') : priorVersion > 0 ? 'rebuild' : 'first build';
+    const sec = (ms: number): string => (ms < 10_000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.round(ms / 1000)} s`);
+    try {
+      await this.ctx.store.appendLog(jobId, 'build-log.jsonl', { at: this.ctx.clock.iso(), sceneId: scene.id, title: scene.title, sceneKind: scene.kind, build: kind, fromVersion: priorVersion, outcome, totalMs, phases: timings, images: opts.feedbackImages?.length ?? 0 });
+      await this.ctx.chat.say(jobId, 'note', `Build log: ${scene.title} (${kind}) ${outcome === 'ok' ? 'done' : 'did not finish'} in ${sec(totalMs)}. ${timings.map((t) => `${t.phase} ${sec(t.ms)}`).join(', ')}. Full log: build-log.jsonl in the job folder.`);
+    } catch (err) {
+      this.ctx.log.warn(`Could not write the build log: ${(err as Error).message}`);
     }
   }
 

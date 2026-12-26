@@ -143,11 +143,11 @@ function FeedbackHistory({ scene }: { scene: SceneView }) {
   );
 }
 
-type RefPick = FeedbackImage & { url: string; key: string };
+export type RefPick = FeedbackImage & { url: string; key: string };
 const MAX_IMAGE_BYTES = 6 * 1024 * 1024;
 
 /** Reads pasted or picked files into pictures for the feedback. Returns why some were left out, or ''. */
-async function readImages(files: File[], room: number): Promise<{ picks: RefPick[]; skipped: string }> {
+export async function readImages(files: File[], room: number, cap = MAX_FEEDBACK_IMAGES): Promise<{ picks: RefPick[]; skipped: string }> {
   const picks: RefPick[] = [];
   const why: string[] = [];
   for (const f of files) {
@@ -160,7 +160,7 @@ async function readImages(files: File[], room: number): Promise<{ picks: RefPick
       continue;
     }
     if (picks.length >= room) {
-      why.push(`only ${MAX_FEEDBACK_IMAGES} images fit`);
+      why.push(`only ${cap} images fit`);
       break;
     }
     const url = await new Promise<string>((ok, fail) => {

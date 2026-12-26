@@ -49,6 +49,9 @@ export class SwitchableService implements JobServiceApi {
   undoAiChange: JobServiceApi['undoAiChange'] = (id) => this.target.undoAiChange(id);
   restoreStoryboard: JobServiceApi['restoreStoryboard'] = (id, v) => this.target.restoreStoryboard(id, v);
   feedback: JobServiceApi['feedback'] = (id, s, t, i) => (i ? this.target.feedback(id, s, t, i) : this.target.feedback(id, s, t));
+  addRefs: JobServiceApi['addRefs'] = (id, s, i) => this.target.addRefs(id, s, i);
+  removeRef: JobServiceApi['removeRef'] = (id, s, n) => this.target.removeRef(id, s, n);
+  refsFromFolder: JobServiceApi['refsFromFolder'] = (id) => this.target.refsFromFolder(id);
   rebuild: JobServiceApi['rebuild'] = (id, s) => this.target.rebuild(id, s);
   editNarration: JobServiceApi['editNarration'] = (id, s, t) => this.target.editNarration(id, s, t);
   reviewScene: JobServiceApi['reviewScene'] = (id, s) => this.target.reviewScene(id, s);
@@ -117,6 +120,9 @@ export function unavailableService(reason: string): JobServiceApi {
     undoAiChange: failAsync,
     restoreStoryboard: failAsync,
     feedback: failAsync,
+    addRefs: failAsync,
+    removeRef: failAsync,
+    refsFromFolder: failAsync,
     rebuild: failAsync,
     editNarration: failAsync,
   reviewScene: failAsync,

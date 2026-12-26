@@ -96,8 +96,20 @@ Paste a screenshot into the feedback box (Ctrl+V), or press **Add image**. Up to
 
 These parts were checked with unit tests, fake models, local renders and the webview test harness. They have not been tried with a real Bedrock or vision model.
 
-## Develop
+## References
 
+On the Storyboard step you can show the builder what the real app looks like.
+
+- **Whole video**: the card "References for the whole video" above the scenes. Press **Add image**, **Paste (Ctrl+V)**, or **Use folder .director-cut/reference** to copy the images of that folder into the job (the folder itself is only read). Up to 8 images.
+- **One scene**: the "References:" row on a scene card, up to 6 images. A scene's own images go first, the project images after them.
+- Each thumbnail has an x to remove it. Deleting a scene deletes its images. Images are PNG or JPEG, 6 MB each, and are kept in the job: `refs/project/` and `scenes/<id>/refs-storyboard/`, listed in `refs.json`. Feedback screenshots stay in `scenes/<id>/refs/`.
+- The scene view shows "References used: N (a scene, b project)" and how they reach the builder. A builder labelled Vision gets them as images. Any other builder gets notes the critic model writes once and keeps in `reference-notes.json` (a new set of images is read again). Together with the images the builder gets the scene title and narration.
+- With no references at all, the builder searches the project as before (`.director-cut/reference`, `docs/demo` and so on).
+- The director is told the names of the project images, never the pictures.
+
+These parts were checked with unit tests, fake models and the webview test harness. They have not been tried with a real model.
+
+## Develop
 ```
 npm install
 npm run check      # types, lint, unit tests

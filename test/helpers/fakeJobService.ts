@@ -260,6 +260,18 @@ export class FakeJobService implements JobServiceApi {
     this.rec('feedback', id, sceneId, text);
     return Promise.resolve();
   }
+  addRefs(id: string, sceneId: string | undefined, images: unknown[]): Promise<void> {
+    this.rec('addRefs', id, sceneId, images.length);
+    return Promise.resolve();
+  }
+  removeRef(id: string, sceneId: string | undefined, name: string): Promise<void> {
+    this.rec('removeRef', id, sceneId, name);
+    return Promise.resolve();
+  }
+  refsFromFolder(id: string): Promise<number> {
+    this.rec('refsFromFolder', id);
+    return Promise.resolve(0);
+  }
   rebuild(id: string, sceneId: string): Promise<void> {
     this.rec('rebuild', id, sceneId);
     return Promise.resolve();

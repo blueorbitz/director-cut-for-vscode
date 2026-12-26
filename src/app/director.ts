@@ -13,6 +13,14 @@ import type { Request } from '../core/schemas';
 import { jobActivity, took } from './activity';
 import { describeModelError, runRole, trustedRunUrls, type AppContext } from './appContext';
 import { readGitRange, type GitRunner } from './gitRange';
+import { projectRefNames } from './references';
+
+/** The names of the reference images the user added for the whole video, so the director can say which scenes use which. Names only: it never sees the pictures. */
+export async function refNamesNote(ctx: AppContext, jobId: string): Promise<string> {
+  const names = await projectRefNames(ctx.store, jobId).catch(() => [] as string[]);
+  if (names.length === 0) return '';
+  return `The user added ${names.length} reference image(s) of the real product for the whole video: ${names.join(', ')}. You cannot see them. Where a scene should match one, say so in that scene's notes. The scene builder gets them.`;
+}
 
 export type UnderstandOutcome = 'storyboard' | 'needsUrl' | 'failed' | 'cancelled' | 'skipped';
 
@@ -106,6 +114,7 @@ export async function runUnderstanding(ctx: AppContext, jobId: string, signal: A
       'Create the first storyboard for this job.',
       `Call get_job for the brief (target ${b.lengthSeconds} seconds, look ${b.look}${b.audience ? `, audience: ${b.audience}` : ''}${b.tone ? `, tone: ${b.tone}` : ''}).`,
       scanNote,
+      await refNamesNote(ctx, jobId),
       'Finish by calling save_storyboard. Do not write scene code.'
     ].join('\n');
     let said = '';
@@ -169,7 +178,8 @@ export async function runAiRequest(ctx: AppContext, jobId: string, req: Request,
     'Apply this change to the storyboard.',
     req.sceneId ? `It is about scene ${req.sceneId}.` : '',
     `Request: ${req.text}`,
-    `The storyboard is at version ${state.storyboardVersion}. Call get_job, then edit_storyboard with ops that change only what was asked. Reply with what changed.`
+    `The storyboard is at version ${state.storyboardVersion}. Call get_job, then edit_storyboard with ops that change only what was asked. Reply with what changed.`,
+    await refNamesNote(ctx, jobId)
   ]
     .filter(Boolean)
     .join('\n');

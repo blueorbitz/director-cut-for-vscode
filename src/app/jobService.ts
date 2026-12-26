@@ -4,7 +4,7 @@ import { readdirSync, promises as fsp } from 'node:fs';
 import path from 'node:path';
 import type { ChatModel } from '../agent/modelClient';
 import { classifyUrl, hostOf } from '../core/urlSafety';
-import { authStatePathOf, type LoadedConfig } from '../core/config';
+import { authStatePathOf, dataRootOf, type LoadedConfig } from '../core/config';
 import { pathExists, readJsonFile } from '../core/fsAtomic';
 import { mergeFormScenes } from '../core/storyboardOps';
 import { resolveInside } from '../core/paths';
@@ -19,6 +19,7 @@ import { createAppContext, describeModelError, runRole, trustedRunUrls, type App
 import { AI_CHANGE_FILE } from '../agent/tools/storyboardTools';
 import type { SaveStoryboardResult } from '../core/jobStore';
 import { jobActivity, took } from './activity';
+import { addRefImages, addRefsFromFolder, pruneSceneRefs, RefError, removeRefImage } from './references';
 import { clearPendingUrl, readPendingUrl, runAiRequest, runUnderstanding, setPendingUrl } from './director';
 import { copyOutputs, findClip } from './finalCut';
 import { PREVIEW_MARKER } from './sceneBuild';
@@ -103,6 +104,14 @@ class JobServiceImpl implements JobService {
     this.ctx = createAppContext(deps, options);
     this.orch = new Orchestrator(this.ctx);
     this.reviewer = this.orch.review;
+    // A scene that left the storyboard takes its reference images with it.
+    deps.store.onDidChange((e) => {
+      if (e.kind !== 'storyboard') return;
+      void this.store
+        .getStoryboard(e.jobId)
+        .then((sb) => (sb ? pruneSceneRefs(this.store, e.jobId, sb.scenes.map((x) => x.id)) : 0))
+        .catch(() => undefined);
+    });
     this.unsubscribe = deps.store.onDidChange((e) => this.ctx.emit(e.jobId, e.kind === 'created' ? 'created' : e.kind === 'removed' ? 'removed' : e.kind === 'storyboard' ? 'storyboard' : e.kind === 'scene' ? 'scene' : 'state'));
   }
 
@@ -552,6 +561,59 @@ class JobServiceImpl implements JobService {
       out.push(`refs/${name}`);
     }
     return out;
+  }
+
+  // ------------------------------------------------------------------ reference images (storyboard step)
+
+  /** The words for where a reference goes, for messages and the activity line. */
+  private async refWhere(id: string, sceneId: string | undefined): Promise<string> {
+    if (!sceneId) return 'the whole video';
+    const sb = await this.store.getStoryboard(id);
+    const sc = sb?.scenes.find((x) => x.id === sceneId);
+    if (!sc) throw new JobUserError(`There is no scene ${sceneId}.`);
+    return `scene ${sc.title}`;
+  }
+
+  async addRefs(id: string, sceneId: string | undefined, images: FeedbackImage[]): Promise<void> {
+    this.assertEditable((await this.store.get(id)).status);
+    const where = await this.refWhere(id, sceneId);
+    try {
+      const stamp = this.ctx.clock.iso().replace(/[^0-9]/g, '').slice(0, 14);
+      const r = await addRefImages(this.store, id, sceneId, images, stamp);
+      this.say(id, `Added ${r.added.length} reference image(s) to ${where}.${r.skipped.length ? ` Left out: ${r.skipped.join('; ')}.` : ''}`, r.skipped.length ? 'warn' : 'info');
+    } catch (err) {
+      if (err instanceof RefError) throw new JobUserError(err.message);
+      throw err;
+    }
+    this.ctx.emit(id, 'state');
+  }
+
+  async removeRef(id: string, sceneId: string | undefined, name: string): Promise<void> {
+    this.assertEditable((await this.store.get(id)).status);
+    const where = await this.refWhere(id, sceneId);
+    if (await removeRefImage(this.store, id, sceneId, name)) this.say(id, `Removed a reference image from ${where}.`);
+    this.ctx.emit(id, 'state');
+  }
+
+  async refsFromFolder(id: string): Promise<number> {
+    this.assertEditable((await this.store.get(id)).status);
+    const root = this.ctx.deps.workspaceRoot;
+    const folder = path.join(dataRootOf(this.ctx.configOf(id).config, root), 'reference');
+    let r;
+    try {
+      r = await addRefsFromFolder(this.store, id, folder);
+    } catch (err) {
+      if (err instanceof RefError) throw new JobUserError(err.message);
+      throw err;
+    }
+    if (r.found === 0) {
+      this.ctx.emit(id, 'notice', 'There are no PNG or JPEG images in .director-cut/reference.');
+    } else {
+      this.say(id, `Copied ${r.added.length} reference image(s) from the project reference folder to the whole video.${r.skipped.length ? ` Left out: ${r.skipped.join('; ')}.` : ''}`, r.skipped.length ? 'warn' : 'info');
+      if (r.added.length === 0 && r.skipped.length === 0) this.ctx.emit(id, 'notice', 'The images of the reference folder are already added.');
+    }
+    this.ctx.emit(id, 'state');
+    return r.added.length;
   }
 
   async rebuild(id: string, sceneId: string): Promise<void> {

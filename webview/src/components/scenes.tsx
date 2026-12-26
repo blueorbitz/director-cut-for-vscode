@@ -4,6 +4,7 @@ import type { SceneStatus } from '../../../src/core/schemas';
 import type { JobView, SceneView, ViewToHost } from '../../../src/shared/protocol';
 import { Btn, Chip, Icon, Progress } from './common';
 import { FeedbackField } from './review';
+import { RefsUsed } from './refs';
 import type { ChipTone } from './common';
 
 type Post = (m: ViewToHost) => void;
@@ -182,6 +183,8 @@ function SceneDetail({ scene, index, job, post }: { scene: SceneView; index: num
           </Chip>
         ) : null}
       </div>
+
+      <RefsUsed used={scene.refsUsed} />
 
       {active ? (
         <div className="scene-progress">

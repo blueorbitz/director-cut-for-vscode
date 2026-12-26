@@ -6,6 +6,7 @@ import type { JobView, ViewToHost } from '../../../src/shared/protocol';
 import { nextSceneId, sameScenes, toEditScenes, toScenes, validateScenes } from '../model';
 import type { Draft, EditScene, UiAction } from '../model';
 import { Btn, Chip, Icon, fmtSeconds } from './common';
+import { ProjectRefs, SceneRefs } from './refs';
 
 const KIND_LABEL: Record<SceneKind, string> = {
   record: 'Record (real app)',
@@ -232,6 +233,8 @@ export function StoryboardView({ job, draft, conflict, dispatch, post, showError
         </Btn>
       </div>
 
+      <ProjectRefs job={job} locked={locked} post={post} />
+
       {problems.list && shownProblems ? (
         <div className="field-error" role="alert">
           <Icon name="error" /> {problems.list}
@@ -329,6 +332,7 @@ export function StoryboardView({ job, draft, conflict, dispatch, post, showError
                   disabled={locked}
                   onChange={(e) => patch(s.id, { narration: e.target.value })}
                 />
+                <SceneRefs job={job} sceneId={s.id} number={n} locked={locked} post={post} saved={Boolean(view)} />
                 {shownProblems && p?.title ? (
                   <div className="field-error" role="alert">
                     <Icon name="error" /> Scene {n}: {p.title}

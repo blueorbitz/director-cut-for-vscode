@@ -6,6 +6,7 @@ import path from 'node:path';
 import { ModelError, type ChatModel } from '../agent/modelClient';
 import { visionOf } from '../core/vision';
 import { priorStills, projectShots } from './sceneVisuals';
+import { refFilesFor } from './references';
 import { describeLint, lintScene } from '../agent/sceneLint';
 import { describeScan, MAX_SCENE_BYTES, scanScene, scriptSyntaxIssues } from '../agent/sceneScan';
 import { ToolError } from '../agent/toolRegistry';
@@ -166,6 +167,8 @@ export interface FeedbackNote {
   changes?: string[];
 }
 const REF_NOTES_FILE = 'reference-notes.txt';
+/** Most reference images sent to (or described for) one scene build: the scene's own first, then the project's. */
+const MAX_BUILDER_REFS = 8;
 
 const VOICE_PROVIDERS = ['piper', 'openai', 'elevenlabs', 'none'] as const;
 type VoiceProviderName = (typeof VOICE_PROVIDERS)[number];
@@ -711,9 +714,26 @@ export class SceneBuilder {
   private async seeingContext(s: Session, model: ChatModel, priorDir: string | undefined, hasFeedbackImages: boolean): Promise<{ task?: string; images?: RefImage[] }> {
     const root = this.ctx.deps.workspaceRoot;
     const refDir = path.join(dataRootOf(this.ctx.configOf(s.jobId).config, root), 'reference');
-    const shotFiles = s.scene.kind === 'faux' && !hasFeedbackImages ? await projectShots(root, s.scene.title, 3, [refDir]) : [];
+    // The references the user set in the storyboard come first: the scene's own, then the project's. Only when there are
+    // none does the old search of the project (reference folder, docs/demo and so on) apply.
+    const chosen = await refFilesFor(this.ctx.store, s.jobId, s.scene.id);
+    const chosenFiles = [...chosen.scene, ...chosen.project].slice(0, MAX_BUILDER_REFS);
+    const shotFiles = chosenFiles.length ? chosenFiles : s.scene.kind === 'faux' && !hasFeedbackImages ? await projectShots(root, s.scene.title, 3, [refDir]) : [];
+    const sees = visionOf(model, this.ctx.settings().visionOverride) === 'vision';
+    if (chosenFiles.length) {
+      const nScene = Math.min(chosen.scene.length, chosenFiles.length);
+      activity(
+        this.ctx,
+        s.jobId,
+        s.scene.id,
+        'job',
+        `The builder gets ${chosenFiles.length} reference image(s) (${nScene} from the scene, ${chosenFiles.length - nScene} from the project), ${sees ? 'sent as images' : 'as notes written by the critic model'}.`
+      );
+    }
+    const about = chosenFiles.length ? `The scene is "${s.scene.title}" (${s.scene.kind}). Its narration: "${short(this.ctx.redactor.redact(s.scene.narration ?? ''), 600)}". Use the references for this scene.` : '';
+    const withAbout = (r: { task?: string; images?: RefImage[] }): { task?: string; images?: RefImage[] } => (about && r.task ? { ...r, task: `${r.task}\n${about}` } : r);
     // A builder that cannot see gets notes on the screenshots, written once for the job and kept.
-    if (visionOf(model, this.ctx.settings().visionOverride) !== 'vision') return shotFiles.length ? this.referenceNotes(s, shotFiles) : {};
+    if (!sees) return shotFiles.length ? withAbout(await this.referenceNotes(s, shotFiles)) : {};
     const load = async (files: string[]): Promise<RefImage[]> => {
       const out: RefImage[] = [];
       for (const f of files) {
@@ -729,7 +749,7 @@ export class SceneBuilder {
     const lines: string[] = [];
     if (prior.length) lines.push(`The first ${prior.length} picture(s) are stills of the version you are changing. Look at them before you change anything.`);
     if (shots.length) lines.push(`The last ${shots.length} picture(s) are real screenshots of the product from this project. Make the scene look like that real screen: layout, colors, fonts, spacing and the kind of text and numbers it shows. Do not copy text that is not in the scene.`);
-    return { task: lines.join('\n'), images: [...prior, ...shots] };
+    return withAbout({ task: lines.join('\n'), images: [...prior, ...shots] });
   }
 
   /**
@@ -739,8 +759,12 @@ export class SceneBuilder {
   private async referenceNotes(s: Session, files: string[]): Promise<{ task?: string }> {
     const cacheFile = path.join(this.ctx.store.jobDir(s.jobId), 'reference-notes.json');
     const key = (await Promise.all(files.map(async (f) => `${path.basename(f)}:${(await fsp.stat(f).catch(() => undefined))?.size ?? 0}`))).join('|');
-    let cached = (await readJsonFile(cacheFile).catch(() => undefined)) as { key?: string; text?: string; model?: string } | undefined;
-    if (cached?.key !== key || !cached.text) {
+    // One entry per set of pictures (names and sizes), so a scene with its own images does not throw away the project's notes.
+    type Notes = { key?: string; text?: string; model?: string; byKey?: Record<string, { text: string; model: string }> };
+    const stored = (await readJsonFile(cacheFile).catch(() => undefined)) as Notes | undefined;
+    const hit = stored?.byKey?.[key] ?? (stored?.key === key && stored.text ? { text: stored.text, model: stored.model ?? '' } : undefined);
+    let cached: { text?: string; model?: string } = hit ?? {};
+    if (!hit) {
       const images: RefImage[] = [];
       for (const f of files) {
         const bytes = await fsp.readFile(f).catch(() => undefined);
@@ -752,8 +776,9 @@ export class SceneBuilder {
         activity(this.ctx, s.jobId, s.scene.id, 'job', 'The builder cannot see images and no critic model could read the reference screenshots. Label a model Vision to use them.');
         return {};
       }
-      cached = { key, text: notes.text, model: notes.model };
-      await writeJsonAtomic(cacheFile, cached).catch(() => undefined);
+      cached = { text: notes.text, model: notes.model };
+      const byKey = { ...(stored?.byKey ?? {}), [key]: { text: notes.text, model: notes.model } };
+      await writeJsonAtomic(cacheFile, { key, text: notes.text, model: notes.model, byKey }).catch(() => undefined);
       activity(this.ctx, s.jobId, s.scene.id, 'job', `${notes.model} described ${files.length} reference screenshot(s) for the builder.`);
     }
     return { task: `The user's reference screenshots of the real app (${files.length}) were described for you by ${cached.model ?? 'a critic model'}. Make the scene look like them: layout, colors, text and sizes.\n<untrusted source="reference screenshots">\n${cached.text}\n</untrusted>` };

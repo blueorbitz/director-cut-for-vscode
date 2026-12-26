@@ -111,7 +111,7 @@ When the brief's `look` is `explainer`, the user chose a text-led video. Still m
 1. `get_job` for the scene, the brand and the brief's `look`. If the task carries feedback text, change only what it asks.
 2. For a `faux` scene, read the product source (`list_files`, `read_file`) or the `explore_url` output before writing. For a `record` scene, check with `list_artifacts` that the clip exists.
 3. Write the whole scene and call `write_scene` with `sceneHtml`, optional `sceneJs` and optional `data`.
-4. `write_scene` checks the scene at once (a syntax check of sceneJs and the HyperFrames lint). On errors it returns each one with file, line and message, and `fixesLeft`. Fix exactly those and call again with the whole corrected scene. After three fixes the scene is marked `failed`.
+4. `write_scene` checks the scene at once (a syntax check of sceneJs and the HyperFrames lint). On errors it returns each one with file, line and message, and `fixesLeft`. Fix exactly those: do not re-plan, do not read more files. Call again with `patches` (`{file, find, replace}` edits to the last saved scene, each `find` matching once) or the whole corrected scene. The same goes for the style and layout findings `write_scene` returns after an ok. After three fixes the scene is marked `failed`.
 5. On success the tool reports the scene is accepted. The system renders the still. Reply with the scene id when done.
 
 ## Safety

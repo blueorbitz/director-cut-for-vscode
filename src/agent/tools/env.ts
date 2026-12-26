@@ -39,8 +39,8 @@ export interface SceneHooks {
   capture(jobId: string, sceneId: string, signal: AbortSignal): Promise<string>;
   synthesize(jobId: string, sceneId: string, text: string, signal: AbortSignal): Promise<string>;
   /** Writes scene.html (and scene.js) into the open build, checks them and returns the report for the model. */
-  /** `changes`: the builder's own lines on what it changed for the feedback, one per point. */
-  writeScene(jobId: string, sceneId: string, sceneHtml: string, sceneJs: string | undefined, data: Record<string, unknown> | undefined, signal: AbortSignal, changes?: string[]): Promise<string>;
+  /** `changes`: the builder's own lines on what it changed for the feedback, one per point. patches: edits to the last saved scene instead of a whole scene (sceneHtml is then empty). */
+  writeScene(jobId: string, sceneId: string, sceneHtml: string, sceneJs: string | undefined, data: Record<string, unknown> | undefined, signal: AbortSignal, changes?: string[], patches?: Array<{ file: string; find: string; replace: string }>): Promise<string>;
 }
 
 export interface ToolEnv {

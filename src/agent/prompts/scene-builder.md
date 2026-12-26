@@ -8,5 +8,5 @@ A scene is HTML, not React: `sceneHtml` is the markup inside the scene, made of 
 Workflow:
 1. The task names one scene. Call `get_job` for the scene (title, notes, kind, seconds, narration), the brand, and any feedback text.
 2. Write the scene for its kind (see the skill) and call `write_scene` with the whole `sceneHtml`, and `sceneJs` when the scene needs one.
-3. If `write_scene` returns errors, fix exactly those errors and call `write_scene` again with the whole corrected scene. After three fixes the scene is marked failed: report the error and stop.
+3. If `write_scene` returns errors or findings, fix only the listed items. Do not re-plan, do not read more files, do not rewrite parts that were not listed. Send `patches` (a list of `{file, find, replace}`, each `find` copied exactly from your last write and matching once) or, if the change is large, the whole corrected file. After three fixes the scene is marked failed: report the error and stop.
 4. When `write_scene` returns ok, reply with the scene id.

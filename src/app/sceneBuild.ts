@@ -28,6 +28,7 @@ import { describeModelError, runRole, trustedRunUrls, type AppContext } from './
 import { findClip, VIDEO } from './finalCut';
 import { activity, took } from './activity';
 import type { Semaphore } from './semaphore';
+import { applyPatches, PatchError } from './scenePatch';
 import { cachedDigest, fsReader } from './uiDigest';
 
 /** Written next to preview.mp4 when it is full size. A preview without it comes from an older version. */
@@ -203,7 +204,7 @@ export class SceneBuilder {
     this.hooks = {
       capture: (jobId, sceneId, signal) => this.captureHook(jobId, sceneId, signal),
       synthesize: (jobId, sceneId, text, signal) => this.synthesizeHook(jobId, sceneId, text, signal),
-      writeScene: (jobId, sceneId, html, js, data, signal, changes) => this.writeSceneHook(jobId, sceneId, html, js, data, signal, changes)
+      writeScene: (jobId, sceneId, html, js, data, signal, changes, patches) => this.writeSceneHook(jobId, sceneId, html, js, data, signal, changes, patches)
     };
   }
 
@@ -793,17 +794,31 @@ export class SceneBuilder {
   private async writeSceneHook(
     jobId: string,
     sceneId: string,
-    html: string,
-    js: string | undefined,
+    htmlIn: string,
+    jsIn: string | undefined,
     data: Record<string, unknown> | undefined,
     signal: AbortSignal,
-    changes?: string[]
+    changes?: string[],
+    patches?: Array<{ file: string; find: string; replace: string }>
   ): Promise<string> {
     const { ctx } = this;
     const s = this.session(jobId, sceneId);
     const status = (await ctx.store.get(jobId)).scenes[sceneId]?.status;
     if (status !== 'building') throw new ToolError(`Scene ${sceneId} is ${String(status)}. The user must ask for a rebuild first.`);
     if (s.failure) throw new ToolError(`Scene ${sceneId} has failed: ${s.failure}. Stop.`);
+    let html = htmlIn;
+    let js = jsIn;
+    if (patches) {
+      // Edits to the last saved scene of this build. A scene that was never saved has nothing to edit.
+      if (s.typeChecks === 0) throw new ToolError('patches: no scene is saved yet. Send the whole scene with sceneHtml.');
+      const saved = { html: await fsp.readFile(path.join(s.tmpDir, 'scene.html'), 'utf8').catch(() => ''), js: (await pathExists(path.join(s.tmpDir, 'scene.js'))) ? await fsp.readFile(path.join(s.tmpDir, 'scene.js'), 'utf8') : undefined };
+      try {
+        ({ html, js } = applyPatches(saved, patches));
+      } catch (err) {
+        if (err instanceof PatchError) throw new ToolError(err.message);
+        throw err;
+      }
+    }
     if (!html.trim()) throw new ToolError('sceneHtml: is empty');
     const script = js?.trim() ? js : '';
     if (Buffer.byteLength(html, 'utf8') + Buffer.byteLength(script, 'utf8') > MAX_SCENE_BYTES) throw new ToolError('sceneHtml and sceneJs: are too large');
@@ -847,7 +862,7 @@ export class SceneBuilder {
       const what = checks.findings.length === 0 ? `style rule${count > 1 ? 's' : ''}` : hits.length === 0 ? `layout check${count > 1 ? 's' : ''}` : 'style rules and layout checks';
       if (s.lintRounds <= MAX_LINT_ROUNDS) {
         const map = checks.findings.length > 0 && checks.map ? `\n\n${ctx.redactor.redact(checks.map)}` : '';
-        return `ok: ${passed}, but it breaks ${count} ${what} (round ${s.lintRounds} of ${MAX_LINT_ROUNDS}). Fix these and call write_scene again with the whole scene, or reply done if you cannot:\n${text}${map}`;
+        return `ok: ${passed}, but it breaks ${count} ${what} (round ${s.lintRounds} of ${MAX_LINT_ROUNDS}). Fix only the listed items: do not re-plan and do not read more files. Call write_scene again with just \`patches\` (or the whole corrected file), or reply done if you cannot:\n${text}${map}`;
       }
       return `ok: ${passed}. Notes (not fixed, the scene is kept):\n${text}`;
     }
@@ -857,7 +872,7 @@ export class SceneBuilder {
       throw new ToolError(`${s.failure}. The scene is marked failed. Stop.`);
     }
     const left = (this.ctx.options.maxTypecheckRetries ?? MAX_TYPE_FIXES) - fixesUsed;
-    return `errors (fixesLeft ${left}). Fix exactly these and call write_scene again with the whole corrected scene:\n${ctx.redactor.redact(formatIssues(issues))}`;
+    return `errors (fixesLeft ${left}). Fix exactly these, do not re-plan and do not read more files. Call write_scene again with just \`patches\` (exact edits to the saved scene) or the whole corrected scene:\n${ctx.redactor.redact(formatIssues(issues))}`;
   }
 
   /**

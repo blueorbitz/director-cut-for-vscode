@@ -9,6 +9,7 @@ import { resolveInside } from '../core/paths';
 import type { PanelActions } from './panelRouter';
 import { pickModelUi } from './hostServices';
 import { pickInTwoSteps } from './providerPick';
+import { cycleVisionLabel, readVisionOverrides, VISION_BUTTON } from './visionLabel';
 import { readSceneSettings } from './sceneSettings';
 import { VISION_WORDS, visionOf } from '../core/vision';
 import type { ModelState } from './modelState';
@@ -250,7 +251,7 @@ export class Actions implements PanelActions {
     const rank = { vision: 0, unknown: 1, none: 2 } as const;
     type Item = vscode.QuickPickItem & { model?: (typeof models)[number]; clear?: true };
     const rowsOf = (list: typeof models): Item[] => {
-      const rows = list.map((m) => ({ m, v: visionOf(m, overrides) })).sort((a, b) => rank[a.v] - rank[b.v] || a.m.name.localeCompare(b.m.name));
+      const rows = list.map((m) => ({ m, v: visionOf(m, readVisionOverrides()) })).sort((a, b) => rank[a.v] - rank[b.v] || a.m.name.localeCompare(b.m.name));
       const items: Item[] = [];
       let sepDone = false;
       for (const { m, v } of rows) {
@@ -266,6 +267,7 @@ export class Actions implements PanelActions {
       title: 'Critic model for this video',
       placeHolder: 'Pick a model that can see images. It reviews a scene and writes the feedback for you to edit.',
       models,
+      rowButton: { ...VISION_BUTTON, onClick: cycleVisionLabel },
       extra: [{ label: 'Use the setting, or the builder when it can see', description: 'Clears the pick for this video', clear: true }],
       providerDetail: (list) => {
         const seeing = list.filter((m) => visionOf(m, overrides) === 'vision').length;

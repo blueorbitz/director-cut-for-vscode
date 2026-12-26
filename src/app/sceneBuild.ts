@@ -5,6 +5,7 @@ import { promises as fsp } from 'node:fs';
 import path from 'node:path';
 import { ModelError, type ChatModel } from '../agent/modelClient';
 import { visionOf } from '../core/vision';
+import { priorStills, projectShots } from './sceneVisuals';
 import { describeLint, lintScene } from '../agent/sceneLint';
 import { describeScan, MAX_SCENE_BYTES, scanScene, scriptSyntaxIssues } from '../agent/sceneScan';
 import { ToolError } from '../agent/toolRegistry';
@@ -629,7 +630,13 @@ export class SceneBuilder {
         .filter(Boolean)
         .join('\n'),
       ...(sceneFiles.length ? { sceneFiles } : {}),
-      ...(opts.feedbackImages?.length ? { prepare: (model: ChatModel) => this.referenceFor(s, model, opts.feedbackImages ?? []) } : {}),
+      prepare: async (model: ChatModel) => {
+        const refs = opts.feedbackImages?.length ? await this.referenceFor(s, model, opts.feedbackImages) : {};
+        const seen = await this.seeingContext(s, model, priorDir, !!opts.feedbackImages?.length);
+        const images = [...(refs.images ?? []), ...(seen.images ?? [])];
+        const task = [refs.task, seen.task].filter(Boolean).join('\n');
+        return { ...(task ? { task } : {}), ...(images.length ? { images } : {}) };
+      },
       readBudget: SCENE_READ_BUDGET,
       mustFinish: {
         done: () => s.written || !!s.failure,
@@ -671,6 +678,30 @@ export class SceneBuilder {
       ...(s.changes?.length ? { changes: s.changes } : {})
     };
     await writeJsonAtomic(path.join(s.tmpDir, FEEDBACK_NOTE_FILE), note).catch((err: Error) => this.ctx.log.warn(`Could not keep the feedback of ${s.scene.id}: ${err.message}`));
+  }
+
+  /**
+   * What a builder labelled Vision gets to look at: the stills of the version it is changing, and for a faux scene real
+   * screenshots of the product from the project. Any other label gets nothing here and works from the layout map.
+   */
+  private async seeingContext(s: Session, model: ChatModel, priorDir: string | undefined, hasFeedbackImages: boolean): Promise<{ task?: string; images?: RefImage[] }> {
+    if (visionOf(model, this.ctx.settings().visionOverride) !== 'vision') return {};
+    const load = async (files: string[]): Promise<RefImage[]> => {
+      const out: RefImage[] = [];
+      for (const f of files) {
+        const bytes = await fsp.readFile(f).catch(() => undefined);
+        if (bytes) out.push({ mime: /\.png$/i.test(f) ? 'image/png' : 'image/jpeg', base64: bytes.toString('base64') });
+      }
+      return out;
+    };
+    const prior = priorDir ? await load(await priorStills(priorDir)) : [];
+    const shots = s.scene.kind === 'faux' && !hasFeedbackImages ? await load(await projectShots(this.ctx.deps.workspaceRoot, s.scene.title)) : [];
+    if (!prior.length && !shots.length) return {};
+    this.ctx.log.info(`Scene ${s.scene.id}: the builder can see, so it gets ${prior.length} still(s) of the previous version and ${shots.length} project screenshot(s).`);
+    const lines: string[] = [];
+    if (prior.length) lines.push(`The first ${prior.length} picture(s) are stills of the version you are changing. Look at them before you change anything.`);
+    if (shots.length) lines.push(`The last ${shots.length} picture(s) are real screenshots of the product from this project. Make the scene look like that real screen: layout, colors, fonts, spacing and the kind of text and numbers it shows. Do not copy text that is not in the scene.`);
+    return { task: lines.join('\n'), images: [...prior, ...shots] };
   }
 
   private async referenceFor(s: Session, model: ChatModel, files: string[]): Promise<{ task?: string; images?: RefImage[] }> {

@@ -10,6 +10,70 @@ const HARD_READ_BYTES = 200 * 1024;
 const MAX_LIST = 400;
 const SKIP_LIST = new Set(['node_modules', '.git', '.director-cut', 'dist', 'build', 'out', 'coverage', '.next', '.nuxt', '.turbo', '__pycache__', '.venv', 'venv', 'runtime']);
 
+function distance(a: string, b: string): number {
+  const prev = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    let diag = prev[0] as number;
+    prev[0] = i;
+    for (let j = 1; j <= b.length; j++) {
+      const up = prev[j] as number;
+      prev[j] = Math.min(up + 1, (prev[j - 1] as number) + 1, diag + (a[i - 1] === b[j - 1] ? 0 : 1));
+      diag = up;
+    }
+  }
+  return prev[b.length] as number;
+}
+
+/**
+ * Text for a path that does not exist: the closest names in the nearest folder that does exist (up to 5), so the model
+ * corrects itself in one round. Only names the file tools would allow are shown (deny folders, secrets, build output).
+ */
+export async function closestExisting(env: Pick<ToolEnv, 'workspaceRoot' | 'denyDirs'>, abs: string): Promise<string> {
+  let dir = abs;
+  const missing: string[] = [];
+  while (dir !== env.workspaceRoot && dir !== path.dirname(dir)) {
+    try {
+      if ((await fsp.stat(dir)).isDirectory()) break;
+    } catch {
+      // keep walking up
+    }
+    missing.unshift(path.basename(dir));
+    dir = path.dirname(dir);
+  }
+  let entries;
+  try {
+    entries = await fsp.readdir(dir, { withFileTypes: true });
+  } catch {
+    return '';
+  }
+  const want = (missing[0] ?? '').toLowerCase();
+  const wantStem = want.replace(/\.[^.]*$/, '');
+  const allowed = entries.filter((e) => {
+    if (e.isDirectory() && SKIP_LIST.has(e.name)) return false;
+    if (!e.isFile() && !e.isDirectory()) return false;
+    try {
+      resolveWorkspacePath(env, path.join(dir, e.name));
+      return true;
+    } catch {
+      return false;
+    }
+  });
+  const scored = allowed
+    .map((e) => {
+      const name = e.name.toLowerCase();
+      const stem = name.replace(/\.[^.]*$/, '');
+      const near = name.includes(want) || want.includes(name) || (wantStem.length > 1 && (stem.includes(wantStem) || wantStem.includes(stem)));
+      return { e, score: near ? 0 : distance(want, name) };
+    })
+    .sort((a, b) => a.score - b.score || a.e.name.localeCompare(b.e.name));
+  const similar = scored.filter((x) => x.score <= Math.max(2, Math.floor(want.length / 3)));
+  const pick = (similar.length > 0 ? similar : scored).slice(0, 5);
+  if (pick.length === 0) return '';
+  const rel = path.relative(env.workspaceRoot, dir).split(path.sep).join('/');
+  const show = pick.map((x) => `${rel ? `${rel}/` : ''}${x.e.name}${x.e.isDirectory() ? '/' : ''}`);
+  const where = missing.length > 1 ? ` ("${missing[0]}" is missing, so nothing below it exists)` : '';
+  return ` ${similar.length > 0 ? 'Closest existing' : `Existing in ${rel || '.'}/`}${where}: ${show.join(', ')}`;
+}
 export function getJobTool(env: ToolEnv): ToolDef {
   return {
     name: 'get_job',
@@ -58,7 +122,7 @@ export function readFileTool(env: ToolEnv): ToolDef {
       try {
         st = await fsp.stat(abs);
       } catch {
-        throw new ToolError(`path: ${rel} does not exist`);
+        throw new ToolError(`path: ${rel} does not exist.${await closestExisting(env, abs)}`);
       }
       if (!st.isFile()) throw new ToolError(`path: ${rel} is not a file. Use list_files for folders.`);
       const limit = Math.min(typeof input.maxBytes === 'number' ? input.maxBytes : MAX_READ_BYTES, HARD_READ_BYTES);
@@ -118,7 +182,7 @@ export function listFilesTool(env: ToolEnv): ToolDef {
       try {
         st = await fsp.stat(abs);
       } catch {
-        throw new ToolError(`path: ${rel} does not exist`);
+        throw new ToolError(`path: ${rel} does not exist.${await closestExisting(env, abs)}`);
       }
       if (!st.isDirectory()) throw new ToolError(`path: ${rel} is not a folder`);
       const out: string[] = [];

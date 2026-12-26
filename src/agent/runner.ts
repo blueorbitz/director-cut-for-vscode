@@ -138,6 +138,16 @@ export function runReport(r: {
   return lines.join('\n');
 }
 
+/** The first words of what the model wrote, without its think tags, for the activity line. */
+function said(text: string): string {
+  const t = text.replace(/<\/?think>/gi, ' ').replace(/\s+/g, ' ').trim();
+  return t.length > 160 ? `${t.slice(0, 159)}…` : t;
+}
+
+function stampNow(): string {
+  return new Date().toLocaleTimeString('en-GB');
+}
+
 function secs(ms: number): string {
   return ms < 10_000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.round(ms / 1000)} s`;
 }
@@ -316,10 +326,13 @@ export class AgentRunner {
         repairToolPairs(messages);
         const sentAt = Date.now();
         note(`Step ${steps} of ${maxSteps}: waiting for ${req.model.name}.`);
-        const { text: stepText, calls: rawCalls } = await this.sendWithRetry(req, messages, tools);
+        const { text: stepText, calls: rawCalls } = await this.sendWithRetry(req, messages, tools, (p) => {
+          const what = p.chars ? `writing, ${p.chars.toLocaleString('en-US')} characters so far (${secs(p.ms)}): ...${deps.redact(p.tail)}` : `waiting for the model, ${secs(p.ms)}, nothing back yet. It may be thinking or preparing a tool call.`;
+          row('running', [...live, `${stampNow()} ${what}`].join('\n'));
+        });
         const stepEntry = { step: steps, modelMs: Date.now() - sentAt, tools: [] as Array<{ name: string; ok: boolean; ms: number }> };
         stepLog.push(stepEntry);
-        note(`Step ${steps}: the model answered in ${secs(stepEntry.modelMs)}${rawCalls.length ? `, asked for ${rawCalls.map((c) => c.name).join(', ')}` : ', no tool call'}.`);
+        note(`Step ${steps}: the model answered in ${secs(stepEntry.modelMs)}${rawCalls.length ? `, asked for ${rawCalls.map((c) => c.name).join(', ')}` : ', no tool call'}${stepText.trim() ? `. It said: ${said(stepText)}` : ''}.`);
         let calls = normalizeCalls(rawCalls, steps, usedCallIds);
         text = stepText;
         let cutOff: string | undefined;
@@ -437,13 +450,19 @@ export class AgentRunner {
   private async sendWithRetry(
     req: RunRequest,
     messages: Msg[],
-    tools: ReturnType<ToolRegistry['specsFor']>
+    tools: ReturnType<ToolRegistry['specsFor']>,
+    progress?: (p: { chars: number; tail: string; ms: number }) => void
   ): Promise<{ text: string; calls: Array<{ id: string; name: string; input: Record<string, unknown> }> }> {
     const sleep = this.deps.sleep ?? defaultSleep;
     for (let attempt = 0; ; attempt++) {
       let text = '';
       let produced = false;
       const calls: Array<{ id: string; name: string; input: Record<string, unknown> }> = [];
+      const began = Date.now();
+      // Every 2 s while the model works, say how long it has been and what has come back so far.
+      const ticker = progress
+        ? setInterval(() => progress({ chars: text.length, tail: text.slice(-160).replace(/\s+/g, ' '), ms: Date.now() - began }), 2000)
+        : undefined;
       try {
         for await (const ev of this.deps.client.send(req.model, messages, tools, req.signal)) {
           produced = true;
@@ -465,6 +484,8 @@ export class AgentRunner {
         }
         if (err instanceof ModelError) throw err;
         throw new ModelError('unknown', (err as Error).message, err);
+      } finally {
+        if (ticker) clearInterval(ticker);
       }
     }
   }

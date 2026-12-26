@@ -10,6 +10,7 @@ import { resolveWorkspacePath, type AgentEvent } from '../agent/tools/env';
 import { writeJsonAtomic } from '../core/fsAtomic';
 import { classifyUrl } from '../core/urlSafety';
 import type { Request } from '../core/schemas';
+import { jobActivity, took } from './activity';
 import { describeModelError, runRole, trustedRunUrls, type AppContext } from './appContext';
 import { readGitRange, type GitRunner } from './gitRange';
 
@@ -43,8 +44,9 @@ export async function failJob(ctx: AppContext, jobId: string, message: string): 
     const s = await ctx.store.get(jobId);
     if (s.status === 'understanding' || s.status === 'building' || s.status === 'rendering') await ctx.store.transition(jobId, 'failed', 'orchestrator', { error: text });
   } catch (err) {
-    ctx.log.error(`Could not mark job ${jobId} failed: ${(err as Error).message}`);
+    jobActivity(ctx, jobId, `Could not mark the job as failed: ${(err as Error).message}`, 'error');
   }
+  jobActivity(ctx, jobId, `Stopped: ${text}`, 'error');
   ctx.emit(jobId, 'error', text);
 }
 
@@ -107,6 +109,8 @@ export async function runUnderstanding(ctx: AppContext, jobId: string, signal: A
       'Finish by calling save_storyboard. Do not write scene code.'
     ].join('\n');
     let said = '';
+    const began = Date.now();
+    jobActivity(ctx, jobId, 'Writing the storyboard.');
     try {
       const result = await runRole(ctx, {
         role: 'director',
@@ -128,7 +132,10 @@ export async function runUnderstanding(ctx: AppContext, jobId: string, signal: A
         }
       });
       const after = await ctx.store.get(jobId);
-      if (after.status === 'storyboard_review') return 'storyboard';
+      if (after.status === 'storyboard_review') {
+        jobActivity(ctx, jobId, `Wrote the storyboard in ${took(Date.now() - began)}.`);
+        return 'storyboard';
+      }
       if (pendingUrl) {
         await setPendingUrl(ctx, jobId, pendingUrl);
         return 'needsUrl';
@@ -166,7 +173,10 @@ export async function runAiRequest(ctx: AppContext, jobId: string, req: Request,
   ]
     .filter(Boolean)
     .join('\n');
+  const began = Date.now();
+  jobActivity(ctx, jobId, `Editing the storyboard: ${req.text.replace(/\s+/g, ' ').slice(0, 120)}`);
   const result = await runRole(ctx, { role: 'director', task, jobId, signal, label: 'Editing the storyboard', ...(model ? { model } : {}) });
+  jobActivity(ctx, jobId, `Edited the storyboard in ${took(Date.now() - began)}.`);
   // Say what happened: the change lands on the Storyboard step, a reply alone goes to the chat.
   const after = await ctx.store.get(jobId);
   const said = result.text.trim().replace(/\s+/g, ' ').slice(0, 240);

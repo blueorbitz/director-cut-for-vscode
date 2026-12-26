@@ -304,6 +304,7 @@ export class Actions implements PanelActions {
       return;
     }
     await this.d.modelState.set(pick);
+    this.d.log.info(`Model set to ${pick.name}.`);
     this.notify('info', `Model set to ${pick.name}.`);
   }
 

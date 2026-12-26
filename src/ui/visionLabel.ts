@@ -3,7 +3,18 @@
 import * as vscode from 'vscode';
 import type { ChatModel } from '../agent/modelClient';
 import { nextVisionOverride, visionKey, visionOf } from '../core/vision';
+import type { Logger } from '../core/ports';
 import { parseVisionOverride } from './sceneSettings';
+
+let logger: Logger | undefined;
+/** Where label changes are written (the Output channel). Set once at start-up. */
+export function setVisionLogger(log: Logger | undefined): void {
+  logger = log;
+}
+
+function said(label: boolean | undefined): string {
+  return label === true ? 'sees images' : label === false ? 'no vision' : 'as the model says';
+}
 
 export function readVisionOverrides(): Record<string, boolean> {
   return parseVisionOverride(vscode.workspace.getConfiguration('directorsCut').get<unknown>('model.visionOverride'));
@@ -18,6 +29,7 @@ export async function cycleVisionLabel(m: ChatModel): Promise<void> {
   if (next === undefined) delete all[key];
   else all[key] = next;
   await cfg.update('model.visionOverride', all, vscode.ConfigurationTarget.Global);
+  logger?.info(`Model ${m.name} is now labelled: ${said(next)}.`);
 }
 
 export const VISION_BUTTON = { icon: 'eye', tooltip: 'Label this model: sees images / no vision / as the model says' } as const;
@@ -38,4 +50,5 @@ export async function askVisionIfUnknown(m: ChatModel): Promise<void> {
   if (pick !== yes && pick !== no) return;
   const cfg = vscode.workspace.getConfiguration('directorsCut');
   await cfg.update('model.visionOverride', { ...readVisionOverrides(), [visionKey(m)]: pick === yes }, vscode.ConfigurationTarget.Global);
+  logger?.info(`Model ${m.name} is now labelled: ${said(pick === yes)}.`);
 }

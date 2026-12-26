@@ -26,6 +26,7 @@ import { sceneCues, toVtt, type Cue } from '../core/subtitles';
 import { classifyUrl } from '../core/urlSafety';
 import { describeModelError, runRole, trustedRunUrls, type AppContext } from './appContext';
 import { findClip, VIDEO } from './finalCut';
+import { activity, took } from './activity';
 import type { Semaphore } from './semaphore';
 
 /** Written next to preview.mp4 when it is full size. A preview without it comes from an older version. */
@@ -167,6 +168,9 @@ const REF_NOTES_FILE = 'reference-notes.txt';
 const VOICE_PROVIDERS = ['piper', 'openai', 'elevenlabs', 'none'] as const;
 type VoiceProviderName = (typeof VOICE_PROVIDERS)[number];
 
+/** What a finished phase is called in the activity stream. */
+const PHASE_DONE: Record<string, string> = { capture: 'recorded', voice: 'narration written for', code: 'wrote', 'checks and render': 'rendered' };
+
 function short(text: string, n = 500): string {
   const t = text.replace(/\s+/g, ' ').trim();
   return t.length <= n ? t : `${t.slice(0, n - 1)}\u2026`;
@@ -231,7 +235,7 @@ export class SceneBuilder {
       }
       this.setTypecheck(jobId, sceneId, { dir: failed, issues: last.issues });
     } catch (err) {
-      this.ctx.log.warn(`Could not keep the failed scene files of ${sceneId}: ${(err as Error).message}`);
+      activity(this.ctx, jobId, sceneId, 'job', `Could not keep the failed files of scene ${sceneId}: ${(err as Error).message}`, 'warn');
       this.setTypecheck(jobId, sceneId, undefined);
     }
   }
@@ -267,6 +271,8 @@ export class SceneBuilder {
       const t0 = Date.now();
       try {
         await fn();
+        const done = PHASE_DONE[phase];
+        if (done) activity(ctx, jobId, scene.id, 'job', `Done: ${done} scene ${scene.title} in ${took(Date.now() - t0)}.`);
       } finally {
         timings.push({ phase, ms: Date.now() - t0 });
       }
@@ -322,9 +328,9 @@ export class SceneBuilder {
     const sec = (ms: number): string => (ms < 10_000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.round(ms / 1000)} s`);
     try {
       await this.ctx.store.appendLog(jobId, 'build-log.jsonl', { at: this.ctx.clock.iso(), sceneId: scene.id, title: scene.title, sceneKind: scene.kind, build: kind, fromVersion: priorVersion, outcome, totalMs, phases: timings, images: opts.feedbackImages?.length ?? 0 });
-      await this.ctx.chat.say(jobId, 'note', `Build log: ${scene.title} (${kind}) ${outcome === 'ok' ? 'done' : 'did not finish'} in ${sec(totalMs)}. ${timings.map((t) => `${t.phase} ${sec(t.ms)}`).join(', ')}. Full log: build-log.jsonl in the job folder.`);
+      await this.ctx.chat.say(jobId, 'note', `Scene ${scene.title} (${kind}): ${outcome === 'ok' ? 'built' : 'did not finish'} in ${sec(totalMs)}. ${timings.map((t) => `${t.phase} ${sec(t.ms)}`).join(', ')}. Details: build-log.jsonl in the job folder.`);
     } catch (err) {
-      this.ctx.log.warn(`Could not write the build log: ${(err as Error).message}`);
+      activity(this.ctx, jobId, scene.id, 'job', `Could not write the build log: ${(err as Error).message}`, 'warn');
     }
   }
 
@@ -381,7 +387,7 @@ export class SceneBuilder {
       }
       return;
     }
-    this.h.onPhase(s.jobId, s.scene.id, `Recording ${s.scene.title}`);
+    this.h.onPhase(s.jobId, s.scene.id, `Recording scene ${s.scene.title}`);
     await runRole(this.ctx, {
       role: 'capture',
       jobId: s.jobId,
@@ -454,7 +460,7 @@ export class SceneBuilder {
     const hasAuth = await ctx.deps.ports.auth.exists(statePath);
     try {
       await this.h.recordSem.run(async () => {
-        this.h.onPhase(jobId, sceneId, `Recording ${s.scene.title}`);
+        this.h.onPhase(jobId, sceneId, `Recording scene ${s.scene.title}`);
         await ctx.deps.ports.capture.capture({
           jobId,
           sceneId,
@@ -464,7 +470,7 @@ export class SceneBuilder {
           outDir: s.tmpDir,
           ...(hasAuth ? { authStatePath: statePath } : {}),
           signal,
-          onProgress: (p) => this.h.onPhase(jobId, sceneId, p.label ?? `Recording ${s.scene.title}`, p.percent !== undefined ? p.percent / 100 : undefined)
+          onProgress: (p) => this.h.onPhase(jobId, sceneId, p.label ? `Recording scene ${s.scene.title}: ${p.label}` : `Recording scene ${s.scene.title}`, p.percent !== undefined ? p.percent / 100 : undefined)
         });
       }, signal);
     } catch (err) {
@@ -499,7 +505,7 @@ export class SceneBuilder {
       }
       return;
     }
-    this.h.onPhase(s.jobId, s.scene.id, `Writing narration for ${s.scene.title}`);
+    this.h.onPhase(s.jobId, s.scene.id, `Writing narration for scene ${s.scene.title}`);
     const userText = opts.narrationText?.trim();
     await runRole(this.ctx, {
       role: 'voiceover',
@@ -558,7 +564,7 @@ export class SceneBuilder {
         if (err instanceof PortError && err.code === 'ABORTED') throw err;
         if (signal.aborted) throw err;
         warning = ctx.redactor.redact(`The ${provider} voice failed (${short((err as Error).message, 200)}). This scene has captions only.`);
-        ctx.log.warn(warning);
+        activity(ctx, jobId, s.scene.id, 'job', `Scene ${s.scene.title}: ${warning}`, 'warn');
         // R17.4: tell the user, in the chat thread and as a toast, not only in the log.
         await ctx.chat.say(jobId, 'note', `${s.scene.title}: ${warning} Fix the voice in Check Setup, then rebuild the scene to add narration.`).catch(() => undefined);
         ctx.emit(jobId, 'warning', `${s.scene.title}: ${warning}`);
@@ -590,7 +596,7 @@ export class SceneBuilder {
   // ------------------------------------------------------------------ scene code
 
   private async codeStep(s: Session, opts: BuildOptions, priorDir: string | undefined, priorVersion: number): Promise<void> {
-    this.h.onPhase(s.jobId, s.scene.id, `Writing ${s.scene.title}`);
+    this.h.onPhase(s.jobId, s.scene.id, `Writing scene ${s.scene.title}`);
     const sceneFiles: Array<{ path: string; text: string }> = [];
     for (const name of SCENE_FILES) {
       if (priorDir && (await pathExists(path.join(priorDir, name)))) {
@@ -697,7 +703,7 @@ export class SceneBuilder {
     const prior = priorDir ? await load(await priorStills(priorDir)) : [];
     const shots = s.scene.kind === 'faux' && !hasFeedbackImages ? await load(await projectShots(this.ctx.deps.workspaceRoot, s.scene.title)) : [];
     if (!prior.length && !shots.length) return {};
-    this.ctx.log.info(`Scene ${s.scene.id}: the builder can see, so it gets ${prior.length} still(s) of the previous version and ${shots.length} project screenshot(s).`);
+    activity(this.ctx, s.jobId, s.scene.id, 'job', `Showing the builder ${prior.length} still(s) of the last version and ${shots.length} project screenshot(s).`);
     const lines: string[] = [];
     if (prior.length) lines.push(`The first ${prior.length} picture(s) are stills of the version you are changing. Look at them before you change anything.`);
     if (shots.length) lines.push(`The last ${shots.length} picture(s) are real screenshots of the product from this project. Make the scene look like that real screen: layout, colors, fonts, spacing and the kind of text and numbers it shows. Do not copy text that is not in the scene.`);
@@ -718,13 +724,13 @@ export class SceneBuilder {
         images
       };
     }
-    this.h.onPhase(s.jobId, s.scene.id, 'Reading your screenshots');
+    this.h.onPhase(s.jobId, s.scene.id, `Reading your screenshots for scene ${s.scene.title}`);
     let notes: { text: string; model: string } | undefined;
     try {
       notes = await this.h.describeReference?.(s.jobId, images, s.signal);
     } catch (err) {
       if (s.signal.aborted) throw err;
-      this.ctx.log.warn(`Could not read the screenshots for ${s.scene.id}: ${(err as Error).message}`);
+      activity(this.ctx, s.jobId, s.scene.id, 'job', `Could not read your screenshots for scene ${s.scene.title}: ${(err as Error).message}`, 'warn');
     }
     if (!notes) {
       await this.ctx.chat.say(s.jobId, 'note', `Your screenshots for ${s.scene.title} were not read: the scene builder cannot see images, and no critic model that can is set. Pick a critic with vision to use them.`);
@@ -768,12 +774,13 @@ export class SceneBuilder {
     if (said.length) s.changes = said;
     s.written = false;
     s.typeChecks += 1;
-    this.h.onPhase(jobId, sceneId, `Checking ${s.scene.title}`);
+    this.h.onPhase(jobId, sceneId, `Checking scene ${s.scene.title}`);
     // Syntax of scene.js first: a parse error is cheaper to find here than in the page.
     const syntax = script ? scriptSyntaxIssues(script) : [];
     const issues = syntax.length > 0 ? syntax : (await ctx.deps.ports.scene.checkScene(s.tmpDir, signal)).map((i) => ({ ...i, message: ctx.redactor.redact(i.message) }));
     await writeJsonAtomic(path.join(s.tmpDir, TYPECHECK_FILE), { checks: s.typeChecks, issues } satisfies TypecheckRecord);
     this.setTypecheck(jobId, sceneId, { dir: s.tmpDir, issues });
+    activity(ctx, jobId, sceneId, 'job', issues.length === 0 ? `Scene ${s.scene.title} passed the check.` : `The check found ${issues.length} problem${issues.length === 1 ? '' : 's'} in scene ${s.scene.title}. The builder fixes them.`, issues.length === 0 ? 'info' : 'warn');
     if (issues.length === 0) {
       s.written = true;
       const passed = `The scene passes the scene check${s.typeChecks > 1 ? ` after ${s.typeChecks - 1} fix${s.typeChecks > 2 ? 'es' : ''}` : ''}`;
@@ -839,7 +846,7 @@ export class SceneBuilder {
     } catch (err) {
       if (err instanceof PortError && err.code === 'ABORTED') throw err;
       const why = err instanceof Error ? err.message : String(err);
-      this.ctx.log.warn(`Layout checks did not run for ${s.scene.id}: ${why}`);
+      activity(this.ctx, s.jobId, s.scene.id, 'job', `Layout checks did not run for scene ${s.scene.title}: ${why}`, 'warn');
       return { ...none, note: `Layout checks did not run: ${this.ctx.redactor.redact(why).slice(0, 160)}` };
     }
   }
@@ -916,7 +923,7 @@ export class SceneBuilder {
 
   private async finishStep(s: Session): Promise<void> {
     const { ports } = this.ctx.deps;
-    this.h.onPhase(s.jobId, s.scene.id, `Rendering ${s.scene.title}`);
+    this.h.onPhase(s.jobId, s.scene.id, `Rendering scene ${s.scene.title}`);
     const cues = (await pathExists(path.join(s.tmpDir, 'cues.json'))) ? ((await readJsonFile(path.join(s.tmpDir, 'cues.json'))) as Cue[]) : [];
     if (cues.length > 0) await writeAtomic(path.join(s.tmpDir, 'captions.vtt'), toVtt(cues));
     try {
@@ -925,7 +932,7 @@ export class SceneBuilder {
         // A recorded scene shows its clip in the panel. Staged scenes and cards get a short preview.
         if (s.scene.kind !== 'record') {
           await ports.scene.renderPreview(s.tmpDir, path.join(s.tmpDir, 'preview.mp4'), s.signal, (p) =>
-            this.h.onPhase(s.jobId, s.scene.id, p.label ?? `Rendering ${s.scene.title}`, p.percent !== undefined ? p.percent / 100 : undefined)
+            this.h.onPhase(s.jobId, s.scene.id, p.label ? `Rendering scene ${s.scene.title}: ${p.label}` : `Rendering scene ${s.scene.title}`, p.percent !== undefined ? p.percent / 100 : undefined)
           );
           await writeAtomic(path.join(s.tmpDir, PREVIEW_MARKER), 'full size\n');
         }

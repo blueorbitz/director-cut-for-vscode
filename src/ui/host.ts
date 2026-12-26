@@ -13,6 +13,7 @@ import { buildStack, type Factories, type Stack } from './composition';
 import { DeferredRestart, hasLiveWork } from './deferredRestart';
 import { ConfigHost } from './configHost';
 import { mementoStore, pickModelUi, secretStore, taskHost } from './hostServices';
+import { setVisionLogger } from './visionLabel';
 import { JOB_PANEL_TYPE, JobPanels, type WebviewDump } from './jobPanels';
 import { JobsTree } from './jobsTree';
 import type { TreeNode } from './jobsTreeModel';
@@ -67,6 +68,7 @@ export async function activateHost(context: vscode.ExtensionContext, factories: 
   const settings = () => vscode.workspace.getConfiguration('directorsCut');
   const log = createLogger(channel, redactor, () => parseLogLevel(settings().get<unknown>('logLevel')));
   context.subscriptions.push(channel);
+  setVisionLogger(log);
   log.info(`Director's Cut active (VS Code ${vscode.version}).`);
 
   const storage = mementoStore(context.workspaceState);

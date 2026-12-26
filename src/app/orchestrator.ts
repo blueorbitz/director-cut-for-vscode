@@ -7,6 +7,7 @@ import { ModelError } from '../agent/modelClient';
 import { OWNER_HEARTBEAT_MS, OwnerBusyError } from '../core/jobStore';
 import { PortError } from '../core/ports';
 import type { Request, Scene } from '../core/schemas';
+import { activity, jobActivity, phaseThrottle, took } from './activity';
 import { describeModelError, type AppContext } from './appContext';
 import { failJob, runAiRequest } from './director';
 import { copyOutputs, FinalCutError, renderFinalCut } from './finalCut';
@@ -48,6 +49,8 @@ interface Run {
   sceneId?: string;
   label?: string;
   progress?: number;
+  /** Decides which phase updates reach the activity stream (a label once, a percent at 25 % steps). */
+  phaseLog: ReturnType<typeof phaseThrottle>;
   app?: { baseUrl: string; stop(): Promise<void> };
 }
 
@@ -105,12 +108,12 @@ export class Orchestrator {
       live.restart = true;
       return;
     }
-    const run: Run = { jobId, abort: new AbortController(), promise: Promise.resolve(), userPaused: false, autoRetries: 0 };
+    const run: Run = { jobId, abort: new AbortController(), promise: Promise.resolve(), userPaused: false, autoRetries: 0, phaseLog: phaseThrottle() };
     this.runs.set(jobId, run);
     this.ctx.freezeConfig(jobId);
     run.promise = this.runJob(run)
       .catch(async (err: Error) => {
-        this.ctx.log.error(`Run for ${jobId} stopped: ${err.message}`);
+        jobActivity(this.ctx, jobId, `The build stopped: ${err.message}`, 'error');
         // The job must not stay `building` with nothing running it.
         if (run.abort.signal.aborted) this.ctx.emit(jobId, 'error', this.ctx.redactor.redact(err.message));
         else await failJob(this.ctx, jobId, `The build stopped: ${err.message}`);
@@ -120,6 +123,7 @@ export class Orchestrator {
         if (!this.isLive(jobId)) this.ctx.releaseConfig(jobId);
         this.ctx.emit(jobId, 'state');
       });
+    jobActivity(this.ctx, jobId, 'Building the scenes.');
     this.ctx.emit(jobId, 'progress', 'Building');
   }
 
@@ -155,11 +159,13 @@ export class Orchestrator {
     const delays = this.autoRetryDelaysMs;
     if (run.autoRetries >= delays.length) {
       run.autoNote = 'Automatic retries are used up. Press Resume when the problem is fixed.';
+      jobActivity(this.ctx, run.jobId, run.autoNote, 'warn');
       return;
     }
     const ms = delays[run.autoRetries] ?? 0;
     run.autoRetries += 1;
     run.autoNote = `Trying again in ${Math.max(1, Math.round(ms / 1000))} s (attempt ${run.autoRetries} of ${delays.length}).`;
+    jobActivity(this.ctx, run.jobId, run.autoNote);
     run.autoTimer = setTimeout(() => {
       delete run.autoTimer;
       if (run.hold && run.hold.kind === 'model' && !run.userPaused && !run.abort.signal.aborted) this.resume(run.jobId);
@@ -230,8 +236,8 @@ export class Orchestrator {
     if (!run) return;
     run.sceneId = sceneId;
     run.label = label;
-    this.ctx.log.info(`[${jobId}/${sceneId}] ${label}${progress !== undefined ? ` (${Math.round(progress * 100)}%)` : ''}`);
-    void this.ctx.store.appendLog(jobId, 'activity.jsonl', { at: this.ctx.clock.iso(), role: 'phase', sceneId, text: label }).catch(() => undefined);
+    const line = run.phaseLog(label, progress);
+    if (line) activity(this.ctx, jobId, sceneId, 'phase', line);
     if (progress !== undefined) run.progress = progress;
     else delete run.progress;
     this.ctx.emit(jobId, 'progress', label);
@@ -351,6 +357,7 @@ export class Orchestrator {
       const more = end.requests.length > 0 || !!sb?.scenes.some((x) => end.scenes[x.id]?.status === 'pending');
       if (more) return; // arrived since the last check: runJob looks again
       await ctx.store.transition(jobId, 'scenes_review', 'orchestrator');
+      jobActivity(ctx, jobId, 'All scenes are built. Review them.');
       ctx.emit(jobId, 'state', 'All scenes are built. Review them.');
     }
   }
@@ -360,26 +367,35 @@ export class Orchestrator {
     const { ctx } = this;
     const signal = run.abort.signal;
     run.sceneId = scene.id;
+    const began = Date.now();
     try {
       await this.builder.build(run.jobId, scene, opts, signal);
       run.autoRetries = 0;
+      this.sceneLine(run.jobId, scene, `Built scene ${scene.title} in ${took(Date.now() - began)}.`);
       ctx.emit(run.jobId, 'scene', `${scene.title} is ready`);
       // The automatic critic loop (off by default) may queue feedback; it runs between scenes like any other request.
       await afterSceneBuilt(ctx, this.review, run.jobId, scene.id, signal);
       return 'ready';
     } catch (err) {
       if (err instanceof SceneStateError) throw err; // the state cannot be written: stop the run, do not build it again (C-13)
-      if (signal.aborted) return 'aborted';
-      if (err instanceof SceneSuperseded) return 'superseded';
+      if (signal.aborted) {
+        this.sceneLine(run.jobId, scene, `Stopped building scene ${scene.title}.`);
+        return 'aborted';
+      }
+      if (err instanceof SceneSuperseded) {
+        this.sceneLine(run.jobId, scene, `Scene ${scene.title} was changed while it was building, so this build was dropped.`);
+        return 'superseded';
+      }
       if (err instanceof HoldSignal) {
         this.holdRun(run, err);
         return 'held';
       }
       if (err instanceof SceneFailure) {
+        this.sceneLine(run.jobId, scene, `Scene ${scene.title} failed: ${err.message}`, 'warn');
         ctx.emit(run.jobId, 'scene', `${scene.title} failed: ${err.message}`);
         return 'failed';
       }
-      ctx.log.error(`Scene ${scene.id} stopped with an unexpected error: ${(err as Error).message}`);
+      this.sceneLine(run.jobId, scene, `Scene ${scene.title} failed: ${ctx.redactor.redact((err as Error).message)}`, 'error');
       await ctx.store.setSceneStatus(run.jobId, scene.id, 'failed', 'orchestrator', { error: ctx.redactor.redact((err as Error).message).slice(0, 500) }).catch((e: Error) => {
         if (/cannot go from|is not in job/.test(e.message)) return; // edited meanwhile: the state is already what the edit set
         throw new SceneStateError(`Could not save the failure of scene ${scene.id}: ${e.message}`);
@@ -392,13 +408,17 @@ export class Orchestrator {
     }
   }
 
+  private sceneLine(jobId: string, scene: Scene, text: string, level: 'info' | 'warn' | 'error' = 'info'): void {
+    activity(this.ctx, jobId, scene.id, 'job', text, level);
+  }
+
   private holdRun(run: Run, hold: HoldSignal): void {
     run.hold = hold;
     const { ctx } = this;
     if (hold.kind === 'login') ctx.emit(run.jobId, 'needSignIn', hold.message);
     else if (hold.kind === 'url' && hold.url) ctx.emit(run.jobId, 'needUrlConfirm', hold.url);
     else ctx.emit(run.jobId, 'error', hold.message);
-    ctx.log.warn(`Run for ${run.jobId} is waiting for the user: ${hold.message}`);
+    jobActivity(ctx, run.jobId, `Waiting for you: ${hold.message}`, 'warn');
     // Build all retries a model problem by itself. A login or a URL still needs the user.
     if (run.keepGoing && hold.kind === 'model') this.scheduleAutoRetry(run);
   }
@@ -428,6 +448,7 @@ export class Orchestrator {
     const sb = await ctx.store.getStoryboard(jobId);
     const scene = sb?.scenes.find((s) => s.id === req.sceneId);
     if (!scene) {
+      jobActivity(ctx, jobId, `Scene ${req.sceneId} is no longer in the storyboard, so the ${req.type} request was dropped.`, 'warn');
       await ctx.chat.say(jobId, 'note', `Scene ${req.sceneId} is no longer in the storyboard. The ${req.type} request was dropped.`);
       await ctx.store.completeRequest(jobId, req.id);
       return;
@@ -447,6 +468,7 @@ export class Orchestrator {
         : req.type === 'narration'
           ? { reuseClip: true, reuseVoice: false, narrationText: req.text }
           : { reuseClip: true, reuseVoice: true };
+    this.sceneLine(jobId, scene, req.type === 'feedback' ? (req.source === 'critic' ? `Applying the AI review to scene ${scene.title}.` : `Applying your feedback to scene ${scene.title}.`) : req.type === 'narration' ? `Changing the narration of scene ${scene.title}.` : `Rebuilding scene ${scene.title}.`);
     const outcome = await this.buildOne(run, scene, opts);
     if (outcome === 'ready' || outcome === 'failed') await ctx.store.completeRequest(jobId, req.id);
   }
@@ -488,7 +510,7 @@ export class Orchestrator {
     try {
       await app.stop();
     } catch (err) {
-      this.ctx.log.warn(`Could not stop the app: ${(err as Error).message}`);
+      jobActivity(this.ctx, run.jobId, `Could not stop the app: ${(err as Error).message}`, 'warn');
     }
   }
 
@@ -502,7 +524,7 @@ export class Orchestrator {
     this.ctx.freezeConfig(jobId);
     fin.promise = this.runFinal(jobId, fin)
       .catch(async (err: Error) => {
-        this.ctx.log.error(`Final cut for ${jobId} stopped: ${err.message}`);
+        jobActivity(this.ctx, jobId, `The final cut stopped: ${err.message}`, 'error');
         await this.leaveRendering(jobId, `The final cut stopped: ${err.message}`);
       })
       .finally(() => {
@@ -523,7 +545,7 @@ export class Orchestrator {
       if (s.status !== 'rendering') return;
       await store.transition(jobId, 'scenes_review', 'orchestrator', error ? { error } : undefined);
     } catch (err) {
-      this.ctx.log.error(`Could not leave rendering for ${jobId}: ${(err as Error).message}`);
+      jobActivity(this.ctx, jobId, `Could not leave rendering: ${(err as Error).message}`, 'error');
       await failJob(this.ctx, jobId, error ?? `The final cut stopped: ${(err as Error).message}`);
     }
   }
@@ -543,26 +565,37 @@ export class Orchestrator {
     }
     const beat = setInterval(() => void ctx.store.touchOwner(jobId).catch(() => undefined), OWNER_HEARTBEAT_MS);
     beat.unref();
+    const began = Date.now();
+    const phaseLog = phaseThrottle();
+    jobActivity(ctx, jobId, 'Rendering the final cut.');
     try {
       await this.renderSem.run(
         () =>
           renderFinalCut({ store: ctx.store, render: (m, s, p) => ctx.deps.ports.render.finalCut(m, s, p) }, jobId, signal, (p) => {
             if (p.percent !== undefined) fin.progress = p.percent / 100;
+            const line = phaseLog(p.label ?? 'Rendering the final cut', p.percent === undefined ? undefined : p.percent / 100);
+            if (line) jobActivity(ctx, jobId, line);
             ctx.emit(jobId, 'progress', p.label ?? 'Rendering the final cut', p.percent);
           }),
         signal
       );
       await ctx.store.transition(jobId, 'done', 'orchestrator');
+      jobActivity(ctx, jobId, `Rendered the final cut in ${took(Date.now() - began)}.`);
       try {
         const target = await copyOutputs(ctx.store.outDir(jobId), ctx.deps.workspaceRoot, ctx.configOf(jobId).config.output.copyFinalTo, jobId);
-        if (target) await ctx.chat.say(jobId, 'note', `Copied the final files to ${target}.`);
+        if (target) {
+          jobActivity(ctx, jobId, `Copied the final files to ${target}.`);
+          await ctx.chat.say(jobId, 'note', `Copied the final files to ${target}.`);
+        }
       } catch (err) {
+        jobActivity(ctx, jobId, `Could not copy the final files: ${(err as Error).message}`, 'warn');
         await ctx.chat.say(jobId, 'note', `Could not copy the final files: ${(err as Error).message}`);
       }
       ctx.emit(jobId, 'finished', 'The final cut is ready.');
     } catch (err) {
       const aborted = signal.aborted || (err instanceof PortError && err.code === 'ABORTED');
       const message = aborted ? 'The final cut was cancelled.' : err instanceof FinalCutError ? err.message : `The final cut failed: ${ctx.redactor.redact((err as Error).message).slice(0, 400)}`;
+      jobActivity(ctx, jobId, message, aborted ? 'info' : 'error');
       await this.leaveRendering(jobId, aborted ? undefined : message);
       // Every end of a final cut is 'finished' or 'error', so a progress notification waiting for it always closes.
       ctx.emit(jobId, aborted ? 'finished' : 'error', message);

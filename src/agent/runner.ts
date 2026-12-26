@@ -40,7 +40,7 @@ export interface RunnerDeps {
   /** Rows for the chat thread. */
   onRow?: (row: RunRow) => void;
   /** One line for every live event of a run (a step starts, a tool call ends). Written to activity.jsonl in the job folder. */
-  onActivity?: (jobId: string, line: { runId: string; role: string; sceneId?: string; text: string }) => void;
+  onActivity?: (jobId: string, line: { runId?: string; role: string; sceneId?: string; text: string; level?: 'debug' | 'info' | 'warn' | 'error' }) => void;
   /** Waits `ms`, rejects when the signal aborts. Tests inject an instant version. */
   sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
   clock?: Clock;
@@ -149,8 +149,15 @@ function outcomeOf(c: { name: string; input: Record<string, unknown> }, r: { ok:
   const target = typeof c.input.path === 'string' ? c.input.path : typeof c.input.dir === 'string' ? c.input.dir : '';
   const first = r.text.replace(/\s+/g, ' ').trim().slice(0, 220);
   if (READ_TOOLS.has(c.name)) return `it read ${target || 'the project'}`;
-  if (c.name === 'write_scene') return r.ok ? `it saved the scene and the checks answered: ${first}` : `saving the scene was refused: ${first}`;
-  return r.ok ? `tool ${c.name} answered: ${first.slice(0, 120)}` : `tool ${c.name} failed: ${first.slice(0, 160)}`;
+  if (c.name === 'write_scene') return r.ok ? (/^ok: .*\bbut it breaks\b/.test(first) ? 'it saved the scene and the checks want some fixes' : 'it saved the scene') : `saving the scene was refused: ${first.slice(0, 120)}`;
+  return r.ok ? `it used ${c.name}` : `${c.name} failed: ${first.slice(0, 120)}`;
+}
+
+/** Tool names for a line: repeats are counted ("list_files x2"). */
+function namesOf(calls: ReadonlyArray<{ name: string }>): string {
+  const n = new Map<string, number>();
+  for (const c of calls) n.set(c.name, (n.get(c.name) ?? 0) + 1);
+  return [...n].map(([name, k]) => (k > 1 ? `${name} x${k}` : name)).join(', ');
 }
 
 function stampNow(): string {
@@ -293,15 +300,18 @@ export class AgentRunner {
     const startedAt = clock.iso();
     /** The last few events, shown in the chat row while the run is going, so a long run is not a spinner with no news. */
     const live: string[] = [];
-    const note = (text: string): void => {
-      const stamp = new Date().toLocaleTimeString('en-GB');
-      live.push(`${stamp} ${text}`);
-      if (live.length > 6) live.shift();
-      row('running', live.join('\n'));
-      deps.onActivity?.(req.jobId, { runId, role: req.role, ...(req.sceneId ? { sceneId: req.sceneId } : {}), text: deps.redact(text) });
+    const note = (text: string, level: 'debug' | 'info' | 'warn' = 'info'): void => {
+      // Debug lines (tool timings) go to the stream only. The chat row keeps the last few lines that matter.
+      if (level !== 'debug') {
+        live.push(`${new Date().toLocaleTimeString('en-GB')} ${text}`);
+        if (live.length > 6) live.shift();
+        row('running', live.join('\n'));
+      }
+      if (deps.onActivity) deps.onActivity(req.jobId, { runId, role: req.role, ...(req.sceneId ? { sceneId: req.sceneId } : {}), text: deps.redact(text), ...(level !== 'info' ? { level } : {}) });
+      else deps.log[level](deps.redact(text));
     };
     row('running');
-    note(`Started with ${req.model.name}.`)
+    note(`Started with ${req.model.name}.`, 'debug');
 
     let ctxFiles: string[] = [];
     const reads = new Set<string>();
@@ -311,7 +321,7 @@ export class AgentRunner {
     const failures: string[] = [];
     let text = '';
     /** Why the next round happens, in plain words. Shown in the activity stream, so a long run does not look like a loop with no reason. */
-    let why = 'first round: the model reads the task and decides what to look at.';
+    let why = 'it reads the task and decides what to look at.';
     const t0 = Date.now();
     /** Timing per step, for the run log: how long the model took and each tool call. */
     const stepLog: Array<{ step: number; modelMs: number; tools: Array<{ name: string; ok: boolean; ms: number }> }> = [];
@@ -336,14 +346,14 @@ export class AgentRunner {
         fitToWindow(messages, req.model.maxInputTokens);
         repairToolPairs(messages);
         const sentAt = Date.now();
-        note(`Round ${steps} (a run may use up to ${maxSteps}, most finish sooner). Why: ${why} Waiting for ${req.model.name}.`);
+        note(`Round ${steps}. Why: ${why} Waiting for ${req.model.name}.`);
         const { text: stepText, calls: rawCalls } = await this.sendWithRetry(req, messages, tools, (p) => {
           const what = p.chars ? `writing, ${p.chars.toLocaleString('en-US')} characters so far (${secs(p.ms)}): ...${deps.redact(p.tail)}` : `waiting for the model, ${secs(p.ms)}, nothing back yet. It may be thinking or preparing a tool call.`;
           row('running', [...live, `${stampNow()} ${what}`].join('\n'));
         });
         const stepEntry = { step: steps, modelMs: Date.now() - sentAt, tools: [] as Array<{ name: string; ok: boolean; ms: number }> };
         stepLog.push(stepEntry);
-        note(`Round ${steps}: the model answered in ${secs(stepEntry.modelMs)}${rawCalls.length ? `, asked for ${rawCalls.map((c) => c.name).join(', ')}` : ', no tool call'}${stepText.trim() ? `. It said: ${said(stepText)}` : ''}.`);
+        note(`Round ${steps}: ${req.model.name} answered in ${secs(stepEntry.modelMs)}${rawCalls.length ? `, asked for ${namesOf(rawCalls)}` : ', no tool call'}${stepText.trim() ? `. It said: ${said(stepText)}` : '.'}`);
         let calls = normalizeCalls(rawCalls, steps, usedCallIds);
         text = stepText;
         let cutOff: string | undefined;
@@ -351,13 +361,13 @@ export class AgentRunner {
           // The model wrote the call as text instead of calling the tool: run it, or say it was cut off.
           const scan = scanTextCalls(stepText, tools.map((t) => t.name));
           if (scan.calls.length > 0) {
-            deps.log.warn(`The model wrote ${scan.calls.map((c) => c.name).join(', ')} as text. Running it as a tool call.`);
+            note(`Round ${steps}: the model wrote ${namesOf(scan.calls)} as text, so it is run as a tool call.`, 'warn');
             calls = normalizeCalls(scan.calls.map((c) => ({ id: '', ...c })), steps, usedCallIds);
           } else cutOff = scan.cutOff;
         }
         if (calls.length === 0) {
           if (cutOff) {
-            deps.log.warn(`The model wrote a ${cutOff} call as text and it was cut off.`);
+            note(`Round ${steps}: the model wrote a ${cutOff} call as text and it was cut off.`, 'warn');
             if (nudgesLeft > 0 && (!req.mustFinish || !(await req.mustFinish.done()))) {
               nudgesLeft -= 1;
               messages.push({ role: 'assistant', parts: [{ type: 'text', text: stepText.slice(0, 400) }] });
@@ -371,7 +381,7 @@ export class AgentRunner {
             nudgesLeft -= 1;
             if (stepText) messages.push({ role: 'assistant', parts: [{ type: 'text', text: stepText }] });
             messages.push({ role: 'user', parts: [{ type: 'text', text: req.mustFinish.nudge }] });
-            why = 'the model stopped talking but the task is not done (the scene is not saved), so it is told to carry on.';
+            why = 'it stopped before the task was done, so it is told to carry on.';
             continue;
           }
           break;
@@ -396,7 +406,8 @@ export class AgentRunner {
           const r = await deps.registry.invoke(c.name, c.input, ctx);
           outcomes.push(outcomeOf(c, r));
           stepEntry.tools.push({ name: c.name, ok: r.ok, ms: Date.now() - toolAt });
-          note(`Tool ${c.name} ${r.ok ? 'done' : 'failed'} in ${secs(Date.now() - toolAt)}.`);
+          if (r.ok) note(`Tool ${c.name} done in ${secs(Date.now() - toolAt)}.`, 'debug');
+          else note(`Tool ${c.name} failed in ${secs(Date.now() - toolAt)}: ${r.text.replace(/\s+/g, ' ').trim().slice(0, 160)}`, 'warn');
           if (!r.ok) {
             toolFailures += 1;
             if (failures.length < MAX_LOGGED_FAILURES) failures.push(`${c.name}: ${r.text.replace(/\s+/g, ' ').slice(0, 300)}`);
@@ -404,7 +415,7 @@ export class AgentRunner {
           resultParts.push({ type: 'toolResult', id: c.id, text: r.text });
         }
         const doneNow = req.mustFinish ? await req.mustFinish.done() : undefined;
-        why = `${outcomes.length ? outcomes.join('; ') : 'it asked for nothing'}.${doneNow === false ? ' The task is not finished yet, so it goes another round.' : doneNow === true ? ' The work is saved. The model confirms it is finished.' : ''}`;
+        why = `${outcomes.length ? outcomes.join('; ') : 'it asked for nothing'}.${doneNow === false ? ' The task is not finished yet, so it goes another round.' : doneNow === true ? ' The work is saved.' : ''}`;
         // Near the step limit with the task not done: say so, so the model saves instead of exploring until it stops.
         const left = maxSteps - steps;
         const warn = req.mustFinish && left > 0 && left <= STEPS_WARNING && !(await req.mustFinish.done());
@@ -419,6 +430,10 @@ export class AgentRunner {
       throw err;
     } finally {
       const failed = status === 'error' || status === 'maxSteps';
+      const rounds = `${steps} round${steps === 1 ? '' : 's'}`;
+      if (status === 'maxSteps') note(`Stopped after ${rounds} without finishing.`, 'warn');
+      else if (status === 'error') note(/cancel/i.test(errorText ?? '') ? `Cancelled after ${rounds}.` : `Failed after ${rounds}: ${(errorText ?? 'unknown error').replace(/\s+/g, ' ').slice(0, 200)}`, 'warn');
+      else note(`Finished in ${secs(Date.now() - t0)}, ${rounds}.`, 'debug');
       row(
         failed ? 'failed' : 'done',
         runReport({
@@ -464,6 +479,13 @@ export class AgentRunner {
     }
   }
 
+  /** A line outside the run's own notes: to the activity stream when there is one, else to the log. */
+  private say(req: RunRequest, text: string, level: 'debug' | 'warn'): void {
+    const { deps } = this;
+    if (deps.onActivity) deps.onActivity(req.jobId, { role: req.role, ...(req.sceneId ? { sceneId: req.sceneId } : {}), text: deps.redact(text), level });
+    else deps.log[level](deps.redact(text));
+  }
+
   private async sendWithRetry(
     req: RunRequest,
     messages: Msg[],
@@ -492,10 +514,13 @@ export class AgentRunner {
       } catch (err) {
         if (req.signal.aborted) throw new ModelError('cancelled', 'cancelled', err);
         // The shape of what was sent (roles, part kinds, call ids; no text), so a refused request can be traced in the log.
-        if (!/cancel/i.test((err as Error).message ?? '')) this.deps.log.warn(`Model refused the request: ${this.deps.redact((err as Error).message)}. Shape: ${messages.map((m) => `[${m.parts.map((p) => (p.type === 'text' ? 'text' : p.type === 'image' ? 'image' : `:${p.id}`)).join(',')}]`).join(' ')}`);
+        if (!/cancel/i.test((err as Error).message ?? '')) {
+          this.say(req, `${req.model.name} refused the request: ${this.deps.redact((err as Error).message)}`, 'warn');
+          this.say(req, `What was sent: ${messages.map((m) => `[${m.parts.map((p) => (p.type === 'text' ? 'text' : p.type === 'image' ? 'image' : `:${p.id}`)).join(',')}]`).join(' ')}`, 'debug');
+        }
         // A retry after output repeats the streamed text in the chat, so only an empty attempt is retried.
         if (err instanceof ModelError && err.kind === 'provider' && !produced && attempt < BACKOFF_MS.length) {
-          this.deps.log.warn(`Model provider error, retrying in ${BACKOFF_MS[attempt]} ms: ${this.deps.redact(err.message)}`);
+          this.say(req, `${req.model.name} had an error, trying again in ${secs(BACKOFF_MS[attempt] ?? 1000)}: ${this.deps.redact(err.message)}`, 'warn');
           await sleep(BACKOFF_MS[attempt] ?? 1000, req.signal);
           continue;
         }

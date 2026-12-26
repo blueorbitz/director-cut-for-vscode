@@ -1,6 +1,7 @@
 // Review with AI (scene-polish R1, R4, R5, design 3). One critic round on the built version of one scene: it reads the
 // frames (or, for a model that cannot see, the layout checks and the code) and answers with fixes. The service turns the
 // answer into text for the Feedback box. It never sends that text to the builder: the user does, or the automatic loop.
+import { activity, took } from './activity';
 import { promises as fsp } from 'node:fs';
 import path from 'node:path';
 import { ModelError, type ChatModel, type Msg, type MsgPart } from '../agent/modelClient';
@@ -239,8 +240,17 @@ export class ReviewService {
     const onOuter = (): void => ac.abort();
     if (outer?.aborted) ac.abort();
     else outer?.addEventListener('abort', onOuter, { once: true });
+    const title = (await this.ctx.store.getStoryboard(jobId).catch(() => undefined))?.scenes.find((x) => x.id === sceneId)?.title ?? sceneId;
+    const began = Date.now();
+    activity(this.ctx, jobId, sceneId, 'job', `Reviewing scene ${title} with AI.`);
     try {
-      return await this.round(jobId, sceneId, ac.signal);
+      const r = await this.round(jobId, sceneId, ac.signal);
+      activity(this.ctx, jobId, sceneId, 'job', `Reviewed scene ${title} in ${took(Date.now() - began)}: ${r.score !== null ? `score ${r.score}, ` : ''}${r.fixes.length} fix${r.fixes.length === 1 ? '' : 'es'} suggested.`);
+      return r;
+    } catch (err) {
+      const aborted = err instanceof ReviewError && err.kind === 'aborted';
+      activity(this.ctx, jobId, sceneId, 'job', aborted ? `Review of scene ${title} stopped.` : `Review of scene ${title} failed: ${err instanceof Error ? err.message : String(err)}`, aborted ? 'info' : 'warn');
+      throw err;
     } finally {
       outer?.removeEventListener('abort', onOuter);
       this.active.delete(key);

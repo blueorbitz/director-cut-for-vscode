@@ -1,4 +1,5 @@
-import { promises as fsp } from 'node:fs';
+import { promises as fsp, statSync } from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import type { DirectorCutConfig } from '../core/config';
 import type { Logger, ProgressFn, SecretStore, SetupItem, SetupPort, SetupReport } from '../core/ports';
@@ -7,7 +8,13 @@ import type { ProcessRunner } from './processRunner';
 import { lockfileHashOf, payloadHashOf, readRuntimeInfo, type RuntimeInstaller } from './runtimeInstaller';
 import { browsersDir, ffmpegBinary, findOnPath, piperBinary, piperModelFile, psQuote, resolveNode, shellLine, shQuote } from './runtimePaths';
 
-export const MIN_NODE_MAJOR = 18;
+/** HyperFrames needs Node 22.19 or newer. */
+export const MIN_NODE_MAJOR = 22;
+export const MIN_NODE_MINOR = 19;
+export const MIN_NODE = `${MIN_NODE_MAJOR}.${MIN_NODE_MINOR}`;
+
+/** Where `hyperframes browser ensure` keeps the Chrome it renders with. */
+export const hyperframesChromeDir = (): string => path.join(os.homedir(), '.cache', 'hyperframes', 'chrome');
 export const PATH_WARN_LENGTH = 100;
 
 export interface SetupServiceOptions {
@@ -25,11 +32,21 @@ export interface SetupServiceOptions {
   ffprobePath?: string;
   piperPath?: string;
   platform?: NodeJS.Platform;
+  /** Tests only: where the HyperFrames Chrome is looked for. */
+  hyperframesChromeDir?: string;
 }
 
 async function anyDirMatching(dir: string, re: RegExp): Promise<boolean> {
   try {
     return (await fsp.readdir(dir)).some((n) => re.test(n));
+  } catch {
+    return false;
+  }
+}
+
+function existsSyncSafe(p: string): boolean {
+  try {
+    return statSync(p).isFile();
   } catch {
     return false;
   }
@@ -69,7 +86,7 @@ export class SetupService implements SetupPort {
     const base = { id: 'node' as const, label: 'Node.js', required: true };
     const node = resolveNode(this.o.nodePath);
     if (!node) {
-      return { ...base, state: 'fail', detail: `Node.js ${MIN_NODE_MAJOR} or newer was not found.`, fixCommand: this.platform === 'win32' ? 'winget install OpenJS.NodeJS.LTS' : undefined };
+      return { ...base, state: 'fail', detail: `Node.js ${MIN_NODE} or newer was not found.`, fixCommand: this.platform === 'win32' ? 'winget install OpenJS.NodeJS.LTS' : undefined };
     }
     let version = process.version;
     if (node !== process.execPath) {
@@ -77,9 +94,16 @@ export class SetupService implements SetupPort {
       if (res.code !== 0) return { ...base, state: 'fail', detail: `node did not run: ${(res.stderrTail || 'exit ' + String(res.code)).slice(0, 200)}` };
       version = res.stdoutTail.trim();
     }
-    const major = Number(/^v?(\d+)/.exec(version)?.[1] ?? 0);
-    if (major < MIN_NODE_MAJOR) {
-      return { ...base, state: 'fail', detail: `Node ${MIN_NODE_MAJOR} or newer is required, found ${version} at ${node}` };
+    const m = /^v?(\d+)\.(\d+)/.exec(version);
+    const major = Number(m?.[1] ?? 0);
+    const minor = Number(m?.[2] ?? 0);
+    if (major < MIN_NODE_MAJOR || (major === MIN_NODE_MAJOR && minor < MIN_NODE_MINOR)) {
+      return {
+        ...base,
+        state: 'fail',
+        detail: `Video rendering needs Node ${MIN_NODE} or newer. Found ${version} at ${node}. Install a newer Node.`,
+        fixCommand: this.platform === 'win32' ? 'winget install OpenJS.NodeJS.LTS' : undefined
+      };
     }
     return { ...base, state: 'pass', detail: `${version} at ${node}` };
   }
@@ -88,13 +112,16 @@ export class SetupService implements SetupPort {
     const root = this.o.runtimeRoot;
     const base = {
       id: 'runtime' as const,
-      label: 'Video runtime (Remotion)',
+      label: 'Video runtime (HyperFrames)',
       required: true,
       fixAction: 'installRuntime' as const,
       fixCommand: shellLine(root, 'npm ci', 'node ensure-browser.mjs')
     };
     const info = await readRuntimeInfo(root);
-    if (!info || !(await pathExists(path.join(root, 'node_modules', 'remotion', 'package.json')))) {
+    if (await pathExists(path.join(root, 'node_modules', 'remotion', 'package.json'))) {
+      return { ...base, state: 'fail', detail: 'The runtime is from an older version that used Remotion. Press Install to replace it with the HyperFrames runtime.' };
+    }
+    if (!info || !(await pathExists(path.join(root, 'node_modules', 'hyperframes', 'package.json')))) {
       return { ...base, state: 'fail', detail: `Not installed in ${root}. Press Install.` };
     }
     let wanted: string | undefined;
@@ -111,8 +138,8 @@ export class SetupService implements SetupPort {
     if (payload && payload !== info.payloadHash) {
       return { ...base, state: 'fail', detail: 'The runtime files are older than the extension (the scene kit changed). Press Install to update; it only copies files.' };
     }
-    if (!(await anyDirMatching(path.join(root, 'node_modules', '.remotion'), /^chrome/))) {
-      return { ...base, state: 'fail', detail: 'The browser Remotion renders with is not downloaded. Press Install.', fixCommand: shellLine(root, 'node ensure-browser.mjs') };
+    if (!(await anyDirMatching(this.o.hyperframesChromeDir ?? hyperframesChromeDir(), /chrome/))) {
+      return { ...base, state: 'fail', detail: 'The Chrome HyperFrames renders with is not downloaded. Press Install.', fixCommand: shellLine(root, 'node ensure-browser.mjs') };
     }
     return { ...base, state: 'pass', detail: `Installed ${info.installedAt.slice(0, 10)} for extension ${info.extensionVersion}` };
   }
@@ -140,8 +167,8 @@ export class SetupService implements SetupPort {
   private async checkFfmpeg(): Promise<SetupItem> {
     const base = {
       id: 'ffmpeg' as const,
-      label: 'ffmpeg',
-      required: false,
+      label: 'FFmpeg and FFprobe',
+      required: true,
       fixCommand: this.platform === 'win32' ? 'winget install Gyan.FFmpeg' : this.platform === 'darwin' ? 'brew install ffmpeg' : 'sudo apt install ffmpeg'
     };
     const candidates = [this.o.ffmpegPath, process.env.DIRECTOR_CUT_FFMPEG, ffmpegBinary(this.o.runtimeRoot), findOnPath('ffmpeg')];
@@ -149,12 +176,22 @@ export class SetupService implements SetupPort {
     if (this.o.ffprobePath && !(await isExecutableFile(this.o.ffprobePath))) {
       return { ...base, state: 'warn', detail: `directorsCut.ffprobePath does not point to a file: ${this.o.ffprobePath}` };
     }
+    if (this.o.ffmpegPath && !(await isExecutableFile(this.o.ffmpegPath))) {
+      return { ...base, state: 'fail', detail: `directorsCut.ffmpegPath does not point to a file: ${this.o.ffmpegPath}` };
+    }
     for (const c of candidates) {
       if (!(await isExecutableFile(c))) continue;
-      const probe = [this.o.ffprobePath, process.env.DIRECTOR_CUT_FFPROBE, findOnPath('ffprobe')].find((p) => !!p);
-      return { ...base, state: 'pass', detail: probe ? `${c ?? ''} (ffprobe: ${probe})` : (c ?? '') };
+      const probe = [this.o.ffprobePath, process.env.DIRECTOR_CUT_FFPROBE, path.join(path.dirname(c ?? ''), path.basename(c ?? '').replace(/ffmpeg/i, 'ffprobe')), findOnPath('ffprobe')].find((p) => !!p && p !== c && existsSyncSafe(p));
+      if (!probe) {
+        return { ...base, state: 'fail', detail: `FFmpeg is at ${c ?? ''}, but FFprobe was not found. HyperFrames needs both. Install the full FFmpeg package, or set directorsCut.ffprobePath.` };
+      }
+      return { ...base, state: 'pass', detail: `${c ?? ''} (ffprobe: ${probe})` };
     }
-    return { ...base, state: 'warn', detail: 'Optional. Recorded clips are converted with it when present.' };
+    return {
+      ...base,
+      state: 'fail',
+      detail: 'FFmpeg was not found. Videos are rendered with it. Install it with the command below, or set directorsCut.ffmpegPath to ffmpeg (and directorsCut.ffprobePath to ffprobe).'
+    };
   }
 
   private async checkVoice(): Promise<SetupItem> {

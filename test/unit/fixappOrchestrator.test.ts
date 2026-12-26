@@ -89,7 +89,7 @@ describe('every error path leaves `building` (B-3 audit, C-13)', () => {
     const t = make();
     autoPilot(t.h.client);
     const id = await jobBuilding(t.h);
-    t.h.ports.failNext('scene.bundleAndStill', new Error('boom'), 50);
+    t.h.ports.failNext('scene.renderStill', new Error('boom'), 50);
     const real = t.h.store.setSceneStatus.bind(t.h.store);
     t.h.store.setSceneStatus = (async (...a: Parameters<typeof real>) => {
       if (a[2] === 'failed') throw new Error('EPERM: state is locked');
@@ -100,7 +100,7 @@ describe('every error path leaves `building` (B-3 audit, C-13)', () => {
     const state = await t.h.store.get(id);
     expect(state.status).toBe('failed');
     expect(state.error).toContain('Could not save the failure of scene s1');
-    expect(t.h.ports.count('scene.bundleAndStill')).toBe(1);
+    expect(t.h.ports.count('scene.renderStill')).toBe(1);
     expect(state.owner).toBeUndefined();
     expect(t.events.some((e) => e.startsWith('error:'))).toBe(true);
   });
@@ -164,14 +164,14 @@ describe('B-9 a scene edited while it is building', () => {
     const t = make();
     autoPilot(t.h.client);
     const id = await jobBuilding(t.h);
-    t.h.ports.hold('scene.bundleAndStill');
+    t.h.ports.hold('scene.renderStill');
     t.orch.start(id);
-    await t.h.ports.waitForCalls('scene.bundleAndStill', 1);
+    await t.h.ports.waitForCalls('scene.renderStill', 1);
     const stored = (await t.h.store.getStoryboard(id))!.scenes;
     const edited = stored.map((s) => (s.id === 's1' ? { ...s, narration: 'A brand new idea for the first scene.' } : s));
     await t.h.store.saveStoryboard(id, edited, 'user');
     if (callSupersede) t.orch.supersede(id, ['s1']);
-    t.h.ports.release('scene.bundleAndStill');
+    t.h.ports.release('scene.renderStill');
     await t.orch.whenIdle();
     return { t, id };
   }
@@ -193,13 +193,13 @@ describe('B-9 a scene edited while it is building', () => {
     const t = make();
     autoPilot(t.h.client);
     const id = await jobBuilding(t.h, fauxScenes(4));
-    t.h.ports.hold('scene.bundleAndStill');
+    t.h.ports.hold('scene.renderStill');
     t.orch.start(id);
-    await t.h.ports.waitForCalls('scene.bundleAndStill', 1);
+    await t.h.ports.waitForCalls('scene.renderStill', 1);
     const rest = (await t.h.store.getStoryboard(id))!.scenes.filter((s) => s.id !== 's1');
     await t.h.store.saveStoryboard(id, rest, 'user');
     t.orch.supersede(id, ['s1']);
-    t.h.ports.release('scene.bundleAndStill');
+    t.h.ports.release('scene.renderStill');
     await t.orch.whenIdle();
     const state = await t.h.store.get(id);
     expect(Object.keys(state.scenes)).toEqual(['s2', 's3', 's4']);

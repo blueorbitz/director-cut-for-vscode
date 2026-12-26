@@ -1,4 +1,4 @@
-// npm run test:e2e: the whole product in a real VS Code, with the real Remotion runtime, real Chromium, a real tiny web app
+// npm run test:e2e: the whole product in a real VS Code, with the real HyperFrames runtime, real Chromium, a real tiny web app
 // and a scripted language model. Groups run one after the other, each in its own VS Code process.
 //   DC_E2E_GROUPS=main,untrusted   run only these groups     DC_E2E_SHOTS=0   no screenshots
 //   DC_E2E_RUNTIME=<folder>        the shared runtime (default <worktree>/.tmp-runtime/shared)

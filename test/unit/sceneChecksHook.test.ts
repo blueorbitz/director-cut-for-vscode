@@ -22,13 +22,13 @@ describe('layout checks after write_scene (scene-polish R6)', () => {
   it('sends what is wrong with the frames, with the text map, and keeps the scene', async () => {
     const t = make();
     t.h.ports.onCheckFrames = renderer(16.8);
-    autoPilot(t.h.client, { sceneTsx: () => GOOD_SCENE });
+    autoPilot(t.h.client, { sceneHtml: () => GOOD_SCENE });
     const id = await jobBuilding(t.h, fauxScenes(3));
     t.orch.start(id);
     await t.orch.whenIdle();
     expect((await t.h.store.get(id)).scenes.s1?.status).toBe('ready');
     const texts = toolResults(t.h);
-    expect(texts).toMatch(/ok: Scene\.tsx passes the type check, but it breaks \d+ (style rules and layout checks|layout checks?) \(round 1 of 2\)/);
+    expect(texts).toMatch(/ok: The scene passes the scene check, but it breaks \d+ (style rules and layout checks|layout checks?) \(round 1 of 2\)/);
     expect(texts).toContain('[text-small] "row 0 of the table today": Body text is 16.8px.');
     expect(texts).toContain('Layout map (frame 1920 by 1080):');
     // six frames for a faux scene, jpegs for three of them
@@ -43,7 +43,7 @@ describe('layout checks after write_scene (scene-polish R6)', () => {
   it('writes checks-1.txt in the version, removes the PNGs and keeps the JPEGs', async () => {
     const t = make();
     t.h.ports.onCheckFrames = renderer(16.8);
-    autoPilot(t.h.client, { sceneTsx: () => GOOD_SCENE });
+    autoPilot(t.h.client, { sceneHtml: () => GOOD_SCENE });
     const id = await jobBuilding(t.h, fauxScenes(3));
     t.orch.start(id);
     await t.orch.whenIdle();
@@ -59,7 +59,7 @@ describe('layout checks after write_scene (scene-polish R6)', () => {
   it('a scene with nothing wrong gets no layout text', async () => {
     const t = make();
     t.h.ports.onCheckFrames = renderer(30);
-    autoPilot(t.h.client, { sceneTsx: () => GOOD_SCENE });
+    autoPilot(t.h.client, { sceneHtml: () => GOOD_SCENE });
     const id = await jobBuilding(t.h, fauxScenes(3));
     t.orch.start(id);
     await t.orch.whenIdle();
@@ -72,7 +72,7 @@ describe('layout checks after write_scene (scene-polish R6)', () => {
     t.h.ports.onCheckFrames = () => {
       throw new PortError('CHECK_FRAMES_FAILED', 'browser crashed');
     };
-    autoPilot(t.h.client, { sceneTsx: () => GOOD_SCENE });
+    autoPilot(t.h.client, { sceneHtml: () => GOOD_SCENE });
     const id = await jobBuilding(t.h, fauxScenes(3));
     t.orch.start(id);
     await t.orch.whenIdle();
@@ -86,7 +86,7 @@ describe('layout checks after write_scene (scene-polish R6)', () => {
     const ctx = createAppContext({ ...h.deps, settings: () => ({ ...DEFAULT_SCENE_SETTINGS, layoutChecks: false }) }, h.options);
     const orch = new Orchestrator(ctx);
     h.ports.onCheckFrames = renderer(16.8);
-    autoPilot(h.client, { sceneTsx: () => GOOD_SCENE });
+    autoPilot(h.client, { sceneHtml: () => GOOD_SCENE });
     const id = await jobBuilding(h, fauxScenes(3));
     orch.start(id);
     await orch.whenIdle();
@@ -96,7 +96,7 @@ describe('layout checks after write_scene (scene-polish R6)', () => {
   it('cards are rendered at three frames, all with a JPEG', async () => {
     const t = make();
     t.h.ports.onCheckFrames = renderer(30);
-    autoPilot(t.h.client, { sceneTsx: () => GOOD_SCENE });
+    autoPilot(t.h.client, { sceneHtml: () => GOOD_SCENE });
     const id = await jobBuilding(t.h, fauxScenes(3).map((s) => ({ ...s, kind: 'card' as const })));
     t.orch.start(id);
     await t.orch.whenIdle();
@@ -111,7 +111,7 @@ describe('feedback task text (scene-polish R5.5, R5.6)', () => {
   async function rebuildWithFeedback(withChecks: boolean) {
     const t = make();
     if (withChecks) t.h.ports.onCheckFrames = renderer(16.8);
-    autoPilot(t.h.client, { sceneTsx: () => GOOD_SCENE });
+    autoPilot(t.h.client, { sceneHtml: () => GOOD_SCENE });
     const id = await jobBuilding(t.h, fauxScenes(3));
     t.orch.start(id);
     await t.orch.whenIdle();
@@ -135,7 +135,7 @@ describe('feedback task text (scene-polish R5.5, R5.6)', () => {
 
   it('says there is no map for a version built without one, and points at the previous code', async () => {
     const prompt = await rebuildWithFeedback(false);
-    expect(prompt).toContain('There is no layout map for this version. Read the previous Scene.tsx below');
+    expect(prompt).toContain('There is no layout map for this version. Read the previous scene.html and scene.js below');
     expect(prompt).not.toContain('The layout map of the version you are changing');
   });
 });

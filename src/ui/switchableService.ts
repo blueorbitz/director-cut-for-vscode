@@ -49,6 +49,9 @@ export class SwitchableService implements JobServiceApi {
   undoAiChange: JobServiceApi['undoAiChange'] = (id) => this.target.undoAiChange(id);
   restoreStoryboard: JobServiceApi['restoreStoryboard'] = (id, v) => this.target.restoreStoryboard(id, v);
   feedback: JobServiceApi['feedback'] = (id, s, t, i) => (i ? this.target.feedback(id, s, t, i) : this.target.feedback(id, s, t));
+  addRefs: JobServiceApi['addRefs'] = (id, s, i) => this.target.addRefs(id, s, i);
+  removeRef: JobServiceApi['removeRef'] = (id, s, n) => this.target.removeRef(id, s, n);
+  refsFromFolder: JobServiceApi['refsFromFolder'] = (id) => this.target.refsFromFolder(id);
   rebuild: JobServiceApi['rebuild'] = (id, s) => this.target.rebuild(id, s);
   editNarration: JobServiceApi['editNarration'] = (id, s, t) => this.target.editNarration(id, s, t);
   reviewScene: JobServiceApi['reviewScene'] = (id, s) => this.target.reviewScene(id, s);
@@ -57,6 +60,7 @@ export class SwitchableService implements JobServiceApi {
   criticLog: JobServiceApi['criticLog'] = (id, s, n) => this.target.criticLog(id, s, n);
   setCriticModel: JobServiceApi['setCriticModel'] = (id, m) => this.target.setCriticModel(id, m);
   stopCriticLoop: JobServiceApi['stopCriticLoop'] = (id) => this.target.stopCriticLoop(id);
+  deleteOldScenes: JobServiceApi['deleteOldScenes'] = (id) => this.target.deleteOldScenes(id);
   setStep: JobServiceApi['setStep'] = (id, s) => this.target.setStep(id, s);
   selectSceneVersion: JobServiceApi['selectSceneVersion'] = (id, s, v) => this.target.selectSceneVersion(id, s, v);
   buildAll: JobServiceApi['buildAll'] = (id) => this.target.buildAll(id);
@@ -116,6 +120,9 @@ export function unavailableService(reason: string): JobServiceApi {
     undoAiChange: failAsync,
     restoreStoryboard: failAsync,
     feedback: failAsync,
+    addRefs: failAsync,
+    removeRef: failAsync,
+    refsFromFolder: failAsync,
     rebuild: failAsync,
     editNarration: failAsync,
   reviewScene: failAsync,
@@ -124,6 +131,7 @@ export function unavailableService(reason: string): JobServiceApi {
   criticLog: failAsync,
   setCriticModel: failAsync,
   stopCriticLoop: failAsync,
+  deleteOldScenes: failAsync,
     setStep: failAsync,
     selectSceneVersion: failAsync,
   buildAll: failAsync,

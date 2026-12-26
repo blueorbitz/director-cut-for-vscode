@@ -1,4 +1,4 @@
-// Reads the PNG files the layout checks render (8-bit RGB or RGBA, no interlacing: what Remotion writes) and measures them.
+// Reads the PNG files the layout checks render (8-bit RGB or RGBA, no interlacing: what the HyperFrames snapshot writes) and measures them.
 // Pure: it takes the bytes and returns numbers. No dependency.
 import { inflateSync } from 'node:zlib';
 

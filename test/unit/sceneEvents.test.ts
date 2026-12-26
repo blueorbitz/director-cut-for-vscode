@@ -63,19 +63,20 @@ describe('clip events for a record scene (scene-polish R7.2, R7.4, R7.8)', () =>
   it('tells the builder about an event ref the clip does not have', async () => {
     const t = make();
     t.h.ports.captureEvents = { viewport: { width: 1920, height: 1080 }, events: [{ t: 1.6, action: 'click', selector: '#go', bbox: { x: 480, y: 270, width: 60, height: 30 } }] };
-    const code = `import React from "react";
-import { AutoCamera, Callout, RecordedClip, SceneFrame, StepBadge, type SceneProps } from "@dc/kit";
-export default function Scene(props: SceneProps) {
-  return (<SceneFrame scene={props}><AutoCamera events={props.events}><RecordedClip src={props.clip!} maskRegions={props.maskRegions}>
-    <StepBadge n={1} at="click:3" events={props.events} /><Callout text="x" x={1} y={1} from={0} to={1} />
-  </RecordedClip></AutoCamera></SceneFrame>);
-}`;
-    autoPilot(t.h.client, { sceneTsx: (sceneId) => (sceneId === 'r1' ? code : GOOD_SCENE) });
+    const code = `<dc-scene-frame>
+  <dc-auto-camera>
+    <dc-recorded-clip>
+      <dc-callout text="x" x="1" y="1" from="0" to="1"></dc-callout>
+      <dc-step-badge n="1" at="click:3" events="$scene.events"></dc-step-badge>
+    </dc-recorded-clip>
+  </dc-auto-camera>
+</dc-scene-frame>`;
+    autoPilot(t.h.client, { sceneHtml: (sceneId) => (sceneId === 'r1' ? code : GOOD_SCENE) });
     const id = await jobBuilding(t.h, [recordScene('r1'), ...fillers(2)], withApp());
     t.orch.start(id);
     await t.orch.whenIdle();
     const texts = t.h.client.calls.flatMap((c) => c.messages.flatMap((m) => m.parts.map((p) => (p.type === 'toolResult' ? p.text : '')))).join('\n');
-    expect(texts).toContain('[bad-event-ref] line 5: "click:3" is not in the clip: it has 1 click event.');
+    expect(texts).toContain('[bad-event-ref] scene.html line 5: "click:3" is not in the clip: it has 1 click event.');
   });
 
   it('says so when the clip has no usable events', async () => {

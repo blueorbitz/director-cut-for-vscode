@@ -9,6 +9,7 @@ import { resolveInside } from '../core/paths';
 import type { PanelActions } from './panelRouter';
 import { pickModelUi } from './hostServices';
 import { pickInTwoSteps } from './providerPick';
+import { askVisionIfUnknown, cycleVisionLabel, readVisionOverrides, VISION_BUTTON } from './visionLabel';
 import { readSceneSettings } from './sceneSettings';
 import { VISION_WORDS, visionOf } from '../core/vision';
 import type { ModelState } from './modelState';
@@ -250,7 +251,7 @@ export class Actions implements PanelActions {
     const rank = { vision: 0, unknown: 1, none: 2 } as const;
     type Item = vscode.QuickPickItem & { model?: (typeof models)[number]; clear?: true };
     const rowsOf = (list: typeof models): Item[] => {
-      const rows = list.map((m) => ({ m, v: visionOf(m, overrides) })).sort((a, b) => rank[a.v] - rank[b.v] || a.m.name.localeCompare(b.m.name));
+      const rows = list.map((m) => ({ m, v: visionOf(m, readVisionOverrides()) })).sort((a, b) => rank[a.v] - rank[b.v] || a.m.name.localeCompare(b.m.name));
       const items: Item[] = [];
       let sepDone = false;
       for (const { m, v } of rows) {
@@ -266,6 +267,7 @@ export class Actions implements PanelActions {
       title: 'Critic model for this video',
       placeHolder: 'Pick a model that can see images. It reviews a scene and writes the feedback for you to edit.',
       models,
+      rowButton: { ...VISION_BUTTON, onClick: cycleVisionLabel },
       extra: [{ label: 'Use the setting, or the builder when it can see', description: 'Clears the pick for this video', clear: true }],
       providerDetail: (list) => {
         const seeing = list.filter((m) => visionOf(m, overrides) === 'vision').length;
@@ -283,6 +285,7 @@ export class Actions implements PanelActions {
       this.notify('warn', `${pick.model.name} is marked "no vision", so it cannot review the picture. Pick another model, or change directorsCut.model.visionOverride.`);
       return;
     }
+    await askVisionIfUnknown(pick.model);
     await this.d.api.setCriticModel(jobId, { id: pick.model.id, vendor: pick.model.vendor });
     this.notify('info', `Critic set to ${pick.model.name} for this video.`);
   }
@@ -301,7 +304,26 @@ export class Actions implements PanelActions {
       return;
     }
     await this.d.modelState.set(pick);
+    this.d.log.info(`Model set to ${pick.name}.`);
     this.notify('info', `Model set to ${pick.name}.`);
+  }
+
+  async deleteOldScenes(jobId: string): Promise<void> {
+    const view = await this.d.api.getJobView(jobId, { toWebviewUri: (p) => p });
+    const old = view.oldScenes ?? [];
+    if (old.length === 0) return;
+    const yes = 'Delete old scenes';
+    const pick = await vscode.window.showWarningMessage(
+      `Delete the old scene files of ${old.length === 1 ? '1 scene' : `${old.length} scenes`}?`,
+      {
+        modal: true,
+        detail: `${old.join(', ')}.\n\nThese scenes were made with the old video format (Remotion) and cannot be rendered any more. Their scene code, stills and previews are deleted, and they are marked for a rebuild. The storyboard, narration, voice, recordings and chat are kept. This cannot be undone.`
+      },
+      yes
+    );
+    if (pick !== yes) return;
+    const done = await this.d.api.deleteOldScenes(jobId);
+    this.notify('info', `Deleted the old files of ${done.length === 1 ? '1 scene' : `${done.length} scenes`}. Rebuild them on the Scenes step.`);
   }
 
   async openStoryboardJson(jobId: string): Promise<void> {

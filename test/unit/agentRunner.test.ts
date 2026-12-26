@@ -124,7 +124,7 @@ describe('ContextBuilder', () => {
       rolePrompt: 'ROLE PROMPT',
       task: 'DO THE TASK',
       snapshot: 'SNAPSHOT',
-      sceneFiles: [{ path: 'scene/Scene.tsx', text: 'const a = 1;' }],
+      sceneFiles: [{ path: 'scene/scene.html', text: 'const a = 1;' }],
       chat: ['u: hi', 'a: hello'],
       extraFiles: [{ path: 'src/big.ts', text: big }]
     });
@@ -135,7 +135,7 @@ describe('ContextBuilder', () => {
     expect(out.text).not.toContain(big);
     expect(out.trimmed.some((t) => t.includes('src/big.ts'))).toBe(true);
     expect(out.tokens).toBeLessThanOrEqual(600);
-    expect(out.files).toContain('scene/Scene.tsx');
+    expect(out.files).toContain('scene/scene.html');
   });
 
   it('never trims the prompt or task even when they alone are too big', async () => {
@@ -180,7 +180,12 @@ describe('AgentRunner', () => {
     ]);
     expect(t.client.firstPrompt()).toMatch(/^ROLE/);
     expect(t.client.calls[0]!.tools.map((x) => x.name)).toEqual(['echo']);
-    expect(t.rows.map((x) => x.status)).toEqual(['running', 'done']);
+    // Live events repeat the running row with news; the run ends with one done row.
+    const states = t.rows.map((x) => x.status);
+    expect(states[0]).toBe('running');
+    expect(states.at(-1)).toBe('done');
+    expect(states.slice(0, -1).every((s) => s === 'running')).toBe(true);
+    expect(t.rows.some((x) => /waiting for/.test(x.detail ?? ''))).toBe(true);
     const logged = (await t.store.readLog(id, 'agent-runs.jsonl')) as Array<Record<string, unknown>>;
     expect(logged).toHaveLength(1);
     expect(logged[0]).toMatchObject({ role: 'director', steps: 2, toolCalls: 2, result: 'done' });

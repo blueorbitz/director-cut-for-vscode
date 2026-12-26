@@ -12,11 +12,7 @@ function make() {
 
 const cardScenes = (n: number) => fauxScenes(n).map((s) => ({ ...s, kind: 'card' as const }));
 
-const GOOD_CARD = `import React from "react";
-import { SceneFrame, CardStage, TitleCard, type SceneProps } from "@dc/kit";
-export default function Scene(props: SceneProps) {
-  return (<SceneFrame scene={props}><CardStage brand={props.brand}><TitleCard title="Hello" /></CardStage></SceneFrame>);
-}`;
+const GOOD_CARD = `<dc-scene-frame><dc-card-stage brand="$scene.brand"><dc-title-card title="Hello"></dc-title-card></dc-card-stage></dc-scene-frame>`;
 
 function toolResults(h: ReturnType<typeof make>['h']): string[] {
   return h.client.calls.flatMap((c) => c.messages.flatMap((m) => m.parts.map((p) => (p.type === 'toolResult' ? p.text : ''))));
@@ -25,7 +21,7 @@ function toolResults(h: ReturnType<typeof make>['h']): string[] {
 describe('style rules in write_scene (scene-polish R8.5)', () => {
   it('tells the builder which rule a card breaks, keeps the scene, and uses the card prompt', async () => {
     const t = make();
-    autoPilot(t.h.client, { sceneTsx: () => GOOD_SCENE });
+    autoPilot(t.h.client, { sceneHtml: () => GOOD_SCENE });
     const id = await jobBuilding(t.h, cardScenes(3));
     t.orch.start(id);
     await t.orch.whenIdle();
@@ -33,7 +29,7 @@ describe('style rules in write_scene (scene-polish R8.5)', () => {
     // GOOD_SCENE is not built from a card layout: style hits, not a failure. The scene is kept.
     expect(state.scenes.s1?.status).toBe('ready');
     const texts = toolResults(t.h).join('\n');
-    expect(texts).toMatch(/ok: Scene\.tsx passes the type check, but it breaks \d+ style rules? \(round 1 of 2\)/);
+    expect(texts).toMatch(/ok: The scene passes the scene check, but it breaks \d+ style rules? \(round 1 of 2\)/);
     expect(state.scenes.s3?.status).toBe('ready');
     expect(texts).toContain('[need-layout]');
     expect(texts).toContain('[need-card-stage]');
@@ -44,19 +40,19 @@ describe('style rules in write_scene (scene-polish R8.5)', () => {
 
   it('a card that follows the rules gets a plain ok', async () => {
     const t = make();
-    autoPilot(t.h.client, { sceneTsx: () => GOOD_CARD });
+    autoPilot(t.h.client, { sceneHtml: () => GOOD_CARD });
     const id = await jobBuilding(t.h, cardScenes(3));
     t.orch.start(id);
     await t.orch.whenIdle();
     expect((await t.h.store.get(id)).scenes.s1?.status).toBe('ready');
     const texts = toolResults(t.h).join('\n');
-    expect(texts).toContain('ok: Scene.tsx passes the type check.');
+    expect(texts).toContain('ok: The scene passes the scene check.');
     expect(texts).not.toContain('style rule');
   });
 
   it('faux scenes are not touched by the card rules', async () => {
     const t = make();
-    autoPilot(t.h.client, { sceneTsx: () => GOOD_SCENE });
+    autoPilot(t.h.client, { sceneHtml: () => GOOD_SCENE });
     const id = await jobBuilding(t.h, fauxScenes(3));
     t.orch.start(id);
     await t.orch.whenIdle();

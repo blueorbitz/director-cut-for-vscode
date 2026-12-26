@@ -15,6 +15,8 @@ export interface PanelActions {
   /** After a sign-in browser opened: shows 'I am signed in, save session'. */
   offerSignedIn(jobId: string): void;
   finalCut(jobId: string): Promise<void>;
+  /** Asks, then deletes the scene files of the old video format so the scenes can be rebuilt. */
+  deleteOldScenes(jobId: string): Promise<void>;
   compareStoryboards(jobId: string, a: number, b: number): Promise<void>;
   compareVersions(jobId: string, sceneId: string, a: number, b: number): Promise<void>;
   openSceneFile(jobId: string, sceneId: string): Promise<void>;
@@ -76,7 +78,7 @@ export const TRUST_BY_MESSAGE: Readonly<Record<string, string>> = {
 /** Messages that start model work. */
 const NEEDS_MODEL: ReadonlySet<string> = new Set(['startUnderstanding', 'retry', 'askAi', 'confirm', 'startBuilding', 'buildAll', 'runQueue', 'feedback', 'rebuild', 'editNarration', 'chatSend', 'resume']);
 
-const SCENE_MESSAGES: readonly string[] = ['accept', 'unaccept', 'feedback', 'rebuild', 'editNarration', 'selectVersion', 'compareVersions', 'openSceneFile', 'openPreviewLarge', 'reviewScene', 'cancelReview', 'reviewApplied', 'openCriticLog', 'copyCriticPrompt'];
+const SCENE_MESSAGES: readonly string[] = ['accept', 'unaccept', 'feedback', 'addRefs', 'removeRef', 'rebuild', 'editNarration', 'selectVersion', 'compareVersions', 'openSceneFile', 'openPreviewLarge', 'reviewScene', 'cancelReview', 'reviewApplied', 'openCriticLog', 'copyCriticPrompt'];
 
 /**
  * Validates `raw` and routes it. Never throws: a bad message or a failed call is logged and reported to the user.
@@ -168,6 +170,13 @@ async function dispatch(ctx: RouterContext, msg: ViewToHost): Promise<void> {
       return api.unacceptScene(jobId, msg.sceneId);
     case 'feedback':
       return msg.images?.length ? api.feedback(jobId, msg.sceneId, msg.text, msg.images) : api.feedback(jobId, msg.sceneId, msg.text);
+    case 'addRefs':
+      return api.addRefs(jobId, msg.sceneId, msg.images);
+    case 'removeRef':
+      return api.removeRef(jobId, msg.sceneId, msg.name);
+    case 'refsFromFolder':
+      await api.refsFromFolder(jobId);
+      return;
     case 'rebuild':
       return api.rebuild(jobId, msg.sceneId);
     case 'editNarration':
@@ -238,5 +247,7 @@ async function dispatch(ctx: RouterContext, msg: ViewToHost): Promise<void> {
       return;
     case 'openStoryboardJson':
       return actions.openStoryboardJson(jobId);
+    case 'deleteOldScenes':
+      return actions.deleteOldScenes(jobId);
   }
 }

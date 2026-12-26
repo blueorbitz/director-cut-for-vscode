@@ -11,6 +11,7 @@ import type {
   JobView,
   OutputFileView,
   ReviewView,
+  RefView,
   RunView,
   SceneView,
   StepState
@@ -20,8 +21,9 @@ import type { AppContext } from './appContext';
 import { readPendingUrl } from './director';
 import type { OrchRunView } from './orchestrator';
 import { AI_CHANGE_FILE, type AiChangeMarker } from '../agent/tools/storyboardTools';
-import { findClip, OUT_FILES } from './finalCut';
+import { findClip, OUT_FILES, oldFormatScenes } from './finalCut';
 import { FEEDBACK_NOTE_FILE, type FeedbackNote } from './sceneBuild';
+import { projectRefsDir, readRefIndex, sceneRefsDir } from './references';
 
 const STEP_ORDER: readonly StepName[] = ['brief', 'storyboard', 'scenes', 'final'];
 
@@ -93,6 +95,20 @@ export async function buildJobView(ctx: AppContext, id: string, uris: UriMapper,
   const sceneList: Scene[] = sb?.scenes ?? [];
   const uri = async (abs: string): Promise<string | undefined> => ((await pathExists(abs)) ? uris.toWebviewUri(abs) : undefined);
 
+  // Reference images the user added (storyboard step). Names that are not on disk are left out.
+  const refIndex = await readRefIndex(store, id);
+  const refViews = async (dir: string, names: string[]): Promise<RefView[]> => {
+    const out: RefView[] = [];
+    for (const name of names) {
+      const u = await uri(path.join(dir, name));
+      if (u) out.push({ name, uri: u });
+    }
+    return out;
+  };
+  const projectRefs = await refViews(projectRefsDir(store, id), refIndex.project);
+  const builder = inputs.critic?.builder;
+  const describer = inputs.critic?.critic;
+
   const scenes: SceneView[] = [];
   for (const sc of sceneList) {
     const st = state.scenes[sc.id];
@@ -108,6 +124,13 @@ export async function buildJobView(ctx: AppContext, id: string, uris: UriMapper,
       versions: await listVersions(store.sceneRoot(id, sc.id))
     };
     if (sc.roadmap) view.roadmap = true;
+    const ownRefs = await refViews(sceneRefsDir(store, id, sc.id), refIndex.scenes[sc.id] ?? []);
+    if (ownRefs.length) view.refs = ownRefs;
+    if (ownRefs.length + projectRefs.length > 0) {
+      // Same rule as the builder (sceneBuild.seeingContext): a builder labelled Vision gets the pictures, any other gets notes.
+      const how = inputs.critic?.modelsLoading ? undefined : builder?.vision === 'vision' ? 'images' : describer && describer.vision !== 'none' ? 'notes' : 'unread';
+      view.refsUsed = { scene: ownRefs.length, project: projectRefs.length, ...(how ? { how } : {}), ...(how === 'notes' && describer ? { by: describer.name } : {}) };
+    }
     const waiting = state.requests.find((r) => r.sceneId === sc.id && (r.type === 'feedback' || r.type === 'rebuild' || r.type === 'narration'));
     if (waiting) view.queued = waiting.type as 'feedback' | 'rebuild' | 'narration';
     if (waiting?.source === 'critic') view.queuedByCritic = true;
@@ -164,6 +187,7 @@ export async function buildJobView(ctx: AppContext, id: string, uris: UriMapper,
   }
 
   const allAccepted = sceneList.length > 0 && sceneList.every((s) => state.scenes[s.id]?.status === 'accepted');
+  const oldScenes = sb ? await oldFormatScenes(store, id, state, sb) : [];
   const owner = store.ownerStatus(state);
   const live = inputs.orch.live || inputs.serviceBusy;
   const pendingUrl = inputs.orch.needsUrlConfirm ?? (state.status === 'awaiting_confirmation' || state.status === 'understanding' ? await readPendingUrl(ctx, id) : undefined);
@@ -208,11 +232,13 @@ export async function buildJobView(ctx: AppContext, id: string, uris: UriMapper,
     output,
     canConfirm: state.status === 'storyboard_review' && !!sb && sceneList.length > 0 && !live && state.requests.length === 0,
     canStartBuilding: state.status === 'building' && !live,
-    canMakeFinalCut: state.status === 'scenes_review' && allAccepted && !live,
+    canMakeFinalCut: state.status === 'scenes_review' && allAccepted && !live && oldScenes.length === 0,
     storyboardLocked: state.status === 'rendering',
     requestsPending: state.requests.length,
     aiRequestsPending: state.requests.filter((r) => r.type === 'ai').length
   };
+  if (oldScenes.length > 0) view.oldScenes = oldScenes;
+  if (projectRefs.length) view.refs = projectRefs;
   if (sb) {
     view.storyboard = {
       version: sb.version,

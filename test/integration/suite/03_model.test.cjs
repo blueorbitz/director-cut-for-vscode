@@ -94,7 +94,7 @@ module.exports = {
     assert.strictEqual(fourth.map((e) => e.value).join(''), 'RESULT:42 hasText:true');
   },
 
-  async 'asks the provider for enough output tokens for a whole Scene.tsx'() {
+  async 'asks the provider for enough output tokens for a whole scene'() {
     const { api } = await activated();
     const { client, model } = await listed(api, 'opts');
     const out = await collect(client.send(model, userText('hi'), [TOOL], new AbortController().signal));

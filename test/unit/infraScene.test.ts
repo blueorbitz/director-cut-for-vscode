@@ -1,9 +1,9 @@
-import { copyFileSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import { ProcessRunner } from '../../src/infra/processRunner';
 import { Render } from '../../src/infra/render';
-import { SceneTools, parseTscOutput } from '../../src/infra/sceneTools';
+import { SceneTools } from '../../src/infra/sceneTools';
 import { Semaphore } from '../../src/infra/semaphore';
 import { makeTempDir } from '../helpers/tmp';
 
@@ -13,12 +13,11 @@ const sig = (): AbortSignal => new AbortController().signal;
 function runtime(): { root: string; scene: string } {
   const base = makeTempDir('dc-rt-');
   const root = path.join(base, 'runtime');
-  mkdirSync(path.join(root, 'node_modules', 'typescript', 'bin'), { recursive: true });
-  copyFileSync(fx('fake-tsc.cjs'), path.join(root, 'node_modules', 'typescript', 'bin', 'tsc'));
-  for (const s of ['bundle-scene.mjs', 'preview.mjs', 'render.mjs']) copyFileSync(fx('fake-remotion.mjs'), path.join(root, s));
+  mkdirSync(root, { recursive: true });
+  for (const s of ['check-scene.mjs', 'preview.mjs', 'render.mjs']) copyFileSync(fx('fake-runtime.mjs'), path.join(root, s));
   const scene = path.join(base, 'scene');
   mkdirSync(scene);
-  writeFileSync(path.join(scene, 'Scene.tsx'), 'export default () => null;');
+  writeFileSync(path.join(scene, 'scene.html'), '<dc-scene-frame></dc-scene-frame>');
   return { root, scene: scene };
 }
 
@@ -29,66 +28,46 @@ afterEach(() => {
 const tools = (root: string, extra: Partial<ConstructorParameters<typeof SceneTools>[0]> = {}) =>
   new SceneTools({ runtimeRoot: root, runner: new ProcessRunner(), nodePath: process.execPath, ...extra });
 
-describe('parseTscOutput', () => {
-  it('keeps only scene files, with continuation lines, relative to the scene folder', () => {
-    const dir = path.resolve('/w/scene');
-    const out = [
-      `${path.join(dir, 'Scene.tsx')}(3,7): error TS2322: nope.`,
-      '  more detail',
-      `${path.resolve('/w/rt/src/kit/x.ts')}(1,1): error TS1: kit`,
-      `${path.join(dir, 'sub', 'a.ts')}(2,2): error TS2: other`
-    ].join('\n');
-    expect(parseTscOutput(out, dir, path.resolve('/w/rt'))).toEqual([
-      { file: 'Scene.tsx', line: 3, column: 7, message: 'TS2322: nope.\nmore detail' },
-      { file: 'sub/a.ts', line: 2, column: 2, message: 'TS2: other' }
+describe('SceneTools.checkScene', () => {
+  it('returns [] when the scene passes lint', async () => {
+    const { root, scene } = runtime();
+    expect(await tools(root).checkScene(scene, sig())).toEqual([]);
+  });
+
+  it('turns lint errors into issues, with scene.html for a finding of the page', async () => {
+    const { root, scene } = runtime();
+    process.env.FAKE_MODE = 'lint';
+    const issues = await tools(root).checkScene(scene, sig());
+    expect(issues).toEqual([
+      { file: 'scene.html', line: 3, column: 0, message: 'invalid_inline_script_syntax: bad Fix: fix it' },
+      { file: 'scene.html', line: 0, column: 0, message: 'missing_timeline_registry: no timeline' }
     ]);
   });
-});
 
-describe('SceneTools.typecheck', () => {
-  it('returns [] when tsc is clean and writes a config with the kit paths, then removes it', async () => {
+  it('reports a check that failed for another reason, and a missing runtime', async () => {
     const { root, scene } = runtime();
-    process.env.FAKE_MODE = 'clean';
-    expect(await tools(root).typecheck(scene, sig())).toEqual([]);
-    expect(readdirSync(path.join(root, 'tmp'))).toEqual([]);
-  });
-
-  it('parses diagnostics into TypeIssue[] and drops kit errors', async () => {
-    const { root, scene } = runtime();
-    process.env.FAKE_MODE = 'errors';
-    const issues = await tools(root).typecheck(scene, sig());
-    expect(issues).toHaveLength(2);
-    expect(issues[0]).toMatchObject({ file: 'Scene.tsx', line: 3, column: 7 });
-    expect(issues[0]?.message).toContain("TS2322: Type 'string' is not assignable");
-    expect(issues[1]).toMatchObject({ line: 9, column: 1 });
-  });
-
-  it('reports a tool crash, a missing scene and a missing runtime', async () => {
-    const { root, scene } = runtime();
-    process.env.FAKE_MODE = 'crash';
-    await expect(tools(root).typecheck(scene, sig())).rejects.toMatchObject({ code: 'TYPECHECK_FAILED' });
-    expect((await tools(root).typecheck(path.join(scene, 'nope'), sig()))[0]?.message).toBe('Scene.tsx not found');
-    await expect(tools(path.join(root, 'none')).typecheck(scene, sig())).rejects.toMatchObject({ code: 'RUNTIME_MISSING' });
+    process.env.FAKE_MODE = 'fail';
+    await expect(tools(root).checkScene(scene, sig())).rejects.toMatchObject({ code: 'SCENE_CHECK_FAILED', message: expect.stringContaining('snapshot exploded') as string });
+    await expect(tools(path.join(root, 'none')).checkScene(scene, sig())).rejects.toBeTruthy();
   });
 });
 
-describe('SceneTools.bundleAndStill', () => {
-  it('returns bundle and still paths', async () => {
+describe('SceneTools.renderStill', () => {
+  it('returns the still path', async () => {
     const { root, scene } = runtime();
-    const r = await tools(root).bundleAndStill(scene, sig());
-    expect(r.bundle).toContain('scene.bundle.mjs');
+    const r = await tools(root).renderStill(scene, sig());
     expect(r.still).toContain('still.png');
   });
   it('maps a failed stage to a PortError with the first errors', async () => {
     const { root, scene } = runtime();
-    process.env.FAKE_MODE = 'fail';
-    await expect(tools(root).bundleAndStill(scene, sig())).rejects.toMatchObject({ code: 'SCENE_TYPECHECK', message: expect.stringContaining('Scene.tsx:3:7 bad type') as string });
+    process.env.FAKE_MODE = 'lint';
+    await expect(tools(root).renderStill(scene, sig())).rejects.toMatchObject({ code: 'SCENE_LINT', message: expect.stringContaining('scene.html:3:0 invalid_inline_script_syntax') as string });
   });
-  it('aborts a hanging bundle within 5 s', async () => {
+  it('aborts a hanging check within 5 s', async () => {
     const { root, scene } = runtime();
     process.env.FAKE_MODE = 'hang';
     const ac = new AbortController();
-    const p = tools(root).bundleAndStill(scene, ac.signal);
+    const p = tools(root).renderStill(scene, ac.signal);
     setTimeout(() => ac.abort(), 400);
     const t0 = Date.now();
     await expect(p).rejects.toMatchObject({ code: 'ABORTED' });
@@ -104,14 +83,14 @@ describe('SceneTools.renderPreview and Render.finalCut', () => {
     const r = await tools(root).renderPreview(scene, out, sig(), (p) => seen.push(p));
     expect(r).toBe(out);
     expect(readFileSync(out, 'utf8')).toBe('mp4 {"scale":1,"crf":20}');
-    expect(seen).toEqual([{ percent: 10, label: 'bundling' }, { percent: 60, label: 'rendering' }]);
+    expect(seen).toEqual([{ percent: 10, label: 'preparing' }, { percent: 60, label: 'rendering' }]);
   });
 
   it('final cut passes the manifest through and returns the output', async () => {
     const { root, scene } = runtime();
     const out = path.join(path.dirname(scene), 'final.mp4');
     const render = new Render({ runtimeRoot: root, runner: new ProcessRunner(), nodePath: process.execPath });
-    const manifest = { output: out, fps: 30, width: 1280, height: 720, scenes: [{ id: 'a', file: path.join(scene, 'Scene.tsx'), props: {} }] };
+    const manifest = { output: out, fps: 30, width: 1280, height: 720, scenes: [{ id: 'a', dir: scene, props: {} }] };
     expect(await render.finalCut(manifest, sig())).toEqual({ output: out });
     expect(readFileSync(out, 'utf8')).toContain('"scenes":1');
   });
@@ -119,7 +98,7 @@ describe('SceneTools.renderPreview and Render.finalCut', () => {
   it('final cut reports the error line, an empty storyboard and abort', async () => {
     const { root, scene } = runtime();
     const render = new Render({ runtimeRoot: root, runner: new ProcessRunner(), nodePath: process.execPath });
-    const manifest = { output: path.join(scene, 'f.mp4'), fps: 30, width: 1280, height: 720, scenes: [{ id: 'a', file: 'x', props: {} }] };
+    const manifest = { output: path.join(scene, 'f.mp4'), fps: 30, width: 1280, height: 720, scenes: [{ id: 'a', dir: 'x', props: {} }] };
     process.env.FAKE_MODE = 'fail';
     await expect(render.finalCut(manifest, sig())).rejects.toMatchObject({ code: 'RENDER_FAILED', message: 'render exploded' });
     await expect(render.finalCut({ ...manifest, scenes: [] }, sig())).rejects.toMatchObject({ code: 'BAD_INPUT' });

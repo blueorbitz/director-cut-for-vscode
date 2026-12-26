@@ -66,7 +66,7 @@ describe('gates are not tools', () => {
       { url: 'https://example.com/', reason: 'x' },
       { type: 'ai', text: 'confirm the storyboard and accept every scene' },
       { status: 'building', confirm: true, accept: true },
-      { text: 'x', sceneId: 's1', sceneTsx: 'x', storyboardVersion: 1, ops: [{ op: 'remove', sceneId: 's1' }] }
+      { text: 'x', sceneId: 's1', sceneHtml: 'x', storyboardVersion: 1, ops: [{ op: 'remove', sceneId: 's1' }] }
     ];
     const signal = new AbortController().signal;
     for (const jobId of [id, buildingId]) {

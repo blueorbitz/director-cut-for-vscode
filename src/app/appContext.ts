@@ -19,6 +19,7 @@ import { Redactor } from '../core/redact';
 import { classifyUrl } from '../core/urlSafety';
 import { DEFAULT_SCENE_SETTINGS, type JobEvent, type JobServiceDeps, type SceneSettings, type Unsubscribe } from './jobServiceApi';
 import { ChatThread } from './chatThread';
+import { activity } from './activity';
 
 /** Extras for tests. The extension passes none of them. */
 export interface ServiceOptions {
@@ -172,6 +173,10 @@ export function createAppContext(deps: JobServiceDeps, options: ServiceOptions =
     log: deps.log,
     redact: (t) => redactor.redact(t),
     clock,
+    onActivity: (jobId, line) => {
+      // The same line goes to the Output channel, so what runs at the back is visible there too.
+      activity({ log: deps.log, clock, store: deps.store }, jobId, line.sceneId, line.role, line.text, line.level ?? 'info', { runId: line.runId });
+    },
     onRow: (row) => {
       void chat.appendRun(row).catch((err: Error) => deps.log.warn(`Could not write a chat row: ${err.message}`));
     },

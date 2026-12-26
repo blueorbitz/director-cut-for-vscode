@@ -43,14 +43,14 @@ describe('FakeModelClient', () => {
 describe('FakePorts', () => {
   it('records calls, fails on script and honours abort while held', async () => {
     const p = new FakePorts();
-    p.failNext('scene.typecheck', new PortError('X', 'boom'));
+    p.failNext('scene.checkScene', new PortError('X', 'boom'));
     const ac = new AbortController();
-    await expect(p.scene.typecheck('d', ac.signal)).rejects.toThrow('boom');
-    expect(await p.scene.typecheck('d', ac.signal)).toEqual([]);
+    await expect(p.scene.checkScene('d', ac.signal)).rejects.toThrow('boom');
+    expect(await p.scene.checkScene('d', ac.signal)).toEqual([]);
     p.hold('render.finalCut');
     const run = p.render.finalCut({ output: 'x', fps: 30, width: 1, height: 1, scenes: [] }, ac.signal);
     setTimeout(() => ac.abort(), 5);
     await expect(run).rejects.toMatchObject({ code: 'ABORTED' });
-    expect(p.count('scene.typecheck')).toBe(2);
+    expect(p.count('scene.checkScene')).toBe(2);
   });
 });

@@ -190,7 +190,7 @@
       "type": "object",
       "properties": {
         "folder": {
-          "description": "Where Remotion, Chromium and Piper are installed. Default: <folder>/runtime.",
+          "description": "Where the HyperFrames runtime, the browsers and Piper are installed. Default: <folder>/runtime.",
           "type": "string",
           "default": ""
         },

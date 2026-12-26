@@ -4,7 +4,7 @@ import { readdirSync, promises as fsp } from 'node:fs';
 import path from 'node:path';
 import type { ChatModel } from '../agent/modelClient';
 import { classifyUrl, hostOf } from '../core/urlSafety';
-import { authStatePathOf, type LoadedConfig } from '../core/config';
+import { authStatePathOf, dataRootOf, type LoadedConfig } from '../core/config';
 import { pathExists, readJsonFile } from '../core/fsAtomic';
 import { mergeFormScenes } from '../core/storyboardOps';
 import { resolveInside } from '../core/paths';
@@ -18,10 +18,15 @@ import { MAX_ROUNDS_PER_SCENE, STOP_WORDS, type LoopStop } from './autoLoop';
 import { createAppContext, describeModelError, runRole, trustedRunUrls, type AppContext, type ServiceOptions } from './appContext';
 import { AI_CHANGE_FILE } from '../agent/tools/storyboardTools';
 import type { SaveStoryboardResult } from '../core/jobStore';
+import { jobActivity, took } from './activity';
+import { addRefImages, addRefsFromFolder, pruneSceneRefs, RefError, removeRefImage } from './references';
 import { clearPendingUrl, readPendingUrl, runAiRequest, runUnderstanding, setPendingUrl } from './director';
 import { copyOutputs, findClip } from './finalCut';
 import { PREVIEW_MARKER } from './sceneBuild';
 import { buildJobView, readAiChange } from './jobView';
+
+/** Build files of a scene made in the old (Remotion) video format. Voice, narration, clips and events are kept. */
+export const OLD_SCENE_FILES = ['Scene.tsx', 'props.json', 'scene.bundle.mjs', 'still.png', 'preview.mp4', 'render.mp4', 'typecheck.json', 'check', 'preview.full'] as const;
 import type { ChatTurnOptions, CreateJobInput, JobEvent, JobServiceApi, JobServiceDeps, JobSummary, SceneTypeIssue, StoryboardSyncResult, UriMapper, Unsubscribe } from './jobServiceApi';
 import { Orchestrator } from './orchestrator';
 
@@ -99,6 +104,14 @@ class JobServiceImpl implements JobService {
     this.ctx = createAppContext(deps, options);
     this.orch = new Orchestrator(this.ctx);
     this.reviewer = this.orch.review;
+    // A scene that left the storyboard takes its reference images with it.
+    deps.store.onDidChange((e) => {
+      if (e.kind !== 'storyboard') return;
+      void this.store
+        .getStoryboard(e.jobId)
+        .then((sb) => (sb ? pruneSceneRefs(this.store, e.jobId, sb.scenes.map((x) => x.id)) : 0))
+        .catch(() => undefined);
+    });
     this.unsubscribe = deps.store.onDidChange((e) => this.ctx.emit(e.jobId, e.kind === 'created' ? 'created' : e.kind === 'removed' ? 'removed' : e.kind === 'storyboard' ? 'storyboard' : e.kind === 'scene' ? 'scene' : 'state'));
   }
 
@@ -228,7 +241,7 @@ class JobServiceImpl implements JobService {
         v = 1;
       }
     }
-    return path.join(this.store.sceneDir(id, sceneId, v), 'Scene.tsx');
+    return path.join(this.store.sceneDir(id, sceneId, v), 'scene.html');
   }
 
   async getTypeIssues(id: string, sceneId: string): Promise<SceneTypeIssue[]> {
@@ -237,9 +250,9 @@ class JobServiceImpl implements JobService {
     return last.issues.map((i) => {
       let file: string;
       try {
-        file = resolveInside(last.dir, i.file || 'Scene.tsx');
+        file = resolveInside(last.dir, i.file || 'scene.html');
       } catch {
-        file = path.join(last.dir, 'Scene.tsx');
+        file = path.join(last.dir, 'scene.html');
       }
       return { file, line: i.line, column: i.column, message: i.message };
     });
@@ -301,6 +314,7 @@ class JobServiceImpl implements JobService {
     if (src.type === 'url' && this.needsConfirmation(src.value, brief, [], id)) {
       await this.store.transition(id, 'awaiting_confirmation', 'orchestrator');
       await setPendingUrl(this.ctx, id, src.value);
+      this.say(id, `Waiting for you to allow ${hostOf(src.value)} before the storyboard is written.`, 'warn');
       this.ctx.emit(id, 'needUrlConfirm', src.value);
       return;
     }
@@ -330,7 +344,7 @@ class JobServiceImpl implements JobService {
         this.ctx.emit(id, 'needUrlConfirm', url);
       }
     })()
-      .catch((err: Error) => this.ctx.log.error(`Storyboard run for ${id} stopped: ${err.message}`))
+      .catch((err: Error) => this.say(id, `The storyboard stopped: ${err.message}`, 'error'))
       .finally(() => {
         this.understanding.delete(id);
         this.ctx.emit(id, 'state');
@@ -345,16 +359,14 @@ class JobServiceImpl implements JobService {
       // Only Ask AI runs in review. Rebuild, feedback and narration wait in the queue for the build.
       const req = s.requests.find((r) => r.type === 'ai');
       if (s.status !== 'storyboard_review' || !req) return;
-      this.ctx.log.info(`Ask AI ${req.id} runs for ${id}.`);
       try {
         const reply = await runAiRequest(this.ctx, id, req, signal, model);
-        this.ctx.log.info(`Ask AI ${req.id} finished for ${id}.`);
         if (reply.trim()) await this.ctx.chat.say(id, 'assistant', reply);
         await this.store.completeRequest(id, req.id);
       } catch (err) {
         if (signal.aborted) return;
         const text = describeModelError(err);
-        this.ctx.log.warn(`Ask AI ${req.id} failed for ${id}: ${text}`);
+        this.say(id, `The storyboard change did not run: ${text}`, 'warn');
         await this.ctx.chat.say(id, 'note', `The storyboard change did not run. ${text}`);
         await this.store.completeRequest(id, req.id);
         this.ctx.emit(id, 'error', text);
@@ -368,6 +380,7 @@ class JobServiceImpl implements JobService {
     const before = await this.store.get(id);
     if (this.understanding.has(id)) throw new JobUserError('The storyboard is being written. Wait for it to finish.');
     await this.store.updateBrief(id, brief);
+    this.say(id, 'Brief saved.');
     // A draft opened from New Video is named from the first line of the brief.
     const named = brief.text.split('\n')[0]?.trim().slice(0, 80) ?? '';
     if (before.title === DRAFT_TITLE && named) await this.store.update(id, (s) => { s.title = named; });
@@ -413,6 +426,7 @@ class JobServiceImpl implements JobService {
   /** A save by the user: redact, number the version, drop what a build of a changed scene was doing, rebuild. */
   private async saveUserStoryboard(id: string, scenes: Scene[]): Promise<SaveStoryboardResult> {
     const result = await this.store.saveStoryboard(id, this.ctx.redactor.redactDeep(scenes), 'user');
+    this.say(id, 'Storyboard saved.');
     await this.afterUserStoryboardSave(id, result);
     return result;
   }
@@ -428,6 +442,7 @@ class JobServiceImpl implements JobService {
   async restoreStoryboard(id: string, version: number): Promise<void> {
     this.assertEditable((await this.store.get(id)).status);
     await this.afterUserStoryboardSave(id, await this.store.restoreStoryboard(id, version, 'user'));
+    this.say(id, `Restored storyboard version ${version}.`);
   }
 
   /**
@@ -486,8 +501,8 @@ class JobServiceImpl implements JobService {
     if (!clean) throw new JobUserError('Say what to change.');
     const s = await this.store.get(id);
     this.assertEditable(s.status);
-    const req = await this.store.enqueue(id, { type: 'ai', text: this.ctx.redactor.redact(clean), ...(sceneId ? { sceneId } : {}) });
-    this.ctx.log.info(`Ask AI ${req.id} queued for ${id} (${s.status}).`);
+    await this.store.enqueue(id, { type: 'ai', text: this.ctx.redactor.redact(clean), ...(sceneId ? { sceneId } : {}) });
+    this.say(id, 'Your storyboard request for the AI is queued.');
     await this.kick(id);
   }
 
@@ -501,12 +516,13 @@ class JobServiceImpl implements JobService {
     for (const r of ai) await this.store.completeRequest(id, r.id);
     // In review the Ask AI work is the only thing running for the job: stop it.
     if (s.status === 'storyboard_review') this.understanding.get(id)?.abort.abort();
-    this.ctx.log.info(`Ask AI stopped for ${id}: ${ai.length} request(s) dropped.`);
+    this.say(id, `You stopped the AI storyboard edit. ${ai.length} request${ai.length === 1 ? '' : 's'} dropped.`);
     this.ctx.emit(id, 'state', 'Ask AI stopped.');
   }
 
   async keepAiChange(id: string): Promise<void> {
     await fsp.rm(path.join(this.store.jobDir(id), AI_CHANGE_FILE), { force: true });
+    this.say(id, 'You kept the AI change.');
     this.ctx.emit(id, 'aiChange');
   }
 
@@ -522,6 +538,7 @@ class JobServiceImpl implements JobService {
       throw new JobUserError('The storyboard changed after the AI edit, so Undo would drop your newer edits. Restore an older version from History instead.');
     }
     await this.afterUserStoryboardSave(id, await this.store.restoreStoryboard(id, marker.fromVersion, 'user'));
+    this.say(id, 'You undid the AI change.');
   }
 
   async feedback(id: string, sceneId: string, text: string, images?: FeedbackImage[]): Promise<void> {
@@ -544,6 +561,59 @@ class JobServiceImpl implements JobService {
       out.push(`refs/${name}`);
     }
     return out;
+  }
+
+  // ------------------------------------------------------------------ reference images (storyboard step)
+
+  /** The words for where a reference goes, for messages and the activity line. */
+  private async refWhere(id: string, sceneId: string | undefined): Promise<string> {
+    if (!sceneId) return 'the whole video';
+    const sb = await this.store.getStoryboard(id);
+    const sc = sb?.scenes.find((x) => x.id === sceneId);
+    if (!sc) throw new JobUserError(`There is no scene ${sceneId}.`);
+    return `scene ${sc.title}`;
+  }
+
+  async addRefs(id: string, sceneId: string | undefined, images: FeedbackImage[]): Promise<void> {
+    this.assertEditable((await this.store.get(id)).status);
+    const where = await this.refWhere(id, sceneId);
+    try {
+      const stamp = this.ctx.clock.iso().replace(/[^0-9]/g, '').slice(0, 14);
+      const r = await addRefImages(this.store, id, sceneId, images, stamp);
+      this.say(id, `Added ${r.added.length} reference image(s) to ${where}.${r.skipped.length ? ` Left out: ${r.skipped.join('; ')}.` : ''}`, r.skipped.length ? 'warn' : 'info');
+    } catch (err) {
+      if (err instanceof RefError) throw new JobUserError(err.message);
+      throw err;
+    }
+    this.ctx.emit(id, 'state');
+  }
+
+  async removeRef(id: string, sceneId: string | undefined, name: string): Promise<void> {
+    this.assertEditable((await this.store.get(id)).status);
+    const where = await this.refWhere(id, sceneId);
+    if (await removeRefImage(this.store, id, sceneId, name)) this.say(id, `Removed a reference image from ${where}.`);
+    this.ctx.emit(id, 'state');
+  }
+
+  async refsFromFolder(id: string): Promise<number> {
+    this.assertEditable((await this.store.get(id)).status);
+    const root = this.ctx.deps.workspaceRoot;
+    const folder = path.join(dataRootOf(this.ctx.configOf(id).config, root), 'reference');
+    let r;
+    try {
+      r = await addRefsFromFolder(this.store, id, folder);
+    } catch (err) {
+      if (err instanceof RefError) throw new JobUserError(err.message);
+      throw err;
+    }
+    if (r.found === 0) {
+      this.ctx.emit(id, 'notice', 'There are no PNG or JPEG images in .director-cut/reference.');
+    } else {
+      this.say(id, `Copied ${r.added.length} reference image(s) from the project reference folder to the whole video.${r.skipped.length ? ` Left out: ${r.skipped.join('; ')}.` : ''}`, r.skipped.length ? 'warn' : 'info');
+      if (r.added.length === 0 && r.skipped.length === 0) this.ctx.emit(id, 'notice', 'The images of the reference folder are already added.');
+    }
+    this.ctx.emit(id, 'state');
+    return r.added.length;
   }
 
   async rebuild(id: string, sceneId: string): Promise<void> {
@@ -616,6 +686,7 @@ class JobServiceImpl implements JobService {
 
   async setCriticModel(id: string, model: { id: string; vendor: string } | undefined): Promise<void> {
     await this.deps.storage.set(criticPickKey(id), model ? { id: model.id, vendor: model.vendor } : undefined);
+    this.say(id, model ? `AI review model set to ${model.vendor}/${model.id}.` : 'AI review model cleared.');
     this.ctx.bus.emit({ jobId: id, kind: 'review' });
   }
 
@@ -641,11 +712,54 @@ class JobServiceImpl implements JobService {
   /** Stops the automatic critic loop for this job: no more rounds start; feedback already queued still runs. */
   async stopCriticLoop(id: string): Promise<void> {
     await this.reviewer.setLoopStopped(id, true);
+    this.say(id, 'You stopped the automatic AI review.');
     this.ctx.bus.emit({ jobId: id, kind: 'review' });
   }
 
   async editNarration(id: string, sceneId: string, text: string): Promise<void> {
     await this.queueScene(id, 'narration', sceneId, text);
+  }
+
+  /**
+   * Deletes the scene build files of the old video format (a Scene.tsx and no scene.html) in every version of every
+   * scene, and marks those scenes failed so they are rebuilt. Keeps the storyboard, the narration, the voice, recorded
+   * clips, their events and the chat. Returns the ids of the scenes it changed. Cannot be undone.
+   */
+  async deleteOldScenes(id: string): Promise<string[]> {
+    const state = await this.store.get(id);
+    if (this.orch.runView(id).live) throw new JobUserError('Wait for the running work to finish, or pause it, then delete the old scenes.');
+    const sb = state.storyboardVersion > 0 ? await this.store.getStoryboard(id) : undefined;
+    const changed: string[] = [];
+    for (const sc of sb?.scenes ?? []) {
+      const root = this.store.sceneRoot(id, sc.id);
+      const folders = (await fsp.readdir(root, { withFileTypes: true }).catch(() => [])).filter((e) => e.isDirectory() && (/^v\d+$/.test(e.name) || e.name === FAILED_DIR));
+      let hit = false;
+      for (const f of folders) {
+        const dir = path.join(root, f.name);
+        if (!(await pathExists(path.join(dir, 'Scene.tsx'))) || (await pathExists(path.join(dir, 'scene.html')))) continue;
+        hit = true;
+        for (const name of OLD_SCENE_FILES) await fsp.rm(path.join(dir, name), { recursive: true, force: true });
+        for (const name of await fsp.readdir(dir).catch(() => [] as string[])) {
+          if (/^checks-\d+\.txt$/.test(name)) await fsp.rm(path.join(dir, name), { force: true });
+        }
+      }
+      if (!hit) continue;
+      changed.push(sc.id);
+      await this.store.update(id, (s) => {
+        const st = s.scenes[sc.id];
+        if (!st) return;
+        st.status = 'failed';
+        st.error = 'This scene was made in the old video format. Its files were deleted: rebuild it.';
+        delete st.acceptedVersion;
+      });
+    }
+    if (changed.length > 0) {
+      this.say(id, `Deleted the old files of ${changed.length} scene${changed.length === 1 ? '' : 's'}. Rebuild them.`);
+      const now = await this.store.get(id);
+      if (now.status === 'done') await this.store.transition(id, 'scenes_review', 'ui');
+      this.ctx.bus.emit({ jobId: id, kind: 'state' });
+    }
+    return changed;
   }
 
   private async queueScene(id: string, type: 'feedback' | 'rebuild' | 'narration', sceneId: string, text: string, images?: FeedbackImage[]): Promise<void> {
@@ -668,6 +782,7 @@ class JobServiceImpl implements JobService {
     const title = sb.scenes.find((x) => x.id === sceneId)?.title ?? sceneId;
     const what = type === 'feedback' ? 'Feedback' : type === 'rebuild' ? 'Rebuild' : 'New narration';
     const where = s.status === 'paused' ? 'It runs when you press Resume.' : this.orch.isLive(id) ? 'It runs after the scene that is building now.' : 'It starts now.';
+    this.say(id, `${what} for scene ${title} is queued. ${where}`);
     this.ctx.emit(id, 'queued', `${what} for ${title} is queued. ${where}`);
     await this.kick(id);
   }
@@ -682,12 +797,12 @@ class JobServiceImpl implements JobService {
         const work: Work = { abort, promise: Promise.resolve() };
         this.understanding.set(id, work);
         work.promise = this.drainReview(id, abort.signal)
-          .catch((err: Error) => this.ctx.log.error(`AI edit for ${id} stopped: ${err.message}`))
+          .catch((err: Error) => this.say(id, `The storyboard edit stopped: ${err.message}`, 'error'))
           .finally(() => {
             this.understanding.delete(id);
             this.ctx.emit(id, 'state');
             // A request that arrived while this drain was finishing would wait forever otherwise.
-            if (!abort.signal.aborted) void this.kick(id).catch((err: Error) => this.ctx.log.error(`AI edit for ${id} did not restart: ${err.message}`));
+            if (!abort.signal.aborted) void this.kick(id).catch((err: Error) => this.say(id, `The next storyboard edit did not start: ${err.message}`, 'error'));
           });
         this.ctx.emit(id, 'progress', 'Editing the storyboard');
       }
@@ -699,6 +814,15 @@ class JobServiceImpl implements JobService {
     }
   }
 
+  /** One line in the activity stream about the job (see activity.ts). */
+  private say(id: string, text: string, level: 'info' | 'warn' | 'error' = 'info'): void {
+    jobActivity(this.ctx, id, text, level);
+  }
+
+  private async titleOf(id: string, sceneId: string): Promise<string> {
+    return (await this.store.getStoryboard(id).catch(() => undefined))?.scenes.find((x) => x.id === sceneId)?.title ?? sceneId;
+  }
+
   async setStep(id: string, step: JobView['step']): Promise<void> {
     await this.store.setLastStep(id, step);
   }
@@ -707,6 +831,7 @@ class JobServiceImpl implements JobService {
 
   async allowThirdParty(id: string, url: string): Promise<void> {
     await this.store.allowThirdParty(id, url, 'ui');
+    this.say(id, `You allowed ${hostOf(url)}.`);
     const pending = await readPendingUrl(this.ctx, id);
     if (pending && hostOf(pending) === hostOf(url)) await clearPendingUrl(this.ctx, id);
     const s = await this.store.get(id);
@@ -728,6 +853,7 @@ class JobServiceImpl implements JobService {
     if (s.storyboardVersion === 0) throw new JobUserError('There is no storyboard to confirm.');
     if (s.requests.length > 0) throw new JobUserError('A change is still queued. Wait for it to finish.');
     await this.store.transition(id, 'building', 'ui');
+    this.say(id, 'You confirmed the storyboard.');
     this.orch.start(id);
   }
 
@@ -749,24 +875,29 @@ class JobServiceImpl implements JobService {
     if (s.status !== 'building') await this.store.transition(id, 'building', 'ui');
     if (this.orch.isLive(id)) this.orch.resume(id);
     else this.orch.start(id);
+    this.say(id, `Build all: ${todo.length} scene${todo.length === 1 ? '' : 's'} to build, model problems are retried.`);
     this.orch.setKeepGoing(id, true);
   }
 
   async acceptScene(id: string, sceneId: string): Promise<void> {
     await this.store.acceptScene(id, sceneId, 'ui');
+    this.say(id, `You accepted scene ${await this.titleOf(id, sceneId)}.`);
   }
 
   async unacceptScene(id: string, sceneId: string): Promise<void> {
     await this.store.setSceneStatus(id, sceneId, 'ready', 'ui');
+    this.say(id, `You took back the accept of scene ${await this.titleOf(id, sceneId)}.`);
   }
 
   async pause(id: string): Promise<void> {
     await this.store.transition(id, 'paused', 'ui');
     this.orch.pause(id);
+    this.say(id, 'Paused. The scene that is building finishes first.');
   }
 
   async resume(id: string): Promise<void> {
     const s = await this.store.get(id);
+    this.say(id, 'Resumed.');
     if (s.status === 'paused') {
       await this.store.transition(id, 'building', 'ui');
       if (this.orch.isLive(id)) this.orch.resume(id);
@@ -803,6 +934,7 @@ class JobServiceImpl implements JobService {
     if (!stopped) throw new JobUserError('The job is still stopping. Try Cancel again in a moment.');
     if (now.status === 'done' || now.status === 'failed' || now.status === 'cancelled') return; // it ended by itself meanwhile
     await this.store.transition(id, 'cancelled', 'ui');
+    this.say(id, 'Cancelled.');
   }
 
   async makeFinalCut(id: string): Promise<void> {
@@ -811,11 +943,13 @@ class JobServiceImpl implements JobService {
     const sb = await this.store.getStoryboard(id);
     if (!sb || !sb.scenes.every((x) => s.scenes[x.id]?.status === 'accepted')) throw new JobUserError('Accept every scene before the final cut.');
     await this.store.transition(id, 'rendering', 'ui');
+    this.say(id, 'You asked for the final cut.');
     this.orch.startFinalCut(id);
   }
 
   async reopen(id: string): Promise<void> {
     const s = await this.store.get(id);
+    this.say(id, 'Reopened the job.');
     switch (s.status) {
       case 'done':
         await this.store.transition(id, 'scenes_review', 'ui');
@@ -868,6 +1002,7 @@ class JobServiceImpl implements JobService {
     }
     const handle = this.deps.ports.auth.signIn(site, authStatePathOf(cfg, this.deps.workspaceRoot));
     this.signIns.set(id, handle);
+    this.say(id, 'Opening the sign-in page.');
     try {
       await handle.ready;
     } catch (err) {
@@ -882,6 +1017,7 @@ class JobServiceImpl implements JobService {
     if (!handle) throw new JobUserError('No sign-in is open. Start it again.');
     await handle.save();
     this.signIns.delete(id);
+    this.say(id, 'Sign-in saved.');
     if (this.orch.hasHold(id)) this.orch.resume(id);
     this.ctx.emit(id, 'state', 'Signed in');
   }
@@ -904,6 +1040,8 @@ class JobServiceImpl implements JobService {
     const work: Work = { abort, promise: Promise.resolve() };
     this.chats.set(id, work);
     const turn = (async () => {
+      const began = Date.now();
+      this.say(id, 'Answering your message.');
       await this.ctx.chat.say(id, 'user', clean);
       const state = await this.store.get(id);
       const sb = state.storyboardVersion > 0 ? await this.store.getStoryboard(id) : undefined;
@@ -928,13 +1066,19 @@ class JobServiceImpl implements JobService {
         });
         const reply = result.text.trim() || (result.toolCalls > 0 ? 'Done.' : 'I have nothing to add.');
         await this.ctx.chat.say(id, 'assistant', reply);
+        this.say(id, `Answered in ${took(Date.now() - began)}.`);
       } catch (err) {
-        if (!abort.signal.aborted) await this.ctx.chat.say(id, 'note', describeModelError(err));
-        else await this.ctx.chat.say(id, 'note', 'Stopped.');
+        if (!abort.signal.aborted) {
+          this.say(id, `The answer failed: ${describeModelError(err)}`, 'warn');
+          await this.ctx.chat.say(id, 'note', describeModelError(err));
+        } else {
+          this.say(id, 'You stopped the answer.');
+          await this.ctx.chat.say(id, 'note', 'Stopped.');
+        }
       }
       await this.kick(id);
     })()
-      .catch((err: Error) => this.ctx.log.error(`Chat turn for ${id} stopped: ${err.message}`))
+      .catch((err: Error) => this.say(id, `The chat stopped: ${err.message}`, 'error'))
       .finally(() => {
         outer?.removeEventListener('abort', onOuterAbort);
         this.chats.delete(id);

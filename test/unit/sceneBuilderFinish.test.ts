@@ -1,4 +1,4 @@
-// The scene builder must write Scene.tsx. It used to read 40+ files and stop without writing.
+// The scene builder must write the scene. It used to read 40+ files and stop without writing.
 import { describe, expect, it } from 'vitest';
 import { ContextBuilder } from '../../src/agent/contextBuilder';
 import { AgentRunner } from '../../src/agent/runner';
@@ -21,7 +21,7 @@ async function setup() {
   const write: ToolDef = {
     name: 'write_scene',
     description: 'w',
-    inputSchema: { type: 'object', properties: { sceneTsx: { type: 'string' } }, required: ['sceneTsx'] },
+    inputSchema: { type: 'object', properties: { sceneHtml: { type: 'string' } }, required: ['sceneHtml'] },
     roles: ['scene-builder'],
     handler: async () => {
       written = true;
@@ -40,7 +40,7 @@ async function setup() {
 describe('mustFinish', () => {
   it('tells the model to go on when it stops before writing, then it writes', async () => {
     const t = await setup();
-    t.client.enqueue(say('I have read enough, I will now think.'), calls(call('write_scene', { sceneTsx: 'x' })), say('done'));
+    t.client.enqueue(say('I have read enough, I will now think.'), calls(call('write_scene', { sceneHtml: 'x' })), say('done'));
     const r = await t.run({ mustFinish: { done: t.isWritten, nudge: 'Call write_scene now.' } });
     expect(t.isWritten()).toBe(true);
     expect(r.status).toBe('done');
@@ -61,7 +61,7 @@ describe('readBudget', () => {
   it('stops reads past the budget with a note, and the write still runs', async () => {
     const t = await setup();
     const many = Array.from({ length: 5 }, (_, i) => call('read_file', { path: `f${i}` }));
-    t.client.enqueue(calls(...many), calls(call('write_scene', { sceneTsx: 'x' })), say('done'));
+    t.client.enqueue(calls(...many), calls(call('write_scene', { sceneHtml: 'x' })), say('done'));
     await t.run({ readBudget: 3 });
     expect(t.reads()).toBe(3);
     const results = t.client.calls[1]!.messages[2]!.parts.filter((p) => p.type === 'toolResult');

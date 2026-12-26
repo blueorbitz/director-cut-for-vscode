@@ -1006,3 +1006,20 @@ button.link {
   gap: 8px;
   margin-top: 8px;
 }
+
+.scene-refs {
+  margin-top: 8px;
+}
+.scene-refs .field-label {
+  font-weight: 600;
+}
+.refs-box:focus {
+  outline: 1px dashed var(--vscode-focusBorder);
+}
+.refs-used {
+  margin: 4px 0;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}

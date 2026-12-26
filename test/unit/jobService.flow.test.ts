@@ -147,11 +147,11 @@ describe('JobService flow', () => {
     const t = boot();
     autoPilot(t.h.client);
     const id = await created(t);
-    t.h.ports.hold('scene.bundleAndStill');
+    t.h.ports.hold('scene.renderStill');
     await t.svc.confirmStoryboard(id);
-    await t.h.ports.waitForCalls('scene.bundleAndStill', 1);
+    await t.h.ports.waitForCalls('scene.renderStill', 1);
     await t.svc.pause(id);
-    t.h.ports.release('scene.bundleAndStill');
+    t.h.ports.release('scene.renderStill');
     for (let i = 0; i < 200 && (await t.h.store.get(id)).scenes.s1?.status !== 'ready'; i++) await new Promise((r) => setTimeout(r, 10));
     await new Promise((r) => setTimeout(r, 80));
     let view = await t.svc.getJobView(id, uris);
@@ -168,9 +168,9 @@ describe('JobService flow', () => {
     const t = boot();
     autoPilot(t.h.client);
     const id = await created(t);
-    t.h.ports.hold('scene.bundleAndStill');
+    t.h.ports.hold('scene.renderStill');
     await t.svc.confirmStoryboard(id);
-    await t.h.ports.waitForCalls('scene.bundleAndStill', 1);
+    await t.h.ports.waitForCalls('scene.renderStill', 1);
     const t0 = Date.now();
     await t.svc.cancel(id);
     expect(Date.now() - t0).toBeLessThan(5000);
@@ -186,13 +186,13 @@ describe('JobService flow', () => {
     const a = boot(h);
     autoPilot(h.client);
     const id = await created(a);
-    h.ports.hold('scene.bundleAndStill');
+    h.ports.hold('scene.renderStill');
     await a.svc.confirmStoryboard(id);
-    await h.ports.waitForCalls('scene.bundleAndStill', 1);
+    await h.ports.waitForCalls('scene.renderStill', 1);
     // Release and hold in one tick: call 1 already passed its gate, call 2 cannot start before the hold is back.
-    h.ports.release('scene.bundleAndStill');
-    h.ports.hold('scene.bundleAndStill');
-    await h.ports.waitForCalls('scene.bundleAndStill', 2);
+    h.ports.release('scene.renderStill');
+    h.ports.hold('scene.renderStill');
+    await h.ports.waitForCalls('scene.renderStill', 2);
     // the window dies here: nothing is stopped cleanly, the owner lock stays on disk
     const store2 = new JobStore({ dataRoot: h.store.dataRoot, sessionId: 'second-window', pidAlive: () => false });
     const h2 = makeHarness({ workspaceRoot: h.workspaceRoot, storeOptions: { sessionId: 'second-window', pidAlive: () => false } });
@@ -209,7 +209,7 @@ describe('JobService flow', () => {
     expect(view.storyboard?.scenes.map((s) => [s.status, s.version])).toEqual([['ready', 1], ['ready', 1], ['ready', 1]]);
     const runs = (await h2.store.readLog(id, 'agent-runs.jsonl')) as Array<{ sceneId?: string; role: string }>;
     expect(runs.filter((r) => r.sceneId === 's1' && r.role === 'scene-builder')).toHaveLength(1);
-    h.ports.release('scene.bundleAndStill');
+    h.ports.release('scene.renderStill');
     await a.svc.whenIdle(id).catch(() => undefined);
   });
 

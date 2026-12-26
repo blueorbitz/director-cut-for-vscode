@@ -27,11 +27,22 @@ code --install-extension C:\path\to\director-cut-0.0.1.vsix --force
 
 Or in VS Code: Extensions view, `...` menu, Install from VSIX, pick the file. Restart VS Code afterwards.
 
+Before the first run, install these yourself:
+
+- **Node.js 22.19 or newer** (`winget install OpenJS.NodeJS.LTS`, or [nodejs.org](https://nodejs.org)).
+- **FFmpeg and FFprobe**: `winget install Gyan.FFmpeg` on Windows, `brew install ffmpeg` on macOS, `sudo apt install ffmpeg` on Linux. If they are not on `PATH`, set `directorsCut.ffmpegPath` and `directorsCut.ffprobePath`.
+
 First run, in your project:
 
-1. `Ctrl+Shift+P`, then `Director's Cut: Check Setup`.
-2. Click Install on the runtime item. It downloads about 400 MB into `.director-cut/runtime` inside the project. Nothing is installed globally.
+1. `Ctrl+Shift+P`, then `Director's Cut: Check Setup`. It lists Node, FFmpeg, the video runtime, the recording browser, the voice and the model, each with ok or the fix.
+2. Click Install on the runtime item. It installs the [HyperFrames](https://github.com/heygen-com/hyperframes) runtime into `.director-cut/runtime` inside the project and downloads the Chrome it renders with. Nothing is installed globally except that Chrome, which HyperFrames keeps in `~/.cache/hyperframes`.
 3. `Director's Cut: New Video`, then pick Full form.
+
+Scenes are plain HTML (`scene.html`, and `scene.js` when needed) that HyperFrames renders frame by frame. See `runtime/README.md` for the scene format and `docs/HYPERFRAMES-NOTES.md` for what is different from before.
+
+### Moving from the Remotion version
+
+Earlier builds rendered with Remotion. After the update, Check Setup asks to Install again: the old runtime is replaced. Jobs made before the update open as they were; a banner offers **Delete old scenes**, which removes the old scene code, stills and previews (it cannot be undone) and marks those scenes for a rebuild. The storyboard, narration, voice, recordings and chat are kept. The final cut waits until every old scene is rebuilt.
 
 ## Uninstall
 
@@ -85,12 +96,33 @@ Paste a screenshot into the feedback box (Ctrl+V), or press **Add image**. Up to
 
 These parts were checked with unit tests, fake models, local renders and the webview test harness. They have not been tried with a real Bedrock or vision model.
 
-## Develop
+## References
 
+On the Storyboard step you can show the builder what the real app looks like.
+
+- **Whole video**: the card "References for the whole video" above the scenes. Press **Add image**, **Paste (Ctrl+V)**, or **Use folder .director-cut/reference** to copy the images of that folder into the job (the folder itself is only read). Up to 8 images.
+- **One scene**: the "References:" row on a scene card, up to 6 images. A scene's own images go first, the project images after them.
+- Each thumbnail has an x to remove it. Deleting a scene deletes its images. Images are PNG or JPEG, 6 MB each, and are kept in the job: `refs/project/` and `scenes/<id>/refs-storyboard/`, listed in `refs.json`. Feedback screenshots stay in `scenes/<id>/refs/`.
+- The scene view shows "References used: N (a scene, b project)" and how they reach the builder. A builder labelled Vision gets them as images. Any other builder gets notes the critic model writes once and keeps in `reference-notes.json` (a new set of images is read again). Together with the images the builder gets the scene title and narration.
+- With no references at all, the builder searches the project as before (`.director-cut/reference`, `docs/demo` and so on).
+- The director is told the names of the project images, never the pictures.
+
+These parts were checked with unit tests, fake models and the webview test harness. They have not been tried with a real model.
+
+## Develop
 ```
 npm install
 npm run check      # types, lint, unit tests
-npm run build
+npm run build      # the extension, the webview and the scene bundle (runtime/dist)
+```
+
+Runtime tests (real HyperFrames renders, no model calls; FFmpeg on `PATH` or `DC_FFMPEG_DIR` set):
+
+```
+cd runtime
+npm ci
+npm test
+npm run sample-stills   # one still of each scene kind in runtime/test/out/stills
 ```
 
 Press F5 in VS Code to start an Extension Development Host.

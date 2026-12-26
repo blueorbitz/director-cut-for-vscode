@@ -22,7 +22,7 @@ export type JobEventKind =
   | 'needUrlConfirm'
   | 'finished'
   | 'error'
-  /** A scene's type check ran. Read the result with getTypeIssues(jobId, sceneId). */
+  /** A scene's check ran. Read the result with getTypeIssues(jobId, sceneId). */
   | 'typeIssues'
   /** Review with AI started, finished, failed or was answered for a scene (sceneId is set). The view reads it with getJobView. */
   | 'review'
@@ -45,7 +45,7 @@ export interface JobEvent {
   sceneId?: string;
 }
 
-/** One type-check problem of a scene. `file` is the absolute path of the file (normally a Scene.tsx). */
+/** One problem the scene check found. `file` is the absolute path of the file (scene.html or scene.js). */
 export interface SceneTypeIssue {
   file: string;
   /** 1-based, as tsc prints it. 0 when unknown. */
@@ -141,6 +141,11 @@ export interface JobServiceApi {
   syncStoryboardFile?(id: string): Promise<StoryboardSyncResult>;
   /** Queues feedback for one scene. `images`: screenshots the user attached; the builder sees them, or reads notes on them. */
   feedback(id: string, sceneId: string, text: string, images?: FeedbackImage[]): Promise<void>;
+  /** Adds reference images (pasted or picked) to one scene, or to the whole video when `sceneId` is undefined. */
+  addRefs(id: string, sceneId: string | undefined, images: FeedbackImage[]): Promise<void>;
+  removeRef(id: string, sceneId: string | undefined, name: string): Promise<void>;
+  /** Copies the images of the project's reference folder into the job. Returns how many were added. */
+  refsFromFolder(id: string): Promise<number>;
   rebuild(id: string, sceneId: string): Promise<void>;
   editNarration(id: string, sceneId: string, text: string): Promise<void>;
   /**
@@ -157,6 +162,8 @@ export interface JobServiceApi {
   criticLog(id: string, sceneId: string, n: number): Promise<{ file: string; prompt: string }>;
   /** Stops the automatic critic loop for this job. Feedback it already queued still runs. */
   stopCriticLoop(id: string): Promise<void>;
+  /** Deletes the build files of scenes in the old video format and marks them for a rebuild. Returns their ids. Cannot be undone. */
+  deleteOldScenes(id: string): Promise<string[]>;
   /** Saves the critic model the user picked for this job (undefined clears it). */
   setCriticModel(id: string, model: { id: string; vendor: string } | undefined): Promise<void>;
   setStep(id: string, step: JobView['step']): Promise<void>;

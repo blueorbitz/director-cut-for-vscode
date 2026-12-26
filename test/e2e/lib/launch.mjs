@@ -138,7 +138,8 @@ export async function runSuite({ playwright, workspace, userDataDir, extensionsD
   const handled = new Set();
   const serve = async () => {
     for (const f of existsSync(ctl) ? readdirSync(ctl) : []) {
-      if (!f.startsWith('req-') || handled.has(f)) continue;
+      // req-*.json.tmp is a request still being written (the suite writes it atomically): wait for its rename.
+      if (!f.startsWith('req-') || !f.endsWith('.json') || handled.has(f)) continue;
       handled.add(f);
       const req = JSON.parse(readFileSync(path.join(ctl, f), 'utf8'));
       const ack = path.join(ctl, f.replace('req-', 'ack-'));

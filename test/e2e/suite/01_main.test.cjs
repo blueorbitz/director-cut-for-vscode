@@ -42,7 +42,7 @@ module.exports = {
     for (const sc of board.scenes) {
       const v = state.scenes[sc.id].version;
       const dir = L.versionDir(jobId, sc.id, v);
-      for (const f of ['Scene.tsx', 'props.json', 'still.png', 'meta.json', 'cues.json']) assert.ok(fs.existsSync(path.join(dir, f)), `${sc.id}/v${v}/${f}`);
+      for (const f of ['scene.html', 'props.json', 'still.png', 'meta.json', 'cues.json']) assert.ok(fs.existsSync(path.join(dir, f)), `${sc.id}/v${v}/${f}`);
       assert.ok(fs.statSync(path.join(dir, 'still.png')).size > 1000, `${sc.id} still.png is a real image`);
       if (sc.kind === 'record') {
         assert.ok(fs.existsSync(path.join(dir, 'clip.mp4')) || fs.existsSync(path.join(dir, 'clip.webm')), 'record scene has a clip');

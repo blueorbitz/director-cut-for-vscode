@@ -2,12 +2,13 @@
 //
 //   node scripts/demo/example-shots.mjs faux-table 20 90 190 [--out docs/shots/faux]
 //
-// The first argument is a file name in skills/scene-builder/examples (without .tsx). The rest are frame numbers at 30 fps.
+// The first argument is an example in skills/scene-builder/examples (faux-table: faux-table.html.txt and .js.txt). The rest are
+// frame numbers at 30 fps. FFmpeg must be on PATH.
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { run } from "../../remotion/bundle-scene.mjs";
+import { run } from "../../runtime/check-scene.mjs";
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 const args = process.argv.slice(2);
@@ -24,7 +25,9 @@ const props = {
 };
 for (const f of frames) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "dc-ex-"));
-  fs.copyFileSync(path.join(ROOT, "skills", "scene-builder", "examples", `${name}.tsx.txt`), path.join(dir, "Scene.tsx"));
+  const ex = path.join(ROOT, "skills", "scene-builder", "examples", name);
+  fs.copyFileSync(`${ex}.html.txt`, path.join(dir, "scene.html"));
+  if (fs.existsSync(`${ex}.js.txt`)) fs.copyFileSync(`${ex}.js.txt`, path.join(dir, "scene.js"));
   fs.writeFileSync(path.join(dir, "props.json"), JSON.stringify(props));
   const res = await run(dir, { still: true, frame: Number(f) });
   if (!res.ok) {

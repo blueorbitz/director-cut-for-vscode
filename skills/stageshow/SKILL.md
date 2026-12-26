@@ -7,6 +7,16 @@ metadata:
 
 # Stageshow
 
+## In a Director's Cut scene
+
+This skill describes the Stageshow parts by their props. In a Director's Cut scene you do not copy the kit or import it: the parts are already in the scene page.
+
+- In `sceneHtml` a part is a tag: `Window` is `<ss-window>`, `Row` is `<ss-row>`, `BrandMark` is `<ss-brand-mark>`. Its props are the tag's attributes in kebab case (`sidebarWidth` is `sidebar-width`); numbers, lists and objects are written as JSON.
+- In `sceneJs` a part is `DC.stageshow.Window`, used in a `DC.html` template: ```html`<${Window} title="Acme Console">...<//>`` `. Props that hold markup (a `sidebar`, an `icon`) are `DC.html` values.
+- Wrap the parts in `<dc-stage-surface accent="$scene.brand.color" width="1920" height="1080">`; it gives them their tokens.
+- Motion comes from the frame number (`DC.kit` helpers, `DC.frame.useCurrentFrame`, the `from` and `to` attributes), never from `Stage`, `Act`, the Stageshow cursor or CSS transitions: those run on the clock and are not drawn the same on every frame. Use `dc-faux-cursor` for a cursor.
+- The rest of this skill (framing, craft, look, references) applies as written.
+
 Miniature product UI: a believable interface, framed in its space, as one still or a short animation in which one thing happens. The viewer recognizes the screen and sees the thing happen.
 
 ## The one idea
@@ -138,7 +148,7 @@ Catalogs of parts and grounds, described in `references/kit.md` (Specimen sheets
 
 ## The kit
 
-Copy `kit/` into the project and import from `kit/index.ts`. React, react-dom and lucide-react (for `Icon`, which `Field` and `Chip` use); each part brings its own CSS. It does the parts that are hard to get right by hand and leaves the product's look to you. `references/kit.md` has every part's props and rules; read the entries for the parts you use.
+In a Director's Cut scene the kit is already loaded (see the top of this skill). Outside one, copy `kit/` into the project and import from `kit/index.ts`; each part brings its own CSS. It does the parts that are hard to get right by hand and leaves the product's look to you. `references/kit.md` has every part's props and rules; read the entries for the parts you use.
 
 - **The stage.** `Stage`: design size and scale-to-fit, `compact`, scene state, playback, the look, the cursor. The script gets an `Act` (`set`, `wait`, `move`, `click`, `type` and the rest: `references/kit.md`, Act).
 - **Frames.** `Window`, `Phone` with `LockScreen` and `Notification`, `Keyboard`, `Thread` with `Bubble`, `Stamp`, `Receipt`. Real geometry; never draw a window, device or bubble by hand.

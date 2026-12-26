@@ -1,6 +1,7 @@
 // Final cut: gathers the accepted version of every scene, writes subtitles, script and the manifest
-// for the Remotion renderer, then renders. The manifest follows remotion/render.mjs: each scene has
-// its Scene.tsx, its props (SceneProps from remotion/src/kit/types.ts) and absolute asset paths.
+// for the HyperFrames renderer, then renders. The manifest follows runtime/render.mjs: each scene has
+// its version folder (scene.html), its props (SceneProps from runtime/src/kit/types.ts), absolute asset paths and
+// the file the rendered scene is kept in, so the next final cut renders only the scenes that changed.
 import { promises as fsp } from 'node:fs';
 import path from 'node:path';
 import { pathExists, readJsonFile, writeAtomic, writeJsonAtomic } from '../core/fsAtomic';
@@ -22,6 +23,9 @@ export async function findClip(dir: string): Promise<string | undefined> {
   }
   return undefined;
 }
+
+/** The rendered scene kept in its version folder for the next final cut. A version folder never changes once made. */
+export const SCENE_RENDER_FILE = 'render.mp4';
 
 export const OUT_FILES = ['final.mp4', 'subtitles.srt', 'subtitles.vtt', 'script.md', 'storyboard.json'] as const;
 
@@ -51,16 +55,34 @@ function isCue(c: unknown): c is Cue {
   return typeof c === 'object' && c !== null && typeof (c as Cue).start === 'number' && typeof (c as Cue).end === 'number' && typeof (c as Cue).text === 'string';
 }
 
-/** Scenes in storyboard order, each at its accepted version. Throws when one is not accepted or its files are missing. */
+/** Accepted scenes still made in the old video format (a Scene.tsx and no scene.html), as "id (title)". */
+export async function oldFormatScenes(store: JobStore, jobId: string, state: JobState, sb: Storyboard): Promise<string[]> {
+  const old: string[] = [];
+  for (const scene of sb.scenes) {
+    const st = state.scenes[scene.id];
+    const v = st?.acceptedVersion || st?.version;
+    if (!v) continue;
+    const d = store.sceneDir(jobId, scene.id, v);
+    if (!(await pathExists(path.join(d, 'scene.html'))) && (await pathExists(path.join(d, 'Scene.tsx')))) old.push(scene.title ? `${scene.id} (${scene.title})` : scene.id);
+  }
+  return old;
+}
+
+/**
+ * Scenes in storyboard order, each at its accepted version. Throws when one is not accepted or its files are missing, and
+ * names every scene still made in the old video format, so no partial video is made.
+ */
 export async function collect(store: JobStore, jobId: string, state: JobState, sb: Storyboard): Promise<FinalScene[]> {
   const out: FinalScene[] = [];
+  const old = await oldFormatScenes(store, jobId, state, sb);
+  if (old.length > 0) throw new FinalCutError(`These scenes are in the old video format and must be rebuilt first: ${old.join(', ')}.`);
   for (const scene of sb.scenes) {
     const st = state.scenes[scene.id];
     if (st?.status !== 'accepted' || !st.acceptedVersion) throw new FinalCutError(`Scene ${scene.id} is not accepted.`);
     const dir = store.sceneDir(jobId, scene.id, st.acceptedVersion);
-    const sceneFile = await opt(dir, 'Scene.tsx');
+    const sceneFile = await opt(dir, 'scene.html');
     const propsFile = await opt(dir, 'props.json');
-    if (!sceneFile || !propsFile) throw new FinalCutError(`Scene ${scene.id} version ${st.acceptedVersion} is missing Scene.tsx or props.json.`);
+    if (!sceneFile || !propsFile) throw new FinalCutError(`Scene ${scene.id} version ${st.acceptedVersion} is missing scene.html or props.json.`);
     const props = (await readJsonFile(propsFile)) as FinalScene['props'];
     const cuesFile = await opt(dir, 'cues.json');
     const cues = cuesFile ? ((await readJsonFile(cuesFile)) as unknown[]).filter(isCue) : [];
@@ -93,7 +115,13 @@ export function buildManifest(outputPath: string, scenes: readonly FinalScene[],
       const assets: { audio?: string; clip?: string } = {};
       if (s.files.voice) assets.audio = s.files.voice;
       if (s.files.clip) assets.clip = s.files.clip;
-      return { id: s.scene.id, file: s.files.scene, props: { ...s.props, cues: s.cues }, ...(Object.keys(assets).length ? { assets } : {}) };
+      return {
+        id: s.scene.id,
+        dir: s.dir,
+        props: { ...s.props, cues: s.cues },
+        ...(Object.keys(assets).length ? { assets } : {}),
+        cache: path.join(s.dir, SCENE_RENDER_FILE)
+      };
     })
   };
   if (music?.file) manifest.music = music;

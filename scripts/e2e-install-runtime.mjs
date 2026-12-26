@@ -1,4 +1,4 @@
-// Installs the real Remotion runtime once into a shared folder (default <worktree>/.tmp-runtime/shared), so repeated e2e runs are fast.
+// Installs the real HyperFrames runtime once into a shared folder (default <worktree>/.tmp-runtime/shared), so repeated e2e runs are fast.
 // Env: DC_E2E_RUNTIME = the shared folder. Idempotent: a runtime that is already installed is left alone.
 import { mkdirSync } from 'node:fs';
 import path from 'node:path';

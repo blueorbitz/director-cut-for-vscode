@@ -76,6 +76,7 @@ describe('scene version selection through the router and FakeJobService', () => 
     confirmThirdParty: () => Promise.resolve(false),
     offerSignedIn: () => undefined,
     finalCut: noop,
+    deleteOldScenes: noop,
     compareStoryboards: noop,
     compareVersions: noop,
     openSceneFile: noop,
@@ -191,8 +192,8 @@ describe('Set API Key stores what infra reads', () => {
 });
 
 describe('scene type diagnostics tracker (R11.5)', () => {
-  const a = '/jobs/j1/scenes/s1/.building/Scene.tsx';
-  const b = '/jobs/j1/scenes/s1/failed/Scene.tsx';
+  const a = '/jobs/j1/scenes/s1/.building/scene.html';
+  const b = '/jobs/j1/scenes/s1/failed/scene.html';
 
   it('converts 1-based tsc positions to 0-based spans grouped by file', () => {
     const t = new TypeIssueTracker();

@@ -69,7 +69,7 @@ describe('a scene builder that stops without writing', () => {
     await svc.startBuilding(id);
     await svc.whenIdle(id);
     const err = (await h.store.get(id)).scenes.s1?.error ?? '';
-    expect(err).toContain('stopped without writing Scene.tsx');
+    expect(err).toContain('stopped without writing the scene');
     expect(err).toContain('I think the layout needs more research first.');
   });
 });

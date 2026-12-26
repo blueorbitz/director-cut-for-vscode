@@ -23,3 +23,8 @@ export function visionOf(m: VisionSubject, overrides: Readonly<Record<string, bo
 }
 
 export const VISION_WORDS: Record<Vision, string> = { vision: 'Vision', none: 'No vision', unknown: 'Vision unknown' };
+
+/** The label button on a model row: what the model says, then Vision, then No vision, then back to what the model says. */
+export function nextVisionOverride(current: boolean | undefined): boolean | undefined {
+  return current === undefined ? true : current ? false : undefined;
+}

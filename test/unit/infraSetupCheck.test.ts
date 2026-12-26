@@ -12,12 +12,13 @@ const log = { debug() {}, info() {}, warn() {}, error() {} };
 
 function make(over: Partial<SetupServiceOptions> = {}, config: DirectorCutConfig = defaultConfig()) {
   const ext = makeTempDir('dc-ext-');
-  mkdirSync(path.join(ext, 'remotion'), { recursive: true });
-  writeFileSync(path.join(ext, 'remotion', 'package-lock.json'), '{"a":1}');
+  mkdirSync(path.join(ext, 'runtime'), { recursive: true });
+  writeFileSync(path.join(ext, 'runtime', 'package-lock.json'), '{"a":1}');
   writeFileSync(path.join(ext, 'package.json'), '{"version":"1.0.0"}');
   const ws = makeTempDir('dc-ws-');
   const runtimeRoot = path.join(ws, 'rt');
   const runner = new ProcessRunner();
+  const chrome = path.join(ws, 'hf-chrome');
   const installer = new RuntimeInstaller({ workspaceRoot: ws, extensionPath: ext, runtimeRoot, isTrusted: () => true, runner, log });
   const secrets = { store: new Map<string, string>() };
   const opts: SetupServiceOptions = {
@@ -31,6 +32,7 @@ function make(over: Partial<SetupServiceOptions> = {}, config: DirectorCutConfig
     installer,
     log,
     nodePath: process.execPath,
+    hyperframesChromeDir: chrome,
     ...over
   };
   return { svc: new SetupService(opts), opts, secrets };
@@ -38,9 +40,9 @@ function make(over: Partial<SetupServiceOptions> = {}, config: DirectorCutConfig
 
 async function installFakeRuntime(opts: SetupServiceOptions, withBrowser = true): Promise<void> {
   const r = opts.runtimeRoot;
-  mkdirSync(path.join(r, 'node_modules', 'remotion'), { recursive: true });
-  writeFileSync(path.join(r, 'node_modules', 'remotion', 'package.json'), '{}');
-  if (withBrowser) mkdirSync(path.join(r, 'node_modules', '.remotion', 'chrome-headless-shell'), { recursive: true });
+  mkdirSync(path.join(r, 'node_modules', 'hyperframes'), { recursive: true });
+  writeFileSync(path.join(r, 'node_modules', 'hyperframes', 'package.json'), '{}');
+  if (withBrowser) mkdirSync(path.join(opts.hyperframesChromeDir as string, 'chrome-headless-shell'), { recursive: true });
   writeFileSync(path.join(r, 'runtime.json'), JSON.stringify({ extensionVersion: '1.0.0', lockfileHash: await lockfileHashOf(opts.extensionPath), installedAt: '2026-12-17T00:00:00.000Z', payloadHash: await payloadHashOf(opts.extensionPath) }));
 }
 
@@ -59,6 +61,29 @@ describe('ffprobePath (D-6)', () => {
     expect(byId(missing.items, 'ffmpeg').state).toBe('warn');
     expect(byId(missing.items, 'ffmpeg').detail).toContain('directorsCut.ffprobePath');
   });
+
+  it('finds ffprobe next to the ffmpeg setting, and fails when FFprobe or FFmpeg is missing', async () => {
+    const dir = makeTempDir('dc-tools-');
+    const ffmpeg = path.join(dir, 'ffmpeg.exe');
+    writeFileSync(ffmpeg, '');
+    const alone = byId((await make({ ffmpegPath: ffmpeg }).svc.check()).items, 'ffmpeg');
+    if (!alone.detail.includes('ffprobe:')) {
+      expect(alone.state).toBe('fail');
+      expect(alone.detail).toContain('FFprobe was not found');
+    }
+    writeFileSync(path.join(dir, 'ffprobe.exe'), '');
+    expect(byId((await make({ ffmpegPath: ffmpeg }).svc.check()).items, 'ffmpeg')).toMatchObject({ state: 'pass', detail: `${ffmpeg} (ffprobe: ${path.join(dir, 'ffprobe.exe')})` });
+    const wrong = byId((await make({ ffmpegPath: path.join(dir, 'nope.exe') }).svc.check()).items, 'ffmpeg');
+    expect(wrong).toMatchObject({ state: 'fail', required: true });
+    expect(wrong.detail).toContain('directorsCut.ffmpegPath');
+  });
+
+  it('says what to install for FFmpeg on each platform', async () => {
+    const win = byId((await make({ platform: 'win32' }).svc.check()).items, 'ffmpeg');
+    expect(win.fixCommand).toBe('winget install Gyan.FFmpeg');
+    expect(byId((await make({ platform: 'darwin' }).svc.check()).items, 'ffmpeg').fixCommand).toBe('brew install ffmpeg');
+    expect(byId((await make({ platform: 'linux' }).svc.check()).items, 'ffmpeg').fixCommand).toBe('sudo apt install ffmpeg');
+  });
 });
 
 describe('SetupService.check', () => {
@@ -74,8 +99,11 @@ describe('SetupService.check', () => {
     expect(rep.ready).toBe(false);
   });
 
-  it('is ready when node, runtime and trust pass; playwright and ffmpeg do not block', async () => {
-    const { svc, opts } = make({}, { ...defaultConfig(), voice: { ...defaultConfig().voice, provider: 'none' } });
+  it('is ready when node, runtime, FFmpeg and trust pass; playwright does not block', async () => {
+    const tools = makeTempDir('dc-tools-');
+    writeFileSync(path.join(tools, 'ffmpeg.exe'), '');
+    writeFileSync(path.join(tools, 'ffprobe.exe'), '');
+    const { svc, opts } = make({ ffmpegPath: path.join(tools, 'ffmpeg.exe') }, { ...defaultConfig(), voice: { ...defaultConfig().voice, provider: 'none' } });
     await installFakeRuntime(opts);
     const rep = await svc.check();
     expect(byId(rep.items, 'runtime').state).toBe('pass');
@@ -86,9 +114,9 @@ describe('SetupService.check', () => {
   it('fails the runtime when the lockfile changed or the render browser is missing', async () => {
     const { svc, opts } = make();
     await installFakeRuntime(opts, false);
-    expect(byId((await svc.check()).items, 'runtime').detail).toContain('browser');
+    expect(byId((await svc.check()).items, 'runtime').detail).toContain('Chrome HyperFrames renders with');
     await installFakeRuntime(opts);
-    writeFileSync(path.join(opts.extensionPath, 'remotion', 'package-lock.json'), '{"a":2}');
+    writeFileSync(path.join(opts.extensionPath, 'runtime', 'package-lock.json'), '{"a":2}');
     expect(byId((await svc.check()).items, 'runtime').detail).toContain('older version');
   });
 
@@ -96,8 +124,8 @@ describe('SetupService.check', () => {
     const { svc, opts } = make();
     await installFakeRuntime(opts);
     expect(byId((await svc.check()).items, 'runtime').state).toBe('pass');
-    mkdirSync(path.join(opts.extensionPath, 'remotion', 'src', 'kit'), { recursive: true });
-    writeFileSync(path.join(opts.extensionPath, 'remotion', 'src', 'kit', 'New.tsx'), 'export const New = 1;');
+    mkdirSync(path.join(opts.extensionPath, 'runtime', 'src', 'kit'), { recursive: true });
+    writeFileSync(path.join(opts.extensionPath, 'runtime', 'src', 'kit', 'New.tsx'), 'export const New = 1;');
     forgetPayloadHash(opts.extensionPath);
     const item = byId((await svc.check()).items, 'runtime');
     expect(item.state).toBe('fail');
@@ -110,18 +138,33 @@ describe('SetupService.check', () => {
     expect(byId((await svc.check()).items, 'runtime').state).toBe('fail');
     // test files and node_modules do not count
     await installFakeRuntime(opts);
-    mkdirSync(path.join(opts.extensionPath, 'remotion', 'test'), { recursive: true });
-    writeFileSync(path.join(opts.extensionPath, 'remotion', 'test', 'x.test.mjs'), '');
+    mkdirSync(path.join(opts.extensionPath, 'runtime', 'test'), { recursive: true });
+    writeFileSync(path.join(opts.extensionPath, 'runtime', 'test', 'x.test.mjs'), '');
     forgetPayloadHash(opts.extensionPath);
     expect(byId((await svc.check()).items, 'runtime').state).toBe('pass');
   });
 
-  it('flags an old node', async () => {
+  it('flags a Node older than 22.19 and names the version found', async () => {
     const fake = path.join(makeTempDir('dc-node-'), 'node.cjs');
     writeFileSync(fake, '');
-    const { svc } = make({ nodePath: fake, runner: { run: () => Promise.resolve({ code: 0, stdoutTail: 'v16.20.0', stderrTail: '', aborted: false }) } as unknown as ProcessRunner });
-    const node = byId((await svc.check()).items, 'node');
-    expect(node.state).toBe('fail');
+    const at = (v: string) => make({ nodePath: fake, runner: { run: () => Promise.resolve({ code: 0, stdoutTail: v, stderrTail: '', aborted: false }) } as unknown as ProcessRunner });
+    const old = byId((await at('v22.18.0').svc.check()).items, 'node');
+    expect(old.state).toBe('fail');
+    expect(old.detail).toContain('22.19 or newer');
+    expect(old.detail).toContain('v22.18.0');
+    expect(byId((await at('v20.11.1').svc.check()).items, 'node').state).toBe('fail');
+    expect(byId((await at('v22.19.0').svc.check()).items, 'node').state).toBe('pass');
+    expect(byId((await at('v24.1.0').svc.check()).items, 'node').state).toBe('pass');
+  });
+
+  it('asks to replace a runtime that still has Remotion', async () => {
+    const { svc, opts } = make();
+    await installFakeRuntime(opts);
+    mkdirSync(path.join(opts.runtimeRoot, 'node_modules', 'remotion'), { recursive: true });
+    writeFileSync(path.join(opts.runtimeRoot, 'node_modules', 'remotion', 'package.json'), '{}');
+    const rt = byId((await svc.check()).items, 'runtime');
+    expect(rt).toMatchObject({ state: 'fail', fixAction: 'installRuntime' });
+    expect(rt.detail).toContain('older version that used Remotion');
   });
 
   it('warns about a long Windows path only on win32', async () => {

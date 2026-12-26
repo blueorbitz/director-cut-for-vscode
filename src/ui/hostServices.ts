@@ -6,6 +6,8 @@ import { secretStoreFrom } from './apiKeys';
 import { pickInTwoSteps } from './providerPick';
 import { pickTaskByLabel } from './taskPick';
 import { isTrusted } from './trust';
+import { VISION_WORDS, visionOf } from '../core/vision';
+import { askThinkingIfNew, askVisionIfUnknown, cycleVisionLabel, readVisionOverrides, VISION_BUTTON } from './visionLabel';
 
 export function mementoStore(memento: vscode.Memento): KeyValueStore {
   return {
@@ -65,8 +67,9 @@ export async function pickModelUi(models: ChatModel[]): Promise<ChatModel | unde
   }
   const pick = await pickInTwoSteps({
     title: "Pick a model for Director's Cut",
-    placeHolder: 'Choose the model the crew uses',
+    placeHolder: 'Choose the model the crew uses. The eye button labels a model: sees images, no vision, or as it says.',
     models,
+    rowButton: { ...VISION_BUTTON, onClick: cycleVisionLabel },
     providerDetail: (list) => {
       const tools = list.filter((m) => m.toolCalling).length;
       return tools === list.length ? undefined : `${tools} of ${list.length} support tool calling`;
@@ -78,9 +81,13 @@ export async function pickModelUi(models: ChatModel[]): Promise<ChatModel | unde
         .map((m) => ({
           label: m.name,
           description: m.family ?? '',
-          detail: m.toolCalling ? 'Supports tool calling' : 'No tool calling: cannot run the crew',
+          detail: `${m.toolCalling ? 'Supports tool calling' : 'No tool calling: cannot run the crew'} | ${VISION_WORDS[visionOf(m, readVisionOverrides())]}`,
           model: m
         }))
   });
+  if (pick?.model) {
+    await askVisionIfUnknown(pick.model);
+    await askThinkingIfNew(pick.model);
+  }
   return pick?.model;
 }

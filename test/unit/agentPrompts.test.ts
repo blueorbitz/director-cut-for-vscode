@@ -36,7 +36,7 @@ describe('prompts and skills', () => {
     expect(card.startsWith('ROLE: scene-builder\n')).toBe(true);
     expect(card.length).toBeLessThan(4096);
     expect(card).toContain('# Skill: card');
-    expect(card).toContain('StatCard');
+    expect(card).toContain('dc-stat-card');
     expect(card).not.toContain('Kit reference');
     expect(card).not.toContain('# Skill: stageshow');
     expect(card).not.toMatch(/^name: /m);
@@ -63,8 +63,8 @@ describe('prompts and skills', () => {
 });
 
 describe('prompt sizes (scene-polish T7.1)', () => {
-  it('do not grow unseen: TSX under 72 KB, card under 4 KB, critic under 3 KB', () => {
-    // The 20 KB TSX target needs the kit API diet of the scene-quality spec (its T1.2). Until then this is a ceiling.
+  it('do not grow unseen: scene builder under 72 KB, card under 4 KB, critic under 3 KB', () => {
+    // The 20 KB scene builder target needs the kit API diet of the scene-quality spec (its T1.2). Until then this is a ceiling.
     expect(rolePromptFor('scene-builder', { kind: 'faux' }).length).toBeLessThan(72 * 1024);
     expect(rolePromptFor('scene-builder', { kind: 'card' }).length).toBeLessThan(4 * 1024);
     expect(rolePromptFor('critic').length).toBeLessThan(3 * 1024);

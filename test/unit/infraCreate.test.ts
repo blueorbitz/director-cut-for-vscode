@@ -23,7 +23,7 @@ describe('createInfra', () => {
     expect(typeof ports.capture.capture).toBe('function');
     expect(typeof ports.auth.signIn).toBe('function');
     expect(typeof ports.voice.synthesize).toBe('function');
-    expect(typeof ports.scene.typecheck).toBe('function');
+    expect(typeof ports.scene.checkScene).toBe('function');
     expect(typeof ports.render.finalCut).toBe('function');
     expect(typeof ports.appRunner.start).toBe('function');
     const report = await ports.setup.check();

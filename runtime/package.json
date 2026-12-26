@@ -1,0 +1,22 @@
+{
+  "name": "director-cut-runtime",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "description": "Director's Cut runtime: scene checks, previews and the final cut with HyperFrames, and Playwright capture.",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.19"
+  },
+  "scripts": {
+    "test": "node --test \"test/*.test.mjs\"",
+    "ensure-browser": "node ensure-browser.mjs",
+    "sample-stills": "node test/sample-stills.mjs"
+  },
+  "dependencies": {
+    "@hyperframes/lint": "0.10.70",
+    "@hyperframes/producer": "0.10.70",
+    "hyperframes": "0.10.70",
+    "playwright": "1.66.0"
+  }
+}

@@ -567,7 +567,7 @@
           "type": "number",
           "default": 32768,
           "minimum": 0,
-          "markdownDescription": "Output tokens Director's Cut asks the model for, so a whole `Scene.tsx` fits in one answer. Some providers default to 4096 (the AWS Bedrock chat extension), which cuts the scene and it is never written. The provider caps it at the model's limit. `0` sends nothing."
+          "markdownDescription": "Output tokens Director's Cut asks the model for, so a whole scene (`scene.html` and `scene.js`) fits in one answer. Some providers default to 4096 (the AWS Bedrock chat extension), which cuts the scene and it is never written. The provider caps it at the model's limit. `0` sends nothing."
         },
         "directorsCut.model.default": {
           "type": "string",
@@ -593,7 +593,7 @@
             "sceneBuilder": {
               "type": "string",
               "pattern": "^$|^[^/]+/.+$",
-              "description": "Model for the scene builder (Scene.tsx): vendor/id."
+              "description": "Model for the scene builder (scene.html and scene.js): vendor/id."
             },
             "voiceover": {
               "type": "string",
@@ -641,6 +641,14 @@
           ],
           "default": "info",
           "description": "How much the Director's Cut log records."
+        },
+        "directorsCut.model.reasoning": {
+          "type": "object",
+          "default": {},
+          "additionalProperties": {
+            "enum": ["off", "low", "medium", "high"]
+          },
+          "markdownDescription": "How much a model thinks before it answers, as `vendor/id: off, low, medium or high`. Use it for a model that has a thinking option: more thinking copies a reference screenshot more closely but is slower. Example: `{\"bedrock/moonshotai.kimi-k3\": \"high\"}`. A model with no entry gets no option. A provider that refuses the option is retried without it."
         },
         "directorsCut.model.visionOverride": {
           "type": "object",
@@ -737,7 +745,7 @@
   "scripts": {
     "build": "node esbuild.mjs",
     "watch": "node esbuild.mjs --watch",
-    "typecheck": "tsc --noEmit && tsc --noEmit -p webview/tsconfig.json",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p webview/tsconfig.json && tsc --noEmit -p runtime/tsconfig.json",
     "lint": "eslint .",
     "test": "vitest run",
     "kit-api": "node scripts/kit-api.mjs",
@@ -750,7 +758,8 @@
     "test:all": "npm run check && npm run test:webview && npm run test:int",
     "prepare": "node scripts/install-hooks.mjs",
     "test:vsix": "node scripts/vsix-contents.mjs && node test/vsix/run.mjs",
-    "build:webview": "node esbuild.mjs"
+    "build:webview": "node esbuild.mjs",
+    "build:runtime": "node scripts/build-runtime.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.5",
@@ -762,7 +771,10 @@
     "@vscode/vsce": "^4.1.1",
     "esbuild": "^0.28.2",
     "eslint": "^9.39.5",
+    "gsap": "^3.15.1",
+    "htm": "^3.1.1",
     "jsdom": "^31.3.0",
+    "lucide-react": "^0.468.0",
     "playwright": "^1.66.0",
     "typescript": "^5.9.3",
     "typescript-eslint": "^8.76.0",

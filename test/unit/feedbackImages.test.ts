@@ -48,7 +48,7 @@ describe('feedback history in the scene view', () => {
     autoPilot(h.client, {
       override: (role, text, c) =>
         role === 'scene-builder' && c.messages.length === 1 && text.includes('make it warmer')
-          ? [call('write_scene', { sceneTsx: GOOD_SCENE, changes: ['Background is now #f59e0b', 'Kept the layout'] })]
+          ? [call('write_scene', { sceneHtml: GOOD_SCENE, changes: ['Background is now #f59e0b', 'Kept the layout'] })]
           : undefined
     });
     const id = await jobBuilding(h, fauxScenes(3));

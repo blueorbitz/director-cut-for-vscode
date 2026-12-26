@@ -17,6 +17,7 @@ function makeActions(over: Partial<PanelActions> = {}): PanelActions & { log: st
     },
     offerSignedIn: (j) => void log.push(`offerSignedIn:${j}`),
     finalCut: rec('finalCut'),
+    deleteOldScenes: rec('deleteOldScenes'),
     compareStoryboards: rec('compareStoryboards'),
     compareVersions: rec('compareVersions'),
     openSceneFile: rec('openSceneFile'),

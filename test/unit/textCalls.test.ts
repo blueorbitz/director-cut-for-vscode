@@ -15,8 +15,8 @@ const code = 'import React from "react";\nexport default function Scene() { retu
 
 describe('scanTextCalls', () => {
   it('reads a whole call written as text, with or without words around it', () => {
-    const json = JSON.stringify({ name: 'write_scene', arguments: { sceneId: 's1', sceneTsx: code } });
-    expect(scanTextCalls(json, names)).toEqual({ calls: [{ name: 'write_scene', input: { sceneId: 's1', sceneTsx: code } }] });
+    const json = JSON.stringify({ name: 'write_scene', arguments: { sceneId: 's1', sceneHtml: code } });
+    expect(scanTextCalls(json, names)).toEqual({ calls: [{ name: 'write_scene', input: { sceneId: 's1', sceneHtml: code } }] });
     expect(scanTextCalls(`Here it is:\n\`\`\`json\n${json}\n\`\`\``, names).calls).toHaveLength(1);
   });
 
@@ -26,7 +26,7 @@ describe('scanTextCalls', () => {
   });
 
   it('reports a call that was cut off, and ignores unknown names and plain words', () => {
-    const cut = JSON.stringify({ name: 'write_scene', arguments: { sceneId: 's1', sceneTsx: code } }).slice(0, 90);
+    const cut = JSON.stringify({ name: 'write_scene', arguments: { sceneId: 's1', sceneHtml: code } }).slice(0, 90);
     expect(scanTextCalls(cut, names)).toEqual({ calls: [], cutOff: 'write_scene' });
     expect(scanTextCalls('{"name":"rm_rf","arguments":{}}', names)).toEqual({ calls: [] });
     expect(scanTextCalls('Done. The scene is ready.', names)).toEqual({ calls: [] });
@@ -51,7 +51,7 @@ describe('AgentRunner with text calls', () => {
     const tool: ToolDef = {
       name: 'write_scene',
       description: 'write',
-      inputSchema: { type: 'object', properties: { sceneId: { type: 'string' }, sceneTsx: { type: 'string' } }, required: ['sceneId', 'sceneTsx'], additionalProperties: false },
+      inputSchema: { type: 'object', properties: { sceneId: { type: 'string' }, sceneHtml: { type: 'string' } }, required: ['sceneId', 'sceneHtml'], additionalProperties: false },
       roles: ['scene-builder'],
       handler: async (i) => {
         got.push(i);
@@ -74,9 +74,9 @@ describe('AgentRunner with text calls', () => {
 
   it('runs a whole text call as a real tool call', async () => {
     const t = setup();
-    t.client.enqueue(say(JSON.stringify({ name: 'write_scene', arguments: { sceneId: 's1', sceneTsx: code } })), say('saved'));
+    t.client.enqueue(say(JSON.stringify({ name: 'write_scene', arguments: { sceneId: 's1', sceneHtml: code } })), say('saved'));
     const r = await t.runner.run(await base(t.store, () => t.got.length > 0));
-    expect(t.got).toEqual([{ sceneId: 's1', sceneTsx: code }]);
+    expect(t.got).toEqual([{ sceneId: 's1', sceneHtml: code }]);
     expect(r).toMatchObject({ status: 'done', toolCalls: 1, text: 'saved' });
     expect(t.client.violations).toEqual([]);
     // The recovered call replaces its text: the file is not sent twice.
@@ -86,8 +86,8 @@ describe('AgentRunner with text calls', () => {
 
   it('asks again with a clear note when the text call was cut off', async () => {
     const t = setup();
-    const cut = JSON.stringify({ name: 'write_scene', arguments: { sceneId: 's1', sceneTsx: code } }).slice(0, 90);
-    t.client.enqueue(say(cut), say(JSON.stringify({ name: 'write_scene', arguments: { sceneId: 's1', sceneTsx: code } })), say('saved'));
+    const cut = JSON.stringify({ name: 'write_scene', arguments: { sceneId: 's1', sceneHtml: code } }).slice(0, 90);
+    t.client.enqueue(say(cut), say(JSON.stringify({ name: 'write_scene', arguments: { sceneId: 's1', sceneHtml: code } })), say('saved'));
     await t.runner.run(await base(t.store, () => t.got.length > 0));
     const second = t.client.calls[1]!.messages;
     const last = second[second.length - 1]!.parts[0] as { text: string };

@@ -16,7 +16,7 @@ import {
   trailPoints,
   type EventLike,
   type Move
-} from '../../remotion/src/kit/camera/cameraLogic';
+} from '../../runtime/src/kit/camera/cameraLogic';
 
 const FRAME = { width: 1920, height: 1080 };
 const events: EventLike[] = [

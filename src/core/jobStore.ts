@@ -640,7 +640,7 @@ export class JobStore {
 
   // ------------------------------------------------------------ logs
 
-  async appendLog(id: string, name: 'chat.jsonl' | 'agent-runs.jsonl', value: unknown): Promise<void> {
+  async appendLog(id: string, name: 'chat.jsonl' | 'agent-runs.jsonl' | 'build-log.jsonl' | 'activity.jsonl', value: unknown): Promise<void> {
     try {
       // A removed job must not come back because a late run row arrives (B-12a).
       await appendJsonl(path.join(this.jobDir(id), name), value, { createDir: false });
@@ -649,7 +649,7 @@ export class JobStore {
     }
   }
 
-  async readLog(id: string, name: 'chat.jsonl' | 'agent-runs.jsonl'): Promise<unknown[]> {
+  async readLog(id: string, name: 'chat.jsonl' | 'agent-runs.jsonl' | 'build-log.jsonl' | 'activity.jsonl'): Promise<unknown[]> {
     return readJsonl(path.join(this.jobDir(id), name));
   }
 }

@@ -146,7 +146,7 @@ describe('scene version selection (selectSceneVersion)', () => {
     s1 = (await t.svc.getJobView(id, uris)).storyboard?.scenes[0];
     expect(s1?.version).toBe(3);
     expect(s1?.selectedVersion).toBeUndefined();
-    expect(t.svc.sceneFile(id, 's1', 1)).toMatch(/[\\/]s1[\\/]v1[\\/]Scene\.tsx$/);
+    expect(t.svc.sceneFile(id, 's1', 1)).toMatch(/[\\/]s1[\\/]v1[\\/]scene\.html$/);
   });
 });
 
@@ -315,7 +315,7 @@ describe('scene type diagnostics (R11.5)', () => {
   it('reports the issues of each check, writes typecheck.json into the version and clears after the fix', async () => {
     const t = boot();
     autoPilot(t.h.client);
-    t.h.ports.typecheckResults = [[{ file: 'Scene.tsx', line: 3, column: 5, message: 'Type error one' }], []];
+    t.h.ports.typecheckResults = [[{ file: 'scene.html', line: 3, column: 5, message: 'Type error one' }], []];
     const id = await jobBuilding(t.h, fauxScenes(3));
     const seen: string[][] = [];
     t.svc.onDidChange((e) => {
@@ -326,18 +326,18 @@ describe('scene type diagnostics (R11.5)', () => {
     const typeEvents = () => t.events.filter((e) => e.kind === 'typeIssues' && e.sceneId === 's1').length;
     await waitFor(() => typeEvents() >= 3 && seen.length >= typeEvents(), 'the type issue events and their reads');
     expect(typeEvents()).toBeGreaterThanOrEqual(3);
-    expect(seen[0]).toEqual(['.building/Scene.tsx:3:5 Type error one']);
+    expect(seen[0]).toEqual(['.building/scene.html:3:5 Type error one']);
     expect(seen.at(-1)).toEqual([]);
     const rec = (await readJson(path.join(t.h.store.sceneDir(id, 's1', 1), 'typecheck.json'))) as { checks: number; issues: unknown[] };
     expect(rec).toEqual({ checks: 2, issues: [] });
     expect(await t.svc.getTypeIssues(id, 's1')).toEqual([]);
   });
 
-  it('keeps a failed build Scene.tsx with its issues, also across a restart, and clears it when a rebuild passes', async () => {
+  it('keeps a failed build scene.html with its issues, also across a restart, and clears it when a rebuild passes', async () => {
     const h = makeHarness();
     const t = boot(h);
     autoPilot(t.h.client);
-    const bad = { file: 'Scene.tsx', line: 2, column: 7, message: "Cannot find name 'x'." };
+    const bad = { file: 'scene.html', line: 2, column: 7, message: "Cannot find name 'x'." };
     t.h.ports.typecheckResults = [[bad], [bad], [bad], [bad]];
     const id = await jobBuilding(t.h, fauxScenes(3));
     await t.svc.startBuilding(id);
@@ -345,8 +345,8 @@ describe('scene type diagnostics (R11.5)', () => {
     expect((await t.h.store.get(id)).scenes.s1?.status).toBe('failed');
     const failedDir = path.join(t.h.store.sceneRoot(id, 's1'), 'failed');
     const issues = await t.svc.getTypeIssues(id, 's1');
-    expect(issues).toEqual([{ file: path.join(failedDir, 'Scene.tsx'), line: 2, column: 7, message: "Cannot find name 'x'." }]);
-    expect(await fsp.readFile(path.join(failedDir, 'Scene.tsx'), 'utf8')).toContain('export');
+    expect(issues).toEqual([{ file: path.join(failedDir, 'scene.html'), line: 2, column: 7, message: "Cannot find name 'x'." }]);
+    expect(await fsp.readFile(path.join(failedDir, 'scene.html'), 'utf8')).toContain('<dc-scene-frame>');
 
     // A new service (VS Code restarted) reads the record from disk.
     const again = createJobService(h.deps, h.options);

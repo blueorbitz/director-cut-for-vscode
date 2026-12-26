@@ -6,6 +6,7 @@
 //    Some providers (the AWS Bedrock chat extension) refuse the opposite: a tool result message must hold tool
 //    results only. The client learns which one a model needs from its first refusal and remembers it per model.
 import * as vscode from 'vscode';
+import { reasoningOptions, type Effort } from '../core/reasoning';
 import { ModelError, classifyModelMessage, type ChatModel, type ModelClient, type Msg, type StreamEvent, type ToolSpec } from './modelClient';
 
 const RESULT_HINT = 'Here is the tool result. Continue with the task.';
@@ -103,14 +104,23 @@ export function mapModelError(err: unknown, aborted: boolean): ModelError {
 
 /**
  * Output tokens asked of the provider. Some providers default to 4096 (the AWS Bedrock chat extension), which cuts a
- * whole Scene.tsx inside a tool call; the cut call is then dropped and the model seems to stop without writing.
+ * whole scene inside a tool call; the cut call is then dropped and the model seems to stop without writing.
  * The provider caps the value at the model's own limit. 0 sends nothing.
  */
-// Room for a long Scene.tsx (2000 lines is about 25k tokens) plus a thinking model's reasoning.
+// Room for a long scene (2000 lines is about 25k tokens) plus a thinking model's reasoning.
 export const DEFAULT_MAX_OUTPUT_TOKENS = 32768;
 
+const THINKING_REFUSAL = /reasoning|effort|thinking|unknown (field|parameter|option)|unsupported (field|parameter|option)|not (supported|permitted)|extra inputs/i;
+
 export class VsCodeModelClient implements ModelClient {
-  constructor(private readonly maxOutputTokens: () => number = () => DEFAULT_MAX_OUTPUT_TOKENS) {}
+  /** The setting directorsCut.model.reasoning gives the thinking effort for a model, or undefined. */
+  constructor(
+    private readonly maxOutputTokens: () => number = () => DEFAULT_MAX_OUTPUT_TOKENS,
+    private readonly reasoning: (m: { vendor: string; id: string }) => Effort | undefined = () => undefined
+  ) {}
+
+  /** Models whose provider refused the thinking options once: they are sent without them from then on. */
+  private readonly noReasoning = new Set<string>();
 
   private readonly cache = new Map<string, vscode.LanguageModelChat>();
 
@@ -140,11 +150,12 @@ export class VsCodeModelClient implements ModelClient {
     signal.addEventListener('abort', onAbort, { once: true });
     try {
       const maxOut = this.maxOutputTokens();
+      const key = keyOf(model);
+      const effort = this.noReasoning.has(key) ? undefined : this.reasoning(model);
       const options: vscode.LanguageModelChatRequestOptions = {
         tools: tools.map((t) => ({ name: t.name, description: t.description, inputSchema: t.inputSchema })),
-        ...(maxOut > 0 ? { modelOptions: { max_tokens: maxOut, maxTokens: maxOut } } : {})
+        ...(maxOut > 0 || effort ? { modelOptions: { ...(maxOut > 0 ? { max_tokens: maxOut, maxTokens: maxOut } : {}), ...reasoningOptions(effort) } } : {})
       };
-      const key = keyOf(model);
       const hasResults = messages.some((m) => m.role === 'user' && m.parts.some((p) => p.type === 'toolResult'));
       let style: ResultStyle = this.styles.get(key) ?? 'withText';
       // One request, no retry here: the agent runner owns the retry policy (backoff, and never after output).
@@ -167,6 +178,12 @@ export class VsCodeModelClient implements ModelClient {
           return;
         } catch (err) {
           const text = err instanceof Error ? err.message : String(err);
+          // A provider that does not know the thinking options may refuse them. Send once more without them, and remember.
+          if (effort && attempt === 0 && !yielded && !signal.aborted && THINKING_REFUSAL.test(text)) {
+            this.noReasoning.add(key);
+            options.modelOptions = maxOut > 0 ? { max_tokens: maxOut, maxTokens: maxOut } : {};
+            continue;
+          }
           const other: ResultStyle | undefined =
             style === 'withText' && RESULTS_ONLY_REFUSAL.test(text) ? 'resultsOnly' : style === 'resultsOnly' && NEEDS_TEXT_REFUSAL.test(text) ? 'withText' : undefined;
           if (attempt === 0 && !yielded && hasResults && other && !signal.aborted) {

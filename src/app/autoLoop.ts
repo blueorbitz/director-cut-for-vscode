@@ -1,6 +1,7 @@
 // The automatic critic loop (scene-polish R2, design 5). Off unless directorsCut.critic.autoLoop is true. After a scene is
 // built it runs one review and queues the feedback for the builder, until a limit says stop. Every stop has a named reason
 // that the scene view shows. Pause is the job's own Pause: queued feedback waits for Resume.
+import { jobActivity } from './activity';
 import type { AppContext } from './appContext';
 import { ReviewError, type CriticState, type ReviewService } from './sceneReview';
 
@@ -52,6 +53,7 @@ export async function afterSceneBuilt(ctx: AppContext, review: ReviewService, jo
   const early = stopBefore(before, sceneId, s.critic.maxCallsPerJob);
   if (early) {
     await review.recordStop(jobId, sceneId, early);
+    jobActivity(ctx, jobId, `Automatic AI review of scene ${sceneId} skipped: ${STOP_WORDS[early]}.`);
     return;
   }
   const previous = before.scenes[sceneId]?.lastScore ?? null;
@@ -60,15 +62,17 @@ export async function afterSceneBuilt(ctx: AppContext, review: ReviewService, jo
     const reason = stopAfter(r.score, previous, r.draft.trim() ? r.fixes.length : 0);
     if (reason) {
       await review.recordStop(jobId, sceneId, reason);
+      jobActivity(ctx, jobId, `Automatic AI review of scene ${sceneId} stopped: ${STOP_WORDS[reason]}.`);
       ctx.emit(jobId, 'review', `Critic loop stopped for ${sceneId}: ${STOP_WORDS[reason]}.`);
       return;
     }
     await ctx.store.enqueue(jobId, { type: 'feedback', sceneId, text: r.draft, source: 'critic', criticLog: r.n });
+    jobActivity(ctx, jobId, `The AI review sent feedback for scene ${sceneId}. It runs after the current scene.`);
     ctx.emit(jobId, 'review', `The critic sent feedback for ${sceneId} (review ${r.n}). It runs after the current scene.`);
   } catch (err) {
     if (err instanceof ReviewError && err.kind === 'aborted') return;
     const reason: LoopStop = err instanceof ReviewError ? (err.kind === 'jobLimit' ? 'jobLimit' : err.kind === 'noCritic' ? 'noCritic' : 'error') : 'error';
-    ctx.log.warn(`Critic loop for ${sceneId}: ${err instanceof Error ? err.message : String(err)}`);
+    jobActivity(ctx, jobId, `The automatic AI review of scene ${sceneId} stopped: ${err instanceof Error ? err.message : String(err)}`, 'warn');
     await review.recordStop(jobId, sceneId, reason).catch(() => undefined);
   }
 }

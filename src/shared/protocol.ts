@@ -51,6 +51,10 @@ export interface SceneView {
   seconds: number;
   narration: string;
   roadmap?: boolean;
+  /** This scene's own reference images (storyboard step). Missing when there are none. */
+  refs?: RefView[];
+  /** What the builder gets from the references. Missing when the scene and the project have none. */
+  refsUsed?: RefsUsedView;
   status: SceneStatus;
   /** Latest committed version. 0 when none. */
   version: number;
@@ -154,6 +158,26 @@ export interface JobView {
   aiRequestsPending?: number;
   critic?: CriticView;
   error?: string;
+  /** Scenes still made in the old video format, as "id (title)". They must be rebuilt; the final cut waits for them. */
+  oldScenes?: string[];
+  /** Reference images for the whole video (storyboard step). Missing when there are none. */
+  refs?: RefView[];
+}
+
+/** A reference image the user added: its file name (used to remove it) and a webview URI. */
+export interface RefView {
+  name: string;
+  uri: string;
+}
+
+/** What the builder receives for a scene: its own references, then the project's, and how they reach it. */
+export interface RefsUsedView {
+  scene: number;
+  project: number;
+  /** Missing while the model list still loads: the label of the builder is not known yet. */
+  how?: 'images' | 'notes' | 'unread';
+  /** The critic model that describes them, for how: notes. */
+  by?: string;
 }
 
 export interface ChatEntryView {
@@ -194,6 +218,11 @@ export type ViewToHost =
   | { t: 'accept'; sceneId: string }
   | { t: 'unaccept'; sceneId: string }
   | { t: 'feedback'; sceneId: string; text: string; images?: FeedbackImage[] }
+  /** Reference images of the storyboard: one scene's, or the whole video's when sceneId is missing. */
+  | { t: 'addRefs'; sceneId?: string; images: FeedbackImage[] }
+  | { t: 'removeRef'; sceneId?: string; name: string }
+  /** Copies the images of .director-cut/reference into the job's project references. */
+  | { t: 'refsFromFolder' }
   | { t: 'rebuild'; sceneId: string }
   | { t: 'editNarration'; sceneId: string; text: string }
   | { t: 'selectVersion'; sceneId: string; version: number }
@@ -221,7 +250,8 @@ export type ViewToHost =
   | { t: 'allowUrl' }
   | { t: 'denyUrl' }
   | { t: 'refresh' }
-  | { t: 'openStoryboardJson' };
+  | { t: 'openStoryboardJson' }
+  | { t: 'deleteOldScenes' };
 
 export class ProtocolError extends Error {
   constructor(message: string) {
@@ -254,16 +284,19 @@ export interface FeedbackImage {
   name?: string;
 }
 export const MAX_FEEDBACK_IMAGES = 3;
+/** Reference images of the storyboard: for one scene, and for the whole video. */
+export const MAX_SCENE_REFS = 6;
+export const MAX_PROJECT_REFS = 8;
 /** About 6 MB of picture: base64 is 4/3 of the bytes. */
 export const MAX_FEEDBACK_IMAGE_B64 = 8_000_000;
 
-function parseFeedbackImages(v: unknown): FeedbackImage[] {
-  if (!Array.isArray(v) || v.length > MAX_FEEDBACK_IMAGES) throw new ProtocolError(`feedback.images must be a list of at most ${MAX_FEEDBACK_IMAGES}`);
+function parseFeedbackImages(v: unknown, max = MAX_FEEDBACK_IMAGES, field = 'feedback.images'): FeedbackImage[] {
+  if (!Array.isArray(v) || v.length > max) throw new ProtocolError(`${field} must be a list of at most ${max}`);
   return v.map((x, i) => {
-    if (!isRec(x)) throw new ProtocolError(`feedback.images[${i}] must be an object`);
-    if (x.mime !== 'image/png' && x.mime !== 'image/jpeg') throw new ProtocolError(`feedback.images[${i}].mime must be image/png or image/jpeg`);
+    if (!isRec(x)) throw new ProtocolError(`${field}[${i}] must be an object`);
+    if (x.mime !== 'image/png' && x.mime !== 'image/jpeg') throw new ProtocolError(`${field}[${i}].mime must be image/png or image/jpeg`);
     if (typeof x.base64 !== 'string' || x.base64.length === 0 || x.base64.length > MAX_FEEDBACK_IMAGE_B64 || !/^[A-Za-z0-9+/]+=*$/.test(x.base64)) {
-      throw new ProtocolError(`feedback.images[${i}] is not a picture of at most 6 MB`);
+      throw new ProtocolError(`${field}[${i}] is not a picture of at most 6 MB`);
     }
     const img: FeedbackImage = { mime: x.mime, base64: x.base64 };
     if (typeof x.name === 'string' && x.name) img.name = x.name.slice(0, 120);
@@ -272,8 +305,8 @@ function parseFeedbackImages(v: unknown): FeedbackImage[] {
 }
 
 const SIMPLE: readonly string[] = [
-  'ready', 'keepAiChange', 'undoAiChange', 'confirm', 'startBuilding', 'buildAll', 'runQueue', 'stopAi', 'pause', 'resume', 'cancel', 'finalCut', 'revealOutput',
-  'copyOutput', 'chatStop', 'pickModel', 'pickCriticModel', 'stopCriticLoop', 'signIn', 'allowUrl', 'denyUrl', 'refresh', 'openStoryboardJson'
+  'ready', 'deleteOldScenes', 'keepAiChange', 'undoAiChange', 'confirm', 'startBuilding', 'buildAll', 'runQueue', 'stopAi', 'pause', 'resume', 'cancel', 'finalCut', 'revealOutput',
+  'copyOutput', 'refsFromFolder', 'chatStop', 'pickModel', 'pickCriticModel', 'stopCriticLoop', 'signIn', 'allowUrl', 'denyUrl', 'refresh', 'openStoryboardJson'
 ];
 
 /**
@@ -326,6 +359,16 @@ export function parseViewMessage(raw: unknown): ViewToHost {
       const text = needStr(raw, 'text', 5000);
       if (raw.images === undefined) return { t, sceneId, text };
       return { t, sceneId, text, images: parseFeedbackImages(raw.images) };
+    }
+    case 'addRefs': {
+      const images = parseFeedbackImages(raw.images, raw.sceneId === undefined ? MAX_PROJECT_REFS : MAX_SCENE_REFS, 'addRefs.images');
+      if (images.length === 0) throw new ProtocolError('addRefs.images must have at least one picture');
+      return raw.sceneId === undefined ? { t, images } : { t, sceneId: needStr(raw, 'sceneId', 40), images };
+    }
+    case 'removeRef': {
+      const name = needStr(raw, 'name', 160);
+      if (!/^[\w.-]+$/.test(name)) throw new ProtocolError('removeRef.name is not a file name');
+      return raw.sceneId === undefined ? { t, name } : { t, sceneId: needStr(raw, 'sceneId', 40), name };
     }
     case 'editNarration':
       return { t, sceneId: needStr(raw, 'sceneId', 40), text: needStr(raw, 'text', 5000) } as ViewToHost;

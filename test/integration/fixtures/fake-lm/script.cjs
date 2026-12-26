@@ -1,6 +1,6 @@
 // TEST ONLY. The scripted crew: decides the next reply from the role marker ("ROLE: director" ...) on the first line
 // of the first user message and from the tool calls already made. Pure function, so it is easy to reason about.
-const { STORYBOARDS, sceneTsx, brokenSceneTsx } = require('./scenes.cjs');
+const { STORYBOARDS, sceneHtml, brokenScene } = require('./scenes.cjs');
 
 const text = (m) => m.parts.filter((p) => p.type === 'text').map((p) => p.text).join('');
 
@@ -37,9 +37,9 @@ function scriptedReply(messages) {
       if (called('write_scene') && !/^errors/.test(results[results.length - 1] || '')) return say('The scene is written.');
       const kind = (/kind (\w+)/.exec(task) || [])[1] || 'faux';
       const title = (/\("([^"]*)"/.exec(task) || [])[1] || '';
-      if (/type error/i.test(title)) return call('write_scene', { sceneTsx: brokenSceneTsx() });
+      if (/type error/i.test(title)) return call('write_scene', brokenScene());
       const feedback = /"""\n([\s\S]*?)\n"""/.exec(task);
-      return call('write_scene', { sceneTsx: sceneTsx(kind, feedback ? feedback[1].slice(0, 60) : '') });
+      return call('write_scene', { sceneHtml: sceneHtml(kind, feedback ? feedback[1].slice(0, 60) : '') });
     }
     case 'capture':
       return called('capture_scene') ? say('Recorded.') : call('capture_scene', {});

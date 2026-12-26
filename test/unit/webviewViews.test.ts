@@ -74,6 +74,16 @@ describe('shell (T4.1-T4.3)', () => {
     expect(html).toContain('The model quota is used up.');
   });
 
+  it('shows the old-scenes banner with Delete old scenes, disabled while work runs (R6.2)', () => {
+    const html = render(makeJob({ status: 'scenes_review', oldScenes: ['s1 (Intro)', 's3 (Outro)'] }));
+    expect(html).toContain('This job has scenes from the old video format.');
+    expect(html).toContain('s1 (Intro), s3 (Outro)');
+    expect(btn(html, 'Delete old scenes').disabled).toBe(false);
+    const live = render(makeJob({ status: 'building', oldScenes: ['s1 (Intro)'], run: { live: true, paused: false, interrupted: false } }));
+    expect(btn(live, 'Delete old scenes').disabled).toBe(true);
+    expect(has(render(makeJob({ status: 'scenes_review' })), 'Delete old scenes')).toBe(false);
+  });
+
   it('shows Start building only when status is building and nothing is running', () => {
     const idle = render(makeJob({ status: 'building', canStartBuilding: true }));
     expect(btn(idle, 'Start building').disabled).toBe(false);
@@ -289,7 +299,7 @@ describe('scenes view (T7.13)', () => {
     expect(h).toContain('>v1<');
     expect(btn(h, 'Accept').disabled).toBe(false);
     expect(has(h, 'Rebuild')).toBe(true);
-    expect(has(h, 'Open Scene.tsx')).toBe(true);
+    expect(has(h, 'Open scene.html')).toBe(true);
     expect(has(h, 'Send feedback')).toBe(true);
     expect(btn(h, 'Send feedback').disabled).toBe(true);
     expect(btn(h, 'Redo voice').disabled).toBe(true);
@@ -305,7 +315,7 @@ describe('scenes view (T7.13)', () => {
   it('shows a failed scene error with Rebuild', () => {
     const h = renderFixture('scene-failed');
     expect(h).toContain('This scene failed.');
-    expect(h).toContain('TS2322');
+    expect(h).toContain('invalid_inline_script_syntax');
     expect(h).toContain('role="alert"');
     expect(has(h, 'Rebuild')).toBe(true);
   });
@@ -369,7 +379,7 @@ describe('chat tab (T9.3)', () => {
     expect(html).toContain('Make the card scene shorter');
     expect(html).toContain('Updated to v4.');
     expect(html).toContain('<details class="chat-run chat-run-done">');
-    expect(html).toContain('<details class="chat-run chat-run-running">');
+    expect(html).toContain('<details class="chat-run chat-run-running"');
     expect(html).toContain('Claude Sonnet (own key)');
     expect(html).toContain('role="log"');
   });

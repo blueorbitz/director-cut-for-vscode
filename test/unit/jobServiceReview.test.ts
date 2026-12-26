@@ -25,7 +25,7 @@ async function boot(settings: Partial<SceneSettings> = {}) {
   );
   const events: JobEvent[] = [];
   svc.onDidChange((e) => events.push(e));
-  autoPilot(h.client, { sceneTsx: () => GOOD_SCENE });
+  autoPilot(h.client, { sceneHtml: () => GOOD_SCENE });
   const id = await svc.createJob({ title: 'Demo', brief: makeBrief({ source: { type: 'none', value: '' } }) });
   await svc.whenIdle(id);
   await svc.confirmStoryboard(id);

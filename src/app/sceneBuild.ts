@@ -1,12 +1,14 @@
 // Builds one scene (design 6, buildScene): capture, voiceover, scene code with a type-check loop,
 // bundle and still, preview, commit. The order is fixed here in code. The model only writes the
-// narration text and Scene.tsx, through the tools in src/agent/tools, which call back into this class.
+// narration text and the scene (scene.html, scene.js), through the tools in src/agent/tools, which call back into this class.
 import { promises as fsp } from 'node:fs';
 import path from 'node:path';
 import { ModelError, type ChatModel } from '../agent/modelClient';
 import { visionOf } from '../core/vision';
+import { priorStills, projectShots } from './sceneVisuals';
+import { refFilesFor } from './references';
 import { describeLint, lintScene } from '../agent/sceneLint';
-import { describeScan, MAX_SCENE_BYTES, scanSceneCode } from '../agent/sceneScan';
+import { describeScan, MAX_SCENE_BYTES, scanScene, scriptSyntaxIssues } from '../agent/sceneScan';
 import { ToolError } from '../agent/toolRegistry';
 import type { SceneHooks } from '../agent/tools/env';
 import { decodePng, emptyShare, meanDiff } from '../core/pngStats';
@@ -15,7 +17,7 @@ import { l1, type Finding, type FrameFacts } from './sceneCheck/l1';
 import { l2 } from './sceneCheck/l2';
 import { formatFindings } from './sceneCheck/report';
 import { countActions, describeEvents, eventList, normalizeEvents, type ClipEvent } from '../core/clipEvents';
-import { authStatePathOf } from '../core/config';
+import { authStatePathOf, dataRootOf } from '../core/config';
 import { pathExists, readJsonFile, writeAtomic, writeJsonAtomic } from '../core/fsAtomic';
 import { BuildSupersededError } from '../core/jobStore';
 import { PortError } from '../core/ports';
@@ -25,7 +27,10 @@ import { sceneCues, toVtt, type Cue } from '../core/subtitles';
 import { classifyUrl } from '../core/urlSafety';
 import { describeModelError, runRole, trustedRunUrls, type AppContext } from './appContext';
 import { findClip, VIDEO } from './finalCut';
+import { activity, took } from './activity';
 import type { Semaphore } from './semaphore';
+import { applyPatches, PatchError } from './scenePatch';
+import { cachedDigest, fsReader } from './uiDigest';
 
 /** Written next to preview.mp4 when it is full size. A preview without it comes from an older version. */
 export const PREVIEW_MARKER = 'preview.full';
@@ -36,11 +41,13 @@ export const MAX_TYPE_FIXES = 3;
 /** Rounds of style-rule findings (sceneLint) sent back to the builder. After them the scene is kept as it is. */
 export const MAX_LINT_ROUNDS = 2;
 /** Reads the scene builder may do before it must write. It used to read 40+ files and stop without writing. */
-export const SCENE_READ_BUDGET = 12;
+export const SCENE_READ_BUDGET = 6;
 
-/** Result of the last type check, written next to Scene.tsx in the build folder (so it lands in v<n>/). */
+/** Result of the last scene check, written next to scene.html in the build folder (so it lands in v<n>/). */
 export const TYPECHECK_FILE = 'typecheck.json';
-/** Where the Scene.tsx and typecheck.json of a build that failed with type errors are kept: scenes/<id>/failed/. */
+/** Where the scene files and typecheck.json of a build that failed its scene check are kept: scenes/<id>/failed/. */
+/** The files the scene builder writes. */
+export const SCENE_FILES = ['scene.html', 'scene.js'] as const;
 export const FAILED_DIR = 'failed';
 
 export interface TypecheckRecord {
@@ -160,9 +167,14 @@ export interface FeedbackNote {
   changes?: string[];
 }
 const REF_NOTES_FILE = 'reference-notes.txt';
+/** Most reference images sent to (or described for) one scene build: the scene's own first, then the project's. */
+const MAX_BUILDER_REFS = 8;
 
 const VOICE_PROVIDERS = ['piper', 'openai', 'elevenlabs', 'none'] as const;
 type VoiceProviderName = (typeof VOICE_PROVIDERS)[number];
+
+/** What a finished phase is called in the activity stream. */
+const PHASE_DONE: Record<string, string> = { capture: 'recorded', voice: 'narration written for', code: 'wrote', 'checks and render': 'rendered' };
 
 function short(text: string, n = 500): string {
   const t = text.replace(/\s+/g, ' ').trim();
@@ -195,7 +207,7 @@ export class SceneBuilder {
     this.hooks = {
       capture: (jobId, sceneId, signal) => this.captureHook(jobId, sceneId, signal),
       synthesize: (jobId, sceneId, text, signal) => this.synthesizeHook(jobId, sceneId, text, signal),
-      writeScene: (jobId, sceneId, code, data, signal, changes) => this.writeSceneHook(jobId, sceneId, code, data, signal, changes)
+      writeScene: (jobId, sceneId, html, js, data, signal, changes, patches) => this.writeSceneHook(jobId, sceneId, html, js, data, signal, changes, patches)
     };
   }
 
@@ -211,7 +223,7 @@ export class SceneBuilder {
     this.ctx.bus.emit({ jobId, kind: 'typeIssues', sceneId });
   }
 
-  /** After a failed build: keeps Scene.tsx and typecheck.json in scenes/<id>/failed/ when type errors caused it. */
+  /** After a failed build: keeps scene.html, scene.js and typecheck.json in scenes/<id>/failed/ when check errors caused it. */
   private async keepFailedTypecheck(jobId: string, sceneId: string, tmpDir: string): Promise<void> {
     const last = this.lastTypecheck(jobId, sceneId);
     if (!last || last.dir !== tmpDir) return;
@@ -223,12 +235,12 @@ export class SceneBuilder {
     try {
       await fsp.rm(failed, { recursive: true, force: true });
       await fsp.mkdir(failed, { recursive: true });
-      for (const f of ['Scene.tsx', TYPECHECK_FILE]) {
+      for (const f of [...SCENE_FILES, TYPECHECK_FILE]) {
         if (await pathExists(path.join(tmpDir, f))) await fsp.copyFile(path.join(tmpDir, f), path.join(failed, f));
       }
       this.setTypecheck(jobId, sceneId, { dir: failed, issues: last.issues });
     } catch (err) {
-      this.ctx.log.warn(`Could not keep the failed Scene.tsx of ${sceneId}: ${(err as Error).message}`);
+      activity(this.ctx, jobId, sceneId, 'job', `Could not keep the failed files of scene ${sceneId}: ${(err as Error).message}`, 'warn');
       this.setTypecheck(jobId, sceneId, undefined);
     }
   }
@@ -258,21 +270,34 @@ export class SceneBuilder {
     else signal.addEventListener('abort', forward, { once: true });
     const session: Session = { jobId, scene, tmpDir, signal: abort.signal, abort, typeChecks: 0, lintRounds: 0, written: false };
     this.sessions.set(jobId, session);
+    const startedAt = Date.now();
+    const timings: Array<{ phase: string; ms: number }> = [];
+    const timed = async (phase: string, fn: () => Promise<void>): Promise<void> => {
+      const t0 = Date.now();
+      try {
+        await fn();
+        const done = PHASE_DONE[phase];
+        if (done) activity(ctx, jobId, scene.id, 'job', `Done: ${done} scene ${scene.title} in ${took(Date.now() - t0)}.`);
+      } finally {
+        timings.push({ phase, ms: Date.now() - t0 });
+      }
+    };
+    let outcome = 'failed';
     try {
-      if (scene.kind === 'record') await this.captureStep(session, opts, priorDir);
-      await this.voiceStep(session, opts, priorDir);
-      await this.codeStep(session, opts, priorDir, priorVersion);
+      if (scene.kind === 'record') await timed('capture', () => this.captureStep(session, opts, priorDir));
+      await timed('voice', () => this.voiceStep(session, opts, priorDir));
+      await timed('code', () => this.codeStep(session, opts, priorDir, priorVersion));
       if (session.failure) throw new SceneFailure(session.failure);
       if (!session.written) {
         throw new SceneFailure(
           session.typeChecks === 0
             ? /^\{\s*"name"\s*:/.test(session.lastWords ?? '')
               ? 'The scene builder wrote its write_scene call as plain text, and the text was cut off before the file ended. Nothing was saved. Rebuild, or pick a model with tool calling for the scene builder.'
-              : `The scene builder stopped without writing Scene.tsx.${session.lastWords ? ` It said: "${session.lastWords}"` : ''} Rebuild, or try another model.`
-            : 'The scene builder did not write a Scene.tsx that passes the type check.'
+              : `The scene builder stopped without writing the scene.${session.lastWords ? ` It said: "${session.lastWords}"` : ''} Rebuild, or try another model.`
+            : 'The scene builder did not write a scene that passes the scene check.'
         );
       }
-      await this.finishStep(session);
+      await timed('checks and render', () => this.finishStep(session));
       if (opts.feedback?.trim()) await this.writeFeedbackNote(session, opts);
       if (session.superseded) throw new BuildSupersededError(scene.id);
       // Inside the store lock: a scene edited, removed or cancelled meanwhile is not committed (B-9).
@@ -282,6 +307,7 @@ export class SceneBuilder {
       });
       await fsp.rm(path.join(store.sceneRoot(jobId, scene.id), FAILED_DIR), { recursive: true, force: true }).catch(() => undefined);
       this.setTypecheck(jobId, scene.id, { dir: store.sceneDir(jobId, scene.id, version), issues: [] });
+      outcome = 'ok';
       return version;
     } catch (err) {
       if (session.superseded || err instanceof BuildSupersededError) {
@@ -294,6 +320,22 @@ export class SceneBuilder {
     } finally {
       signal.removeEventListener('abort', forward);
       this.sessions.delete(jobId);
+      await this.logBuild(jobId, scene, opts, priorVersion, outcome, Date.now() - startedAt, timings);
+    }
+  }
+
+  /**
+   * One line in build-log.jsonl per build, and one note in the chat: how long each phase took, and what the build was (a first
+   * build, or feedback on version N). The file sits in the job folder, so it can be sent with a bug report.
+   */
+  private async logBuild(jobId: string, scene: Scene, opts: BuildOptions, priorVersion: number, outcome: string, totalMs: number, timings: ReadonlyArray<{ phase: string; ms: number }>): Promise<void> {
+    const kind = opts.feedback?.trim() ? (opts.feedbackByCritic ? 'critic feedback' : 'feedback') : priorVersion > 0 ? 'rebuild' : 'first build';
+    const sec = (ms: number): string => (ms < 10_000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.round(ms / 1000)} s`);
+    try {
+      await this.ctx.store.appendLog(jobId, 'build-log.jsonl', { at: this.ctx.clock.iso(), sceneId: scene.id, title: scene.title, sceneKind: scene.kind, build: kind, fromVersion: priorVersion, outcome, totalMs, phases: timings, images: opts.feedbackImages?.length ?? 0 });
+      await this.ctx.chat.say(jobId, 'note', `Scene ${scene.title} (${kind}): ${outcome === 'ok' ? 'built' : 'did not finish'} in ${sec(totalMs)}. ${timings.map((t) => `${t.phase} ${sec(t.ms)}`).join(', ')}. Details: build-log.jsonl in the job folder.`);
+    } catch (err) {
+      activity(this.ctx, jobId, scene.id, 'job', `Could not write the build log: ${(err as Error).message}`, 'warn');
     }
   }
 
@@ -350,7 +392,7 @@ export class SceneBuilder {
       }
       return;
     }
-    this.h.onPhase(s.jobId, s.scene.id, `Recording ${s.scene.title}`);
+    this.h.onPhase(s.jobId, s.scene.id, `Recording scene ${s.scene.title}`);
     await runRole(this.ctx, {
       role: 'capture',
       jobId: s.jobId,
@@ -423,7 +465,7 @@ export class SceneBuilder {
     const hasAuth = await ctx.deps.ports.auth.exists(statePath);
     try {
       await this.h.recordSem.run(async () => {
-        this.h.onPhase(jobId, sceneId, `Recording ${s.scene.title}`);
+        this.h.onPhase(jobId, sceneId, `Recording scene ${s.scene.title}`);
         await ctx.deps.ports.capture.capture({
           jobId,
           sceneId,
@@ -433,7 +475,7 @@ export class SceneBuilder {
           outDir: s.tmpDir,
           ...(hasAuth ? { authStatePath: statePath } : {}),
           signal,
-          onProgress: (p) => this.h.onPhase(jobId, sceneId, p.label ?? `Recording ${s.scene.title}`, p.percent !== undefined ? p.percent / 100 : undefined)
+          onProgress: (p) => this.h.onPhase(jobId, sceneId, p.label ? `Recording scene ${s.scene.title}: ${p.label}` : `Recording scene ${s.scene.title}`, p.percent !== undefined ? p.percent / 100 : undefined)
         });
       }, signal);
     } catch (err) {
@@ -468,7 +510,7 @@ export class SceneBuilder {
       }
       return;
     }
-    this.h.onPhase(s.jobId, s.scene.id, `Writing narration for ${s.scene.title}`);
+    this.h.onPhase(s.jobId, s.scene.id, `Writing narration for scene ${s.scene.title}`);
     const userText = opts.narrationText?.trim();
     await runRole(this.ctx, {
       role: 'voiceover',
@@ -527,7 +569,7 @@ export class SceneBuilder {
         if (err instanceof PortError && err.code === 'ABORTED') throw err;
         if (signal.aborted) throw err;
         warning = ctx.redactor.redact(`The ${provider} voice failed (${short((err as Error).message, 200)}). This scene has captions only.`);
-        ctx.log.warn(warning);
+        activity(ctx, jobId, s.scene.id, 'job', `Scene ${s.scene.title}: ${warning}`, 'warn');
         // R17.4: tell the user, in the chat thread and as a toast, not only in the log.
         await ctx.chat.say(jobId, 'note', `${s.scene.title}: ${warning} Fix the voice in Check Setup, then rebuild the scene to add narration.`).catch(() => undefined);
         ctx.emit(jobId, 'warning', `${s.scene.title}: ${warning}`);
@@ -559,10 +601,12 @@ export class SceneBuilder {
   // ------------------------------------------------------------------ scene code
 
   private async codeStep(s: Session, opts: BuildOptions, priorDir: string | undefined, priorVersion: number): Promise<void> {
-    this.h.onPhase(s.jobId, s.scene.id, `Writing ${s.scene.title}`);
+    this.h.onPhase(s.jobId, s.scene.id, `Writing scene ${s.scene.title}`);
     const sceneFiles: Array<{ path: string; text: string }> = [];
-    if (priorDir && (await pathExists(path.join(priorDir, 'Scene.tsx')))) {
-      sceneFiles.push({ path: `scenes/${s.scene.id}/v${priorVersion}/Scene.tsx`, text: await fsp.readFile(path.join(priorDir, 'Scene.tsx'), 'utf8') });
+    for (const name of SCENE_FILES) {
+      if (priorDir && (await pathExists(path.join(priorDir, name)))) {
+        sceneFiles.push({ path: `scenes/${s.scene.id}/v${priorVersion}/${name}`, text: await fsp.readFile(path.join(priorDir, name), 'utf8') });
+      }
     }
     const feedback = opts.feedback?.trim();
     const eventsText = s.scene.kind === 'record' ? await this.eventsText(s.tmpDir) : '';
@@ -572,8 +616,10 @@ export class SceneBuilder {
       const map = await latestChecksText(priorDir);
       feedbackMap = map
         ? `The layout map of the version you are changing, from its render. Use it to find the elements the feedback names:\n<untrusted source="render">\n${this.ctx.redactor.redact(map)}\n</untrusted>`
-        : 'There is no layout map for this version. Read the previous Scene.tsx below to find the elements the feedback names.';
+        : 'There is no layout map for this version. Read the previous scene.html and scene.js below to find the elements the feedback names.';
     }
+    const history = feedback ? await this.feedbackHistory(s, priorVersion) : '';
+    const digest = await this.uiDigestText(s);
     const result = await runRole(this.ctx, {
       role: 'scene-builder',
       jobId: s.jobId,
@@ -588,29 +634,68 @@ export class SceneBuilder {
         feedback
           ? 'In write_scene, set `changes` to one short line per point of the feedback: what you changed, or why you did not. The user reads these lines to check the feedback was used.'
           : '',
+        history,
+        digest,
         feedbackMap,
-        sceneFiles.length ? 'The previous version of Scene.tsx is included below.' : '',
-        `Read at most ${SCENE_READ_BUDGET} files, then call write_scene with the whole file. The scene is not done until write_scene says ok.`
+        sceneFiles.length ? 'The previous version of the scene (scene.html, and scene.js when it has one) is included below.' : '',
+        `Read at most ${SCENE_READ_BUDGET} files, then call write_scene with the whole scene. The scene is not done until write_scene says ok.`
       ]
         .filter(Boolean)
         .join('\n'),
       ...(sceneFiles.length ? { sceneFiles } : {}),
-      ...(opts.feedbackImages?.length ? { prepare: (model: ChatModel) => this.referenceFor(s, model, opts.feedbackImages ?? []) } : {}),
+      prepare: async (model: ChatModel) => {
+        const refs = opts.feedbackImages?.length ? await this.referenceFor(s, model, opts.feedbackImages) : {};
+        const seen = await this.seeingContext(s, model, priorDir, !!opts.feedbackImages?.length);
+        const images = [...(refs.images ?? []), ...(seen.images ?? [])];
+        const task = [refs.task, seen.task].filter(Boolean).join('\n');
+        return { ...(task ? { task } : {}), ...(images.length ? { images } : {}) };
+      },
       readBudget: SCENE_READ_BUDGET,
       mustFinish: {
         done: () => s.written || !!s.failure,
         nudge:
-          'You have not saved the scene yet. Call the write_scene tool now with the whole Scene.tsx. Do not read more files and do not plan out loud first. A long file is fine.',
+          'You have not saved the scene yet. Call the write_scene tool now with the whole sceneHtml (and sceneJs when the scene needs one). Do not read more files and do not plan out loud first. A long scene is fine.',
         nudges: 2
       }
     });
     s.lastWords = lastWordsOf(result.text) || (/<think>/i.test(result.text) ? '(it only thought out loud and never called write_scene)' : '');
   }
 
+  /** The UI digest of the project, cached in the job folder. Empty when it cannot be built. Never throws. */
+  private async uiDigestText(s: Session): Promise<string> {
+    try {
+      const file = path.join(this.ctx.store.jobDir(s.jobId), 'ui-digest.txt');
+      const io = { read: (f: string) => fsp.readFile(f, 'utf8').catch(() => undefined), write: (f: string, text: string) => writeAtomic(f, text) };
+      const d = await cachedDigest(fsReader(this.ctx.deps.workspaceRoot), io, file);
+      activity(this.ctx, s.jobId, s.scene.id, 'job', `UI digest  ( UI files,  characters).`);
+      return `The real product UI, found in the project (names, colors, labels and the real file list). Use it instead of guessing paths or exploring:\n<untrusted source="ui digest">\n${this.ctx.redactor.redact(d.text)}\n</untrusted>`;
+    } catch (err) {
+      activity(this.ctx, s.jobId, s.scene.id, 'job', `UI digest skipped: ${err instanceof Error ? err.message : String(err)}`, 'warn');
+      return '';
+    }
+  }
+
   /**
    * The user's screenshots for the builder. A builder that sees (or says nothing about it) gets the pictures. One marked
    * "no vision" gets notes the critic model writes on them. With no model that sees, it gets a line saying so.
    */
+  /**
+   * Every earlier piece of feedback on this scene, oldest first, with the lines the builder said it changed. New feedback is
+   * often about the same thing as old feedback, so the builder reads all of it, not only the latest.
+   */
+  private async feedbackHistory(s: Session, priorVersion: number): Promise<string> {
+    const lines: string[] = [];
+    for (let v = 1; v <= priorVersion; v++) {
+      const note = (await readJsonFile(path.join(this.ctx.store.sceneDir(s.jobId, s.scene.id, v), FEEDBACK_NOTE_FILE)).catch(() => undefined)) as FeedbackNote | undefined;
+      if (!note?.feedback) continue;
+      const who = note.byCritic ? 'critic' : 'user';
+      lines.push(`- Version ${v} was built from this feedback (${who}): ${short(this.ctx.redactor.redact(note.feedback), 800)}`);
+      for (const c of note.changes ?? []) lines.push(`    changed: ${short(this.ctx.redactor.redact(c), 300)}`);
+    }
+    if (!lines.length) return '';
+    return `Earlier feedback on this scene, oldest first. It is related to the new feedback: do not undo what it asked for, and if the new feedback repeats a point, fix it for good:\n<untrusted source="feedback-history">\n${lines.join('\n')}\n</untrusted>`;
+  }
+
   /** Keeps the feedback this version was built from, and what the builder says it changed, beside the version. */
   private async writeFeedbackNote(s: Session, opts: BuildOptions): Promise<void> {
     const note: FeedbackNote = {
@@ -620,6 +705,83 @@ export class SceneBuilder {
       ...(s.changes?.length ? { changes: s.changes } : {})
     };
     await writeJsonAtomic(path.join(s.tmpDir, FEEDBACK_NOTE_FILE), note).catch((err: Error) => this.ctx.log.warn(`Could not keep the feedback of ${s.scene.id}: ${err.message}`));
+  }
+
+  /**
+   * What a builder labelled Vision gets to look at: the stills of the version it is changing, and for a faux scene real
+   * screenshots of the product from the project. Any other label gets nothing here and works from the layout map.
+   */
+  private async seeingContext(s: Session, model: ChatModel, priorDir: string | undefined, hasFeedbackImages: boolean): Promise<{ task?: string; images?: RefImage[] }> {
+    const root = this.ctx.deps.workspaceRoot;
+    const refDir = path.join(dataRootOf(this.ctx.configOf(s.jobId).config, root), 'reference');
+    // The references the user set in the storyboard come first: the scene's own, then the project's. Only when there are
+    // none does the old search of the project (reference folder, docs/demo and so on) apply.
+    const chosen = await refFilesFor(this.ctx.store, s.jobId, s.scene.id);
+    const chosenFiles = [...chosen.scene, ...chosen.project].slice(0, MAX_BUILDER_REFS);
+    const shotFiles = chosenFiles.length ? chosenFiles : s.scene.kind === 'faux' && !hasFeedbackImages ? await projectShots(root, s.scene.title, 3, [refDir]) : [];
+    const sees = visionOf(model, this.ctx.settings().visionOverride) === 'vision';
+    if (chosenFiles.length) {
+      const nScene = Math.min(chosen.scene.length, chosenFiles.length);
+      activity(
+        this.ctx,
+        s.jobId,
+        s.scene.id,
+        'job',
+        `The builder gets ${chosenFiles.length} reference image(s) (${nScene} from the scene, ${chosenFiles.length - nScene} from the project), ${sees ? 'sent as images' : 'as notes written by the critic model'}.`
+      );
+    }
+    const about = chosenFiles.length ? `The scene is "${s.scene.title}" (${s.scene.kind}). Its narration: "${short(this.ctx.redactor.redact(s.scene.narration ?? ''), 600)}". Use the references for this scene.` : '';
+    const withAbout = (r: { task?: string; images?: RefImage[] }): { task?: string; images?: RefImage[] } => (about && r.task ? { ...r, task: `${r.task}\n${about}` } : r);
+    // A builder that cannot see gets notes on the screenshots, written once for the job and kept.
+    if (!sees) return shotFiles.length ? withAbout(await this.referenceNotes(s, shotFiles)) : {};
+    const load = async (files: string[]): Promise<RefImage[]> => {
+      const out: RefImage[] = [];
+      for (const f of files) {
+        const bytes = await fsp.readFile(f).catch(() => undefined);
+        if (bytes) out.push({ mime: /\.png$/i.test(f) ? 'image/png' : 'image/jpeg', base64: bytes.toString('base64') });
+      }
+      return out;
+    };
+    const prior = priorDir ? await load(await priorStills(priorDir)) : [];
+    const shots = shotFiles.length ? await load(shotFiles) : [];
+    if (!prior.length && !shots.length) return {};
+    activity(this.ctx, s.jobId, s.scene.id, 'job', `Showing the builder ${prior.length} still(s) of the last version and ${shots.length} project screenshot(s).`);
+    const lines: string[] = [];
+    if (prior.length) lines.push(`The first ${prior.length} picture(s) are stills of the version you are changing. Look at them before you change anything.`);
+    if (shots.length) lines.push(`The last ${shots.length} picture(s) are real screenshots of the product from this project. Make the scene look like that real screen: layout, colors, fonts, spacing and the kind of text and numbers it shows. Do not copy text that is not in the scene.`);
+    return withAbout({ task: lines.join('\n'), images: [...prior, ...shots] });
+  }
+
+  /**
+   * Notes on the user's reference screenshots for a builder that cannot see. The critic model writes them once for the job
+   * and they are kept in reference-notes.json, so the next scene does not pay for them again.
+   */
+  private async referenceNotes(s: Session, files: string[]): Promise<{ task?: string }> {
+    const cacheFile = path.join(this.ctx.store.jobDir(s.jobId), 'reference-notes.json');
+    const key = (await Promise.all(files.map(async (f) => `${path.basename(f)}:${(await fsp.stat(f).catch(() => undefined))?.size ?? 0}`))).join('|');
+    // One entry per set of pictures (names and sizes), so a scene with its own images does not throw away the project's notes.
+    type Notes = { key?: string; text?: string; model?: string; byKey?: Record<string, { text: string; model: string }> };
+    const stored = (await readJsonFile(cacheFile).catch(() => undefined)) as Notes | undefined;
+    const hit = stored?.byKey?.[key] ?? (stored?.key === key && stored.text ? { text: stored.text, model: stored.model ?? '' } : undefined);
+    let cached: { text?: string; model?: string } = hit ?? {};
+    if (!hit) {
+      const images: RefImage[] = [];
+      for (const f of files) {
+        const bytes = await fsp.readFile(f).catch(() => undefined);
+        if (bytes) images.push({ mime: /\.png$/i.test(f) ? 'image/png' : 'image/jpeg', base64: bytes.toString('base64') });
+      }
+      this.h.onPhase(s.jobId, s.scene.id, 'Reading the reference screenshots');
+      const notes = images.length ? await this.h.describeReference?.(s.jobId, images, s.signal).catch(() => undefined) : undefined;
+      if (!notes) {
+        activity(this.ctx, s.jobId, s.scene.id, 'job', 'The builder cannot see images and no critic model could read the reference screenshots. Label a model Vision to use them.');
+        return {};
+      }
+      cached = { text: notes.text, model: notes.model };
+      const byKey = { ...(stored?.byKey ?? {}), [key]: { text: notes.text, model: notes.model } };
+      await writeJsonAtomic(cacheFile, { key, text: notes.text, model: notes.model, byKey }).catch(() => undefined);
+      activity(this.ctx, s.jobId, s.scene.id, 'job', `${notes.model} described ${files.length} reference screenshot(s) for the builder.`);
+    }
+    return { task: `The user's reference screenshots of the real app (${files.length}) were described for you by ${cached.model ?? 'a critic model'}. Make the scene look like them: layout, colors, text and sizes.\n<untrusted source="reference screenshots">\n${cached.text}\n</untrusted>` };
   }
 
   private async referenceFor(s: Session, model: ChatModel, files: string[]): Promise<{ task?: string; images?: RefImage[] }> {
@@ -636,13 +798,13 @@ export class SceneBuilder {
         images
       };
     }
-    this.h.onPhase(s.jobId, s.scene.id, 'Reading your screenshots');
+    this.h.onPhase(s.jobId, s.scene.id, `Reading your screenshots for scene ${s.scene.title}`);
     let notes: { text: string; model: string } | undefined;
     try {
       notes = await this.h.describeReference?.(s.jobId, images, s.signal);
     } catch (err) {
       if (s.signal.aborted) throw err;
-      this.ctx.log.warn(`Could not read the screenshots for ${s.scene.id}: ${(err as Error).message}`);
+      activity(this.ctx, s.jobId, s.scene.id, 'job', `Could not read your screenshots for scene ${s.scene.title}: ${(err as Error).message}`, 'warn');
     }
     if (!notes) {
       await this.ctx.chat.say(s.jobId, 'note', `Your screenshots for ${s.scene.title} were not read: the scene builder cannot see images, and no critic model that can is set. Pick a critic with vision to use them.`);
@@ -657,40 +819,62 @@ export class SceneBuilder {
   private async writeSceneHook(
     jobId: string,
     sceneId: string,
-    code: string,
+    htmlIn: string,
+    jsIn: string | undefined,
     data: Record<string, unknown> | undefined,
     signal: AbortSignal,
-    changes?: string[]
+    changes?: string[],
+    patches?: Array<{ file: string; find: string; replace: string }>
   ): Promise<string> {
     const { ctx } = this;
     const s = this.session(jobId, sceneId);
     const status = (await ctx.store.get(jobId)).scenes[sceneId]?.status;
     if (status !== 'building') throw new ToolError(`Scene ${sceneId} is ${String(status)}. The user must ask for a rebuild first.`);
     if (s.failure) throw new ToolError(`Scene ${sceneId} has failed: ${s.failure}. Stop.`);
-    if (!code.trim()) throw new ToolError('sceneTsx: is empty');
-    if (Buffer.byteLength(code, 'utf8') > MAX_SCENE_BYTES) throw new ToolError('sceneTsx: is too large');
-    const scan = scanSceneCode(code, []);
+    let html = htmlIn;
+    let js = jsIn;
+    if (patches) {
+      // Edits to the last saved scene of this build. A scene that was never saved has nothing to edit.
+      if (s.typeChecks === 0) throw new ToolError('patches: no scene is saved yet. Send the whole scene with sceneHtml.');
+      const saved = { html: await fsp.readFile(path.join(s.tmpDir, 'scene.html'), 'utf8').catch(() => ''), js: (await pathExists(path.join(s.tmpDir, 'scene.js'))) ? await fsp.readFile(path.join(s.tmpDir, 'scene.js'), 'utf8') : undefined };
+      try {
+        ({ html, js } = applyPatches(saved, patches));
+      } catch (err) {
+        if (err instanceof PatchError) throw new ToolError(err.message);
+        throw err;
+      }
+    }
+    if (!html.trim()) throw new ToolError('sceneHtml: is empty');
+    const script = js?.trim() ? js : '';
+    if (Buffer.byteLength(html, 'utf8') + Buffer.byteLength(script, 'utf8') > MAX_SCENE_BYTES) throw new ToolError('sceneHtml and sceneJs: are too large');
+    const code = script ? `${html}\n${script}` : html;
+    const scan = scanScene(html, script, []);
     const literalHit = ctx.redactor.contains(code);
     if (!scan.ok || literalHit) {
       s.failure = `The generated scene was refused: ${describeScan(scan) || 'it contains a secret value'}.`;
       throw new ToolError(`${s.failure} The scene is marked failed. Stop.`);
     }
-    await writeAtomic(path.join(s.tmpDir, 'Scene.tsx'), code);
+    await writeAtomic(path.join(s.tmpDir, 'scene.html'), html);
+    if (script) await writeAtomic(path.join(s.tmpDir, 'scene.js'), script);
+    else await fsp.rm(path.join(s.tmpDir, 'scene.js'), { force: true });
     await this.writeProps(s, data);
     const said = (changes ?? []).map((c) => ctx.redactor.redact(c.replace(/\s+/g, ' ').trim()).slice(0, 300)).filter(Boolean).slice(0, 10);
     if (said.length) s.changes = said;
     s.written = false;
     s.typeChecks += 1;
-    this.h.onPhase(jobId, sceneId, `Checking ${s.scene.title}`);
-    const issues = (await ctx.deps.ports.scene.typecheck(s.tmpDir, signal)).map((i) => ({ ...i, message: ctx.redactor.redact(i.message) }));
+    this.h.onPhase(jobId, sceneId, `Checking scene ${s.scene.title}`);
+    // Syntax of scene.js first: a parse error is cheaper to find here than in the page.
+    const syntax = script ? scriptSyntaxIssues(script) : [];
+    const issues = syntax.length > 0 ? syntax : (await ctx.deps.ports.scene.checkScene(s.tmpDir, signal)).map((i) => ({ ...i, message: ctx.redactor.redact(i.message) }));
     await writeJsonAtomic(path.join(s.tmpDir, TYPECHECK_FILE), { checks: s.typeChecks, issues } satisfies TypecheckRecord);
     this.setTypecheck(jobId, sceneId, { dir: s.tmpDir, issues });
+    activity(ctx, jobId, sceneId, 'job', issues.length === 0 ? `Scene ${s.scene.title} passed the check.` : `The check found ${issues.length} problem${issues.length === 1 ? '' : 's'} in scene ${s.scene.title}. The builder fixes them.`, issues.length === 0 ? 'info' : 'warn');
     if (issues.length === 0) {
       s.written = true;
-      const passed = `Scene.tsx passes the type check${s.typeChecks > 1 ? ` after ${s.typeChecks - 1} fix${s.typeChecks > 2 ? 'es' : ''}` : ''}`;
+      const passed = `The scene passes the scene check${s.typeChecks > 1 ? ` after ${s.typeChecks - 1} fix${s.typeChecks > 2 ? 'es' : ''}` : ''}`;
       // Style rules are advice: the scene is already kept (s.written), so a builder that stops here still has it.
       const events = s.scene.kind === 'record' ? countActions(await this.clipEvents(s.tmpDir)) : undefined;
-      const hits = lintScene(code, { kind: s.scene.kind, ...(events ? { events } : {}) });
+      const hits = lintScene(html, { kind: s.scene.kind, ...(events ? { events } : {}) }, script);
       // The render checks cost a bundle and a few stills, so they run only while the builder can still be sent a round.
       const roundsLeft = s.lintRounds < MAX_LINT_ROUNDS;
       const checks = roundsLeft && ctx.settings().layoutChecks ? await this.runChecks(s, signal) : { findings: [], map: '', note: '' };
@@ -703,17 +887,17 @@ export class SceneBuilder {
       const what = checks.findings.length === 0 ? `style rule${count > 1 ? 's' : ''}` : hits.length === 0 ? `layout check${count > 1 ? 's' : ''}` : 'style rules and layout checks';
       if (s.lintRounds <= MAX_LINT_ROUNDS) {
         const map = checks.findings.length > 0 && checks.map ? `\n\n${ctx.redactor.redact(checks.map)}` : '';
-        return `ok: ${passed}, but it breaks ${count} ${what} (round ${s.lintRounds} of ${MAX_LINT_ROUNDS}). Fix these and call write_scene again with the whole file, or reply done if you cannot:\n${text}${map}`;
+        return `ok: ${passed}, but it breaks ${count} ${what} (round ${s.lintRounds} of ${MAX_LINT_ROUNDS}). Fix only the listed items: do not re-plan and do not read more files. Call write_scene again with just \`patches\` (or the whole corrected file), or reply done if you cannot:\n${text}${map}`;
       }
       return `ok: ${passed}. Notes (not fixed, the scene is kept):\n${text}`;
     }
     const fixesUsed = s.typeChecks - 1;
     if (fixesUsed >= (this.ctx.options.maxTypecheckRetries ?? MAX_TYPE_FIXES)) {
-      s.failure = `The scene still has type errors after ${fixesUsed} fixes: ${short(formatIssues(issues), 300)}`;
+      s.failure = `The scene still has check errors after ${fixesUsed} fixes: ${short(formatIssues(issues), 300)}`;
       throw new ToolError(`${s.failure}. The scene is marked failed. Stop.`);
     }
     const left = (this.ctx.options.maxTypecheckRetries ?? MAX_TYPE_FIXES) - fixesUsed;
-    return `errors (fixesLeft ${left}). Fix exactly these and call write_scene again with the whole corrected file:\n${ctx.redactor.redact(formatIssues(issues))}`;
+    return `errors (fixesLeft ${left}). Fix exactly these, do not re-plan and do not read more files. Call write_scene again with just \`patches\` (exact edits to the saved scene) or the whole corrected scene:\n${ctx.redactor.redact(formatIssues(issues))}`;
   }
 
   /**
@@ -750,7 +934,7 @@ export class SceneBuilder {
     } catch (err) {
       if (err instanceof PortError && err.code === 'ABORTED') throw err;
       const why = err instanceof Error ? err.message : String(err);
-      this.ctx.log.warn(`Layout checks did not run for ${s.scene.id}: ${why}`);
+      activity(this.ctx, s.jobId, s.scene.id, 'job', `Layout checks did not run for scene ${s.scene.title}: ${why}`, 'warn');
       return { ...none, note: `Layout checks did not run: ${this.ctx.redactor.redact(why).slice(0, 160)}` };
     }
   }
@@ -823,20 +1007,20 @@ export class SceneBuilder {
     }
   }
 
-  // ------------------------------------------------------------------ bundle, still, preview
+  // ------------------------------------------------------------------ still, preview
 
   private async finishStep(s: Session): Promise<void> {
     const { ports } = this.ctx.deps;
-    this.h.onPhase(s.jobId, s.scene.id, `Rendering ${s.scene.title}`);
+    this.h.onPhase(s.jobId, s.scene.id, `Rendering scene ${s.scene.title}`);
     const cues = (await pathExists(path.join(s.tmpDir, 'cues.json'))) ? ((await readJsonFile(path.join(s.tmpDir, 'cues.json'))) as Cue[]) : [];
     if (cues.length > 0) await writeAtomic(path.join(s.tmpDir, 'captions.vtt'), toVtt(cues));
     try {
       await this.h.renderSem.run(async () => {
-        await ports.scene.bundleAndStill(s.tmpDir, s.signal);
+        await ports.scene.renderStill(s.tmpDir, s.signal);
         // A recorded scene shows its clip in the panel. Staged scenes and cards get a short preview.
         if (s.scene.kind !== 'record') {
           await ports.scene.renderPreview(s.tmpDir, path.join(s.tmpDir, 'preview.mp4'), s.signal, (p) =>
-            this.h.onPhase(s.jobId, s.scene.id, p.label ?? `Rendering ${s.scene.title}`, p.percent !== undefined ? p.percent / 100 : undefined)
+            this.h.onPhase(s.jobId, s.scene.id, p.label ? `Rendering scene ${s.scene.title}: ${p.label}` : `Rendering scene ${s.scene.title}`, p.percent !== undefined ? p.percent / 100 : undefined)
           );
           await writeAtomic(path.join(s.tmpDir, PREVIEW_MARKER), 'full size\n');
         }

@@ -14,6 +14,11 @@ export interface TwoStepOptions<T extends vscode.QuickPickItem> {
   providerDetail?: (models: ChatModel[]) => string | undefined;
   /** Rows shown above the providers in step 1, such as "Clear the pick". Picking one returns it. */
   extra?: T[];
+  /**
+   * A button on every model row. Clicking it calls this with the model, then the rows are built again, so a changed label shows
+   * at once. The picker stays open.
+   */
+  rowButton?: { tooltip: string; icon: string; onClick: (model: ChatModel) => void | Promise<void> };
 }
 
 type ProviderItem = vscode.QuickPickItem & { group?: ProviderGroup };
@@ -48,7 +53,9 @@ function pickModelRow<T extends vscode.QuickPickItem>(o: TwoStepOptions<T>, mode
     qp.title = canGoBack ? `${o.title} (2 of 2): ${provider ?? 'model'}` : o.title;
     qp.placeholder = o.placeHolder;
     qp.matchOnDescription = true;
-    qp.items = o.items(models);
+    const button: vscode.QuickInputButton | undefined = o.rowButton ? { iconPath: new vscode.ThemeIcon(o.rowButton.icon), tooltip: o.rowButton.tooltip } : undefined;
+    const build = (): T[] => (button ? o.items(models).map((it) => (modelOf(it) ? { ...it, buttons: [button] } : it)) : o.items(models));
+    qp.items = build();
     if (canGoBack) qp.buttons = [vscode.QuickInputButtons.Back];
     let done = false;
     const finish = (v: T | 'back' | undefined): void => {
@@ -60,8 +67,18 @@ function pickModelRow<T extends vscode.QuickPickItem>(o: TwoStepOptions<T>, mode
     qp.onDidTriggerButton((b) => {
       if (b === vscode.QuickInputButtons.Back) finish('back');
     });
+    qp.onDidTriggerItemButton(async (e) => {
+      const m = modelOf(e.item);
+      if (!m || e.button !== button) return;
+      await o.rowButton?.onClick(m);
+      qp.items = build();
+    });
     qp.onDidAccept(() => finish(qp.selectedItems[0]));
     qp.onDidHide(() => finish(undefined));
     qp.show();
   });
+}
+
+function modelOf(item: vscode.QuickPickItem): ChatModel | undefined {
+  return (item as { model?: ChatModel }).model;
 }

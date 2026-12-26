@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ChatModel } from '../../src/agent/modelClient';
-import { visionKey, visionOf } from '../../src/core/vision';
+import { nextVisionOverride, visionKey, visionOf } from '../../src/core/vision';
 import { parseVisionOverride, readSceneSettings } from '../../src/ui/sceneSettings';
 
 const model = (over: Partial<ChatModel> = {}): ChatModel => ({ id: 'gpt-4o', vendor: 'copilot', name: 'GPT-4o', maxInputTokens: 100000, toolCalling: true, ...over });
@@ -54,5 +54,13 @@ describe('readSceneSettings (R9.1)', () => {
     expect(from({ 'critic.maxCallsPerJob': 0 }).critic.maxCallsPerJob).toBe(1);
     expect(from({ 'critic.maxCallsPerJob': 99 }).critic.maxCallsPerJob).toBe(20);
     expect(from({ 'critic.maxCallsPerJob': 4.9 }).critic.maxCallsPerJob).toBe(4);
+  });
+});
+
+describe('the label button on a model row', () => {
+  it('goes vision, no vision, then back to what the model says', () => {
+    expect(nextVisionOverride(undefined)).toBe(true);
+    expect(nextVisionOverride(true)).toBe(false);
+    expect(nextVisionOverride(false)).toBeUndefined();
   });
 });

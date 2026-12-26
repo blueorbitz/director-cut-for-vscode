@@ -5,6 +5,9 @@ import { ErrorCollector, prepareScript } from './scriptHost';
 import type { Semaphore } from './semaphore';
 
 export interface RenderOptions {
+  /** From the settings directorsCut.ffmpegPath and ffprobePath: their folders go first on PATH (scriptHost.scriptEnv). */
+  ffmpegPath?: string;
+  ffprobePath?: string;
   runtimeRoot: string;
   /** Workspace Trust. Nothing runs while this returns false. */
   isTrusted?: () => boolean;

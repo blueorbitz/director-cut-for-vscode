@@ -174,7 +174,7 @@ export class FakeJobService implements JobServiceApi {
   }
 
   sceneFile(id: string, sceneId: string, version?: number): string {
-    return `${this.root}/${id}/scenes/${sceneId}/v${version ?? 1}/Scene.tsx`;
+    return `${this.root}/${id}/scenes/${sceneId}/v${version ?? 1}/scene.html`;
   }
 
   getTypeIssues(id: string, sceneId: string): Promise<SceneTypeIssue[]> {
@@ -260,6 +260,18 @@ export class FakeJobService implements JobServiceApi {
     this.rec('feedback', id, sceneId, text);
     return Promise.resolve();
   }
+  addRefs(id: string, sceneId: string | undefined, images: unknown[]): Promise<void> {
+    this.rec('addRefs', id, sceneId, images.length);
+    return Promise.resolve();
+  }
+  removeRef(id: string, sceneId: string | undefined, name: string): Promise<void> {
+    this.rec('removeRef', id, sceneId, name);
+    return Promise.resolve();
+  }
+  refsFromFolder(id: string): Promise<number> {
+    this.rec('refsFromFolder', id);
+    return Promise.resolve(0);
+  }
   rebuild(id: string, sceneId: string): Promise<void> {
     this.rec('rebuild', id, sceneId);
     return Promise.resolve();
@@ -283,6 +295,10 @@ export class FakeJobService implements JobServiceApi {
   stopCriticLoop(id: string): Promise<void> {
     this.rec('stopCriticLoop', id);
     return Promise.resolve();
+  }
+  deleteOldScenes(id: string): Promise<string[]> {
+    this.rec('deleteOldScenes', id);
+    return Promise.resolve([]);
   }
   setCriticModel(id: string, model: { id: string; vendor: string } | undefined): Promise<void> {
     this.rec('setCriticModel', id, model);

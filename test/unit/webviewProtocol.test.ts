@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 // Drives the real App in jsdom through a fake vscode api. Every message it posts must pass
 // parseViewMessage, and together the scenarios must cover every ViewToHost type.
+import { act } from 'react';
 import { afterAll, afterEach, describe, expect, it } from 'vitest';
 import { parseBrief, parseScenes } from '../../src/core/schemas';
 import { parseViewMessage } from '../../src/shared/protocol';
@@ -16,7 +17,8 @@ const ALL: Record<ViewToHost['t'], true> = {
   feedback: true, rebuild: true, editNarration: true, selectVersion: true, compareVersions: true, openSceneFile: true, openPreviewLarge: true,
   pause: true, resume: true, cancel: true, finalCut: true, openOutput: true, revealOutput: true, copyOutput: true,
   chatSend: true, chatStop: true, pickModel: true, signIn: true, allowUrl: true, denyUrl: true, refresh: true,
-  openStoryboardJson: true, reviewScene: true, cancelReview: true, reviewApplied: true, openCriticLog: true, copyCriticPrompt: true, pickCriticModel: true, stopCriticLoop: true
+  openStoryboardJson: true, reviewScene: true, cancelReview: true, reviewApplied: true, openCriticLog: true, copyCriticPrompt: true, pickCriticModel: true, stopCriticLoop: true, deleteOldScenes: true,
+  addRefs: true, removeRef: true, refsFromFolder: true
 };
 
 const seen = new Set<string>();
@@ -58,6 +60,83 @@ describe('host handshake', () => {
   it('posts ready once on mount', async () => {
     const m = await open(FIXTURES['storyboard-review'].job);
     expect(checked(m)).toEqual([{ t: 'ready' }]);
+  });
+});
+
+describe('reference images', () => {
+  const PNG = Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='), (c) => c.charCodeAt(0));
+  const paste = async (m: Mounted, box: string, file: File): Promise<void> => {
+    const el = m.container.querySelector(box);
+    if (!el) throw new Error(`no ${box}`);
+    await act(async () => {
+      const e = new Event('paste', { bubbles: true, cancelable: true });
+      Object.defineProperty(e, 'clipboardData', { value: { files: [file] } });
+      el.dispatchEvent(e);
+      await new Promise((r) => setTimeout(r, 30));
+    });
+  };
+  const withRefs = (): JobView => {
+    const base = FIXTURES['storyboard-review'].job;
+    const sb = base.storyboard!;
+    return {
+      ...base,
+      refs: [{ name: 'folder-home.png', uri: 'w:home' }, { name: 'ref-2.png', uri: 'w:two' }],
+      storyboard: { ...sb, scenes: sb.scenes.map((s, i) => (i === 0 ? { ...s, refs: [{ name: 'ref-a.png', uri: 'w:a' }] } : s)) }
+    };
+  };
+
+  it('the whole-video card, the per-scene rows and the project chip are shown', async () => {
+    const m = await open(withRefs());
+    expect(m.container.querySelector('[data-testid="project-refs"]')).not.toBeNull();
+    expect(m.html).toContain('References for the whole video');
+    expect(m.html).toContain('Used by every scene unless it has its own');
+    expect(m.container.querySelectorAll('[data-testid="project-refs"] .ref-image')).toHaveLength(2);
+    expect(m.container.querySelectorAll('[data-testid="scene-refs-s1"] img')).toHaveLength(1);
+    expect(m.html).toContain('+ 2 from the project');
+    expect(m.html).toContain("This scene's own images come first. Project images are added after them.");
+    expect(m.html.match(/Paste \(Ctrl\+V\)/g)?.length).toBeGreaterThanOrEqual(2);
+    expect(m.hasButton('Use folder .director-cut/reference')).toBe(true);
+  });
+
+  it('posts removeRef, refsFromFolder and addRefs (paste) for the project and for a scene', async () => {
+    const m = await open(withRefs());
+    m.api.clear();
+    await m.click('Remove reference 2 from the whole video');
+    await m.click('Remove reference 1 from scene 1');
+    await m.click('Use folder .director-cut/reference');
+    await paste(m, '[data-testid="project-refs"] .refs-box', new File([PNG], 'p.png', { type: 'image/png' }));
+    await paste(m, '[data-testid="scene-refs-s2"] .refs-box', new File([PNG], 's.png', { type: 'image/png' }));
+    const sent = checked(m);
+    expect(sent.slice(0, 3)).toEqual([{ t: 'removeRef', name: 'ref-2.png' }, { t: 'removeRef', sceneId: 's1', name: 'ref-a.png' }, { t: 'refsFromFolder' }]);
+    expect(sent[3]).toMatchObject({ t: 'addRefs', images: [{ mime: 'image/png', name: 'p.png' }] });
+    expect(sent[3]).not.toHaveProperty('sceneId');
+    expect(sent[4]).toMatchObject({ t: 'addRefs', sceneId: 's2' });
+  });
+
+  it('is disabled while the final cut renders, like the rest of the storyboard', async () => {
+    const m = await open({ ...withRefs(), storyboardLocked: true });
+    expect(m.button('Remove reference 1 from scene 1').hasAttribute('disabled')).toBe(true);
+    expect(m.button('Use folder .director-cut/reference').getAttribute('aria-disabled')).toBe('true');
+  });
+
+  it('a scene view says how many references the builder gets and in what form', async () => {
+    const job = FIXTURES['scene-ready'].job;
+    const sc = job.storyboard!.scenes.map((s) => (s.id === 's3' ? { ...s, refsUsed: { scene: 1, project: 2, how: 'notes' as const, by: 'Eye One' } } : s));
+    const m = await open({ ...job, storyboard: { ...job.storyboard!, scenes: sc } });
+    expect(m.container.querySelector('[data-testid="refs-used"]')?.textContent).toContain('References used: 3 (1 scene, 2 project)');
+    expect(m.html).toContain('Described once by Eye One, notes kept for the job');
+    const sc2 = job.storyboard!.scenes.map((s) => (s.id === 's3' ? { ...s, refsUsed: { scene: 0, project: 1, how: 'images' as const } } : s));
+    const v = await open({ ...job, storyboard: { ...job.storyboard!, scenes: sc2 } });
+    expect(v.container.querySelector('[data-testid="refs-used"]')?.textContent).toContain('Sent as images');
+  });
+});
+
+describe('old scenes', () => {
+  it('Delete old scenes posts deleteOldScenes and nothing else', async () => {
+    const m = await open({ ...FIXTURES['scene-ready'].job, oldScenes: ['s1 (Intro)'] });
+    m.api.clear();
+    await m.click('Delete old scenes');
+    expect(checked(m)).toEqual([{ t: 'deleteOldScenes' }]);
   });
 });
 
@@ -498,7 +577,7 @@ describe('scene messages', () => {
     await m.type('Feedback for this scene', '  Slow the cursor down ');
     await m.click('Send feedback');
     await m.click('Rebuild');
-    await m.click('Open Scene.tsx');
+    await m.click('Open scene.html');
     await m.click('Full screen preview');
     await m.type('Narration (edit', 'A new line of narration.');
     await m.click('Redo voice');

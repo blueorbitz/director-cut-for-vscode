@@ -272,7 +272,7 @@ export function registerCommands(d: CommandDeps): vscode.Disposable[] {
     const setup = d.ports()?.setup;
     if (!setup) return void vscode.window.showErrorMessage("Director's Cut did not start, so there is no runtime to remove.");
     const yes = 'Remove runtime';
-    const pick = await vscode.window.showWarningMessage('Remove the installed runtime?', { modal: true, detail: 'Remotion, the recording browser and voices are deleted. Install them again from Check Setup. Your jobs stay.' }, yes);
+    const pick = await vscode.window.showWarningMessage('Remove the installed runtime?', { modal: true, detail: 'The video runtime (HyperFrames), the recording browser and voices are deleted. Install them again from Check Setup. Your jobs stay.' }, yes);
     if (pick === yes) {
       await setup.removeRuntime();
       void vscode.window.showInformationMessage('Runtime removed.');

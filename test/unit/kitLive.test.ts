@@ -11,7 +11,7 @@ import {
   typedText,
   typingEnd,
   type PathKey
-} from '../../remotion/src/kit/live/liveLogic';
+} from '../../runtime/src/kit/live/liveLogic';
 
 describe('typing', () => {
   it('types at 16 characters a second from the start time', () => {

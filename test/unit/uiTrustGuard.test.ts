@@ -11,7 +11,7 @@ const log: Logger = { debug() {}, info() {}, warn() {}, error() {} };
 
 const failing: SetupItem = {
   id: 'runtime',
-  label: 'Remotion runtime',
+  label: 'Video runtime',
   state: 'fail',
   required: true,
   detail: 'Not installed.',
@@ -92,7 +92,7 @@ describe('service guard: setup preflight (R1.5)', () => {
     }
     expect(blocked.every((b) => b.kind === 'setup')).toBe(true);
     expect(blocked[0]?.message).toBe(setupBlockedText(failing));
-    expect(blocked[0]?.message).toContain('Remotion runtime');
+    expect(blocked[0]?.message).toContain('Video runtime');
     expect(blocked[0]?.message).toContain('Check Setup');
     expect(fake.calls.map((c) => c.method).filter((m) => PREFLIGHT_GATED.has(m) && m !== 'listJobs')).toEqual([]);
   });
@@ -137,6 +137,7 @@ describe('panel router: Workspace Trust (D-9)', () => {
       confirmThirdParty: () => Promise.resolve(false),
       offerSignedIn: () => undefined,
       finalCut: noop,
+      deleteOldScenes: noop,
       compareStoryboards: noop,
       compareVersions: noop,
       openSceneFile: noop,

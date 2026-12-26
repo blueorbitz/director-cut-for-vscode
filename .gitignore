@@ -7,9 +7,9 @@ coverage/
 *.tsbuildinfo
 .director-cut/runtime/
 
-remotion/node_modules/
+runtime/node_modules/
 .npm-cache/
-remotion/.browsers/
+runtime/.browsers/
 .tmp-runtime/
 .browsers/
 test/webview/screens/
@@ -19,3 +19,10 @@ test/integration/screens/
 
 test/e2e/screens/
 .director-cut/
+.commandcode/skills
+brag-output
+runtime/dist/
+runtime/tmp/
+runtime/test/fixtures/*/still.png
+runtime/test/fixtures/*/check/
+runtime/test/out/

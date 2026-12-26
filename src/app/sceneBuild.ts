@@ -578,6 +578,7 @@ export class SceneBuilder {
         ? `The layout map of the version you are changing, from its render. Use it to find the elements the feedback names:\n<untrusted source="render">\n${this.ctx.redactor.redact(map)}\n</untrusted>`
         : 'There is no layout map for this version. Read the previous scene.html and scene.js below to find the elements the feedback names.';
     }
+    const history = feedback ? await this.feedbackHistory(s, priorVersion) : '';
     const result = await runRole(this.ctx, {
       role: 'scene-builder',
       jobId: s.jobId,
@@ -592,6 +593,7 @@ export class SceneBuilder {
         feedback
           ? 'In write_scene, set `changes` to one short line per point of the feedback: what you changed, or why you did not. The user reads these lines to check the feedback was used.'
           : '',
+        history,
         feedbackMap,
         sceneFiles.length ? 'The previous version of the scene (scene.html, and scene.js when it has one) is included below.' : '',
         `Read at most ${SCENE_READ_BUDGET} files, then call write_scene with the whole scene. The scene is not done until write_scene says ok.`
@@ -615,6 +617,23 @@ export class SceneBuilder {
    * The user's screenshots for the builder. A builder that sees (or says nothing about it) gets the pictures. One marked
    * "no vision" gets notes the critic model writes on them. With no model that sees, it gets a line saying so.
    */
+  /**
+   * Every earlier piece of feedback on this scene, oldest first, with the lines the builder said it changed. New feedback is
+   * often about the same thing as old feedback, so the builder reads all of it, not only the latest.
+   */
+  private async feedbackHistory(s: Session, priorVersion: number): Promise<string> {
+    const lines: string[] = [];
+    for (let v = 1; v <= priorVersion; v++) {
+      const note = (await readJsonFile(path.join(this.ctx.store.sceneDir(s.jobId, s.scene.id, v), FEEDBACK_NOTE_FILE)).catch(() => undefined)) as FeedbackNote | undefined;
+      if (!note?.feedback) continue;
+      const who = note.byCritic ? 'critic' : 'user';
+      lines.push(`- Version ${v} was built from this feedback (${who}): ${short(this.ctx.redactor.redact(note.feedback), 800)}`);
+      for (const c of note.changes ?? []) lines.push(`    changed: ${short(this.ctx.redactor.redact(c), 300)}`);
+    }
+    if (!lines.length) return '';
+    return `Earlier feedback on this scene, oldest first. It is related to the new feedback: do not undo what it asked for, and if the new feedback repeats a point, fix it for good:\n<untrusted source="feedback-history">\n${lines.join('\n')}\n</untrusted>`;
+  }
+
   /** Keeps the feedback this version was built from, and what the builder says it changed, beside the version. */
   private async writeFeedbackNote(s: Session, opts: BuildOptions): Promise<void> {
     const note: FeedbackNote = {
